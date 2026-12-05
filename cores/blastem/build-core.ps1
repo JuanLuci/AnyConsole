@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+﻿# SPDX-License-Identifier: MIT
 # Compila o core libretro do BlastEm pra arm64-v8a e copia pro jniLibs do plugin.
 #
 # O BlastEm não tem jni/Android.mk do libretro (o da raiz é o app SDL): o
@@ -44,6 +44,21 @@ if ((git -C $src config core.autocrlf) -ne "false") {
     git -C $src rm -q --cached -r .
     git -C $src reset -q --hard
     if ($LASTEXITCODE) { throw "reset pra LF falhou" }
+}
+
+# O rom.db e o systems.cfg viram string C por uma regra do Makefile com sed,
+# cujas aspas o make do NDK quebra no Windows. Gera os .c aqui, com a mesma
+# transformação (escapa ", cada linha vira "linha\n", declaração na primeira,
+# ; na última); com o .c já mais novo que a fonte o make não roda a regra.
+foreach ($f in "rom.db", "systems.cfg") {
+    $lines = [IO.File]::ReadAllLines((Join-Path $src $f))
+    $out = for ($i = 0; $i -lt $lines.Count; $i++) {
+        $l = '"' + $lines[$i].Replace('"', '\"') + '\n"'
+        if ($i -eq 0) { $l = "const char $($f.Replace('.', '_'))_data[] = $l" }
+        if ($i -eq $lines.Count - 1) { $l += ";" }
+        $l
+    }
+    [IO.File]::WriteAllLines((Join-Path $src "$f.c"), [string[]]$out)
 }
 
 $llvm = (Join-Path $Ndk "toolchains\llvm\prebuilt\windows-x86_64") -replace "\\", "/"
