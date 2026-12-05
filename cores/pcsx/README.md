@@ -42,14 +42,20 @@ Por enquanto só arquivos únicos: `.chd`, `.pbp`, `.iso`, `.bin`/`.img` (sem
 precisam que o shell entregue mais de um arquivo ao core, o que o contrato
 ainda não faz.
 
-Como o PCSX abre o arquivo ele mesmo (`need_fullpath`), o adaptador copia a
-ROM pro cache do plugin antes de carregar. Pra imagens de CD grandes isso
-custa tempo e espaço; o caminho certo é a interface de VFS do libretro
-servindo o fd direto (pendente, ver docs/contexto.md).
+O PCSX abre o arquivo ele mesmo (`need_fullpath`), mas pede a interface de
+arquivos do libretro (`GET_VFS_INTERFACE`, compilado com `USE_LIBRETRO_VFS`,
+o padrão do `jni/Android.mk`). O adaptador entrega um caminho virtual com a
+extensão certa (`cache/rom/<nome>`, que não existe no disco) e serve as
+leituras direto do fd recebido do shell (`runtime/retro/src/vfs.rs`): nada é
+copiado, e uma imagem de CD de centenas de MB carrega no mesmo tempo que um
+`.exe`. No logcat aparece `ROM pela VFS, sem cópia`. BIOS e memory cards
+continuam no disco, pela mesma VFS.
 
 ## Testado
 
 Sem tela, pelo `HeadlessRunner` (ver [tools/headless](../../tools/headless)),
 com exemplos do [PSn00bSDK](https://github.com/Lameguy64/PSn00bSDK) (MPL-2.0)
 compilados por nós: `balls`, `billboard`, `gte` (cubo 3D com textura),
-`n00bdemo` e `pads` (input conferido: A do ICore vira Cross).
+`n00bdemo` e `pads` (input conferido: A do ICore vira Cross). Imagem de CD:
+`cdbrowse.bin` (exemplo `cdrom/cdbrowse`, `.bin` de uma trilha sem o `.cue`)
+lista os arquivos do disco pela VFS, inclusive completado com zeros até 285 MB.
