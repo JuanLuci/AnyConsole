@@ -26,6 +26,7 @@
 //!
 //! | Comando | Resposta | O que faz |
 //! |---|---|---|
+//! | `option <chave> <valor>` | `ok` | Opção da sessão (o `ICore.setOption` do Android): variável do core (ex.: `mgba_skip_bios ON`) ou do contrato (`anyconsole.audio off`). Antes do `load` vale já na carga do jogo; depois, o core vê a mudança no próximo frame (GET_VARIABLE_UPDATE). Valor fora da lista do core: fica o padrão dele. |
 //! | `load <rom>` | `ok core=<nome> version=<v> width=<w> height=<h> max_width=<w> max_height=<h> fps=<f> rate=<hz>` | Carrega a ROM. A emulação fica **pausada**. |
 //! | `resume` | `ok` | Roda em tempo real (no ritmo do áudio ou, com `--no-audio`, do timer no fps do core). |
 //! | `pause` | `ok frame=<n>` | Pausa e grava o SRAM. |
@@ -47,6 +48,8 @@
 /// Um comando já separado em nome e argumento.
 #[derive(Debug, PartialEq)]
 pub enum Command<'a> {
+    /// Chave e valor (o valor vai até o fim da linha).
+    Option(&'a str, &'a str),
     Load(&'a str),
     Resume,
     Pause,
@@ -67,6 +70,10 @@ pub fn parse(line: &str) -> Result<Command<'_>, String> {
     };
     let need = |what: &str| if arg.is_empty() { Err(format!("{name}: falta {what}")) } else { Ok(arg) };
     Ok(match name {
+        "option" => match need("a chave e o valor")?.split_once(' ') {
+            Some((key, value)) if !value.trim().is_empty() => Command::Option(key, value.trim()),
+            _ => return Err(format!("option: falta o valor de {arg}")),
+        },
         "load" => Command::Load(need("o caminho da ROM")?),
         "resume" => Command::Resume,
         "pause" => Command::Pause,
@@ -109,6 +116,10 @@ mod tests {
         assert_eq!(parse("step 120"), Ok(Command::Step(120)));
         assert_eq!(parse("step"), Ok(Command::Step(1)));
         assert_eq!(parse("quit"), Ok(Command::Quit));
+        assert_eq!(parse("option mgba_skip_bios ON\r\n"), Ok(Command::Option("mgba_skip_bios", "ON")));
+        assert_eq!(parse("option fceumm_palette  real time  "), Ok(Command::Option("fceumm_palette", "real time")));
+        assert!(parse("option").is_err());
+        assert!(parse("option mgba_skip_bios").is_err());
         assert!(parse("load").is_err());
         assert!(parse("step x").is_err());
         assert!(parse("dance").is_err());
