@@ -18,6 +18,7 @@ Shell que junta emuladores open source (cada um num processo/APK separado) em An
 | `libretro-host` | Biblioteca Android que transforma um core libretro em plugin (`LibretroCoreService`) | MIT |
 | `cores/testpattern` | Core de referência que não emula nada (`com.anyconsole.core.testpattern`) | MIT |
 | `cores/mgba` | Plugin GBA/GB/GBC com o core libretro do mGBA (`com.anyconsole.core.mgba`); o `.so` é compilado por `build-core.ps1` | MIT (o mGBA é MPL 2.0) |
+| `cores/<core>` | Os outros plugins, um por core libretro, cada um com `build-core.ps1` e um README com licença e commit: `fceumm`, `nestopia` (NES), `bsnes` (SNES), `sameboy` (GB/GBC), `melonds` (DS), `pcsx`, `swanstation` (PS1), `pcefast` (PC Engine), `gearsystem` (SMS/GG), `stella` (2600), `blastem` (Mega Drive), `dosbox` (DOS) | MIT (cada core com a licença dele) |
 | `windows/shell` | Shell do Windows (`anyconsole.exe`) em Rust + [iced](https://github.com/iced-rs/iced): biblioteca, cores, tema e o jogo na mesma janela | PolyForm Shield |
 | `windows/cores/mgba` | Script que compila o `mgba_libretro.dll` (x64, MSVC) pro Windows | MIT (o mGBA é MPL 2.0) |
 

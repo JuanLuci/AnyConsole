@@ -68,6 +68,8 @@ pub struct Paths<'a> {
     pub core: &'a Path,
     pub save_dir: &'a Path,
     pub system_dir: &'a Path,
+    /// Opções libretro mandadas antes do `load` (`catalog::CoreSpec::options`).
+    pub options: &'a [(&'a str, &'a str)],
 }
 
 const LOG_LINES: usize = 200;
@@ -148,6 +150,9 @@ impl Session {
             log,
             info: LoadInfo::default(),
         };
+        for (k, v) in paths.options {
+            s.cmd(&format!("option {k} {v}"), Duration::from_secs(5)).map_err(|e| s.with_log(e))?;
+        }
         let reply = s.cmd(&format!("load {}", rom.display()), Duration::from_secs(30)).map_err(|e| s.with_log(e))?;
         let num = |k: &str| protocol::field(&reply, k).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
         s.info = LoadInfo {
@@ -271,7 +276,7 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("anyconsole-shell-{}", std::process::id()));
         std::fs::create_dir_all(&tmp).unwrap();
 
-        let mut s = Session::start(Paths { corehost: &corehost, core: &core, save_dir: &tmp, system_dir: &tmp }, &rom)
+        let mut s = Session::start(Paths { corehost: &corehost, core: &core, save_dir: &tmp, system_dir: &tmp, options: &[] }, &rom)
             .unwrap_or_else(|e| panic!("start: {e}"));
         assert!(s.info.fps > 50.0, "{:?}", s.info.fps);
         let feed = s.take_feed().unwrap();
@@ -309,6 +314,25 @@ mod tests {
         // Processo do core não ficou pra trás.
         let out = std::process::Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/NH"]).output().unwrap();
         assert!(!String::from_utf8_lossy(&out.stdout).contains("anyconsole-corehost"));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// As opções do catálogo chegam antes do `load`: o Nestopia liga o filtro
+    /// NTSC por padrão (602 de largura); com a nossa opção sai em 256.
+    #[test]
+    #[ignore = "precisa do corehost, da DLL do Nestopia e da ROM 240p"]
+    fn catalog_options_reach_the_core() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let corehost = repo.join("runtime/target/release/anyconsole-corehost.exe");
+        let core = repo.join("../AnyConsole-deps/downloads/buildbot-win64/nestopia_libretro.dll");
+        let rom = repo.join("../AnyConsole-deps/roms/nes/240pee.nes");
+        let tmp = std::env::temp_dir().join(format!("anyconsole-opt-{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let options = crate::catalog::spec("nestopia_libretro").unwrap().options;
+        let s = Session::start(Paths { corehost: &corehost, core: &core, save_dir: &tmp, system_dir: &tmp, options }, &rom)
+            .unwrap_or_else(|e| panic!("start: {e}"));
+        assert_eq!(s.info.width, 256);
+        s.quit();
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

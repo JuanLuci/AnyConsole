@@ -99,6 +99,8 @@ Nenhuma ROM de terceiros vai pro repositório. A suíte procura em
 | `nes` | `AccuracyCoin.nes` de <https://github.com/100thCoin/AccuracyCoin>; `nova.nes` (Nova the Squirrel) de <https://github.com/NovaSquirrel/NovaTheSquirrel>; `240pee.nes` da release de <https://github.com/pinobatch/240p-test-mini> | MIT / GPL-3.0 / GPL-2.0 |
 | `psx` | exemplos do [PSn00bSDK](https://github.com/Lameguy64/PSn00bSDK) v0.24 compilados por nós (`balls`, `billboard`, `gte`, `n00bdemo`, `pads`, `hello`): baixe a release win32, rode o CMake (3.21+) em `share/psn00bsdk/examples` com o toolchain `lib/libpsn00b/cmake/sdk.cmake` | MPL-2.0 |
 | `snes` | release 20210217 de <https://github.com/undisbeliever/snes-test-roms> | MIT |
+| `nds` | `hbmenu/nds/argvTest.nds` do zip da release v0.11.0 de <https://github.com/devkitPro/nds-hb-menu> (escreve "No arguments!" na tela de baixo) | GPL-2.0 |
+| `dos` | `fill.com`, nosso: 21 bytes que põem o VGA no modo 13h, enchem a tela com a cor 0x28 (vermelho na paleta padrão) e ficam em loop. Hex: `b8 13 00 cd 10 b8 00 a0 8e c0 31 ff b0 28 b9 00 fa f3 aa eb fe` | MIT |
 
 `refs/gba-tests-passed.png` é a tela "All tests passed" capturada por nós.
 

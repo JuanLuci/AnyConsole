@@ -88,26 +88,26 @@ Jogo de vários arquivos (API 3): o arquivo principal (`.m3u`, `.cue`, `.gdi`, `
 
 | Console | Emulador | Licença | Status | Android | Windows |
 |---|---|---|---|---|---|
-| NES | Nestopia UE | GPLv2+ | Entra | Maduro | Maduro |
+| NES | Nestopia UE | GPLv2+ | Entra (em uso) | Maduro | Maduro |
 | NES | FCEUmm | GPLv2+ | Entra (em uso) | Maduro | Maduro |
 | SNES | bsnes | GPLv3 | Entra (em uso) | Maduro | Maduro |
 | SNES | Snes9x | Não comercial | Fora | Maduro | Maduro |
-| GB/GBC | SameBoy | MIT | Entra | Maduro | Maduro |
+| GB/GBC | SameBoy | MIT | Entra (em uso) | Maduro | Maduro |
 | GBA | mGBA | MPL 2.0 | Entra (em uso) | Maduro | Maduro |
-| NDS | melonDS | GPLv3 | Entra | Maduro | Maduro |
-| N64 | Mupen64Plus + ParaLLEl | GPLv2 (conferir "or later") | Entra | Maduro | Maduro |
+| NDS | melonDS | GPLv3 | Entra (em uso) | Maduro | Maduro |
+| N64 | Mupen64Plus + ParaLLEl | GPLv2 (conferir "or later") | Entra (só Windows por enquanto) | Maduro | Maduro |
 | GameCube/Wii | Dolphin | GPLv2+ | Entra | Maduro | Maduro |
 | Wii U | Cemu | MPL 2.0 | Entra | Experimental | Maduro |
 | Mega Drive | BlastEm | GPLv3 | Entra (em uso) | Bom | Maduro |
 | MD/SMS/Mega CD | Genesis Plus GX | Não comercial | Fora | Maduro | Maduro |
 | SMS/Game Gear/SG-1000 | Gearsystem | GPLv3 | Entra (em uso) | Maduro | Maduro |
 | Saturn | Yaba Sanshiro / Beetle Saturn | GPLv2 | Entra | Experimental | Bom |
-| Dreamcast | Flycast | GPLv2 | Entra | Maduro | Maduro |
-| PS1 | SwanStation | GPLv3 | Entra | Maduro | Maduro |
+| Dreamcast | Flycast | GPLv2 | Entra (só Windows por enquanto) | Maduro | Maduro |
+| PS1 | SwanStation | GPLv3 | Entra (em uso) | Maduro | Maduro |
 | PS1 | DuckStation | CC BY-NC-ND | Fora | Maduro | Maduro |
 | PS1 | PCSX-ReARMed | GPLv2 | Entra (em uso) | Maduro | Bom |
 | PS2 | ARMSX2 (Android) / PCSX2 (Windows) | GPLv3+ | Entra | Bom | Maduro |
-| PSP | PPSSPP | GPLv2+ | Entra | Maduro | Maduro |
+| PSP | PPSSPP | GPLv2+ | Entra (só Windows por enquanto) | Maduro | Maduro |
 | PS Vita | Vita3K | GPLv2 | Entra | Bom | Bom |
 | PS3 | RPCS3 (forks ARMSX3/aPS3e no Android) | GPLv2 | Entra | Experimental | Maduro |
 | PS4 | shadPS4 | GPLv2 (conferir) | Entra | Experimental | Bom |
@@ -117,7 +117,7 @@ Jogo de vários arquivos (API 3): o arquivo principal (`.m3u`, `.cue`, `.gdi`, `
 | Arcade | FinalBurn Neo | Não comercial | Fora | Maduro | Maduro |
 | Atari 2600 | Stella | GPLv2+ | Entra (em uso) | Maduro | Maduro |
 | PC Engine | Beetle PCE Fast | GPLv2 | Entra (em uso) | Maduro | Maduro |
-| DOS | DOSBox Pure | GPLv2 | Entra | Maduro | Maduro |
+| DOS | DOSBox Pure | GPLv2+ | Entra (em uso) | Maduro | Maduro |
 | PC Windows | Box64/FEX + Wine + DXVK | MIT / LGPL / zlib | Entra | Bom | Não se aplica |
 
 Licenças marcadas "conferir": abrir o arquivo LICENSE do repositório antes de decidir.

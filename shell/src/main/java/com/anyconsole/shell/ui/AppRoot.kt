@@ -130,7 +130,7 @@ fun AppRoot() {
             val name = names.getValue(g.main)
             if (g.missing.isNotEmpty()) toast.show(strMissingFiles.format(name, g.missing.joinToString(", ")))
             val ext = CoreMatch.extensionOf(name)
-            val candidates = CoreMatch.candidates(name, cores)
+            val candidates = CoreMatch.candidates(name, cores, library.sniffConsole(g.main, name))
             when {
                 candidates.isEmpty() -> toast.show(if (ext.isEmpty()) strNoCoreFile else strNoCoreExt.format(ext))
                 candidates.size == 1 -> addGame(g.main, name, g.extras, candidates.single())

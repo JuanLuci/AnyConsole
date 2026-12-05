@@ -10,10 +10,20 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repo = Split-Path -Parent (Split-Path -Parent $here)
 $run = Join-Path $here "run-android.ps1"
 
+# Core fixo ("pacote/serviço") pros consoles com mais de um core instalado;
+# sem Core, vale o primeiro que abre a extensão, como na biblioteca.
+$mgba = "com.anyconsole.core.mgba/com.anyconsole.core.mgba.MgbaCoreService"
+$sameboy = "com.anyconsole.core.sameboy/com.anyconsole.core.sameboy.SameBoyCoreService"
+$nestopia = "com.anyconsole.core.nestopia/com.anyconsole.core.nestopia.NestopiaCoreService"
+
 # Cada caso: ROM, frames, referência (ou vazio) e roteiro de botões.
 $cases = @(
-    @{ Name = "acid2-dmg"; Rom = "$Roms\acid2\dmg-acid2.gb"; Frames = 300; Ref = "$Roms\acid2\reference-dmg.png" },
-    @{ Name = "acid2-cgb"; Rom = "$Roms\acid2\cgb-acid2.gbc"; Frames = 300; Ref = "$Roms\acid2\reference-cgb.png" },
+    @{ Name = "acid2-dmg"; Core = $mgba; Rom = "$Roms\acid2\dmg-acid2.gb"; Frames = 300; Ref = "$Roms\acid2\reference-dmg.png" },
+    @{ Name = "acid2-cgb"; Core = $mgba; Rom = "$Roms\acid2\cgb-acid2.gbc"; Frames = 300; Ref = "$Roms\acid2\reference-cgb.png" },
+    # SameBoy: a animação da boot ROM dele vai até perto do frame 300.
+    @{ Name = "sameboy-acid2-dmg"; Needs = "com.anyconsole.core.sameboy"; Core = $sameboy; Rom = "$Roms\acid2\dmg-acid2.gb"; Frames = 500; Ref = "$Roms\acid2\reference-dmg.png" },
+    @{ Name = "sameboy-acid2-cgb"; Needs = "com.anyconsole.core.sameboy"; Core = $sameboy; Rom = "$Roms\acid2\cgb-acid2.gbc"; Frames = 500; Ref = "$Roms\acid2\reference-cgb.png" },
+    @{ Name = "nestopia-240p"; Needs = "com.anyconsole.core.nestopia"; Core = $nestopia; Rom = "$Roms\nes\240pee.nes"; Frames = 400; Buttons = "200:+A,206:-A"; Dump = "150" },
     # jsmolka/gba-tests: a tela "All tests passed" é igual em todos. arm e thumb
     # falham no caso de STM com a base na lista (testes 522 e 230), que é do
     # próprio mGBA nesse commit; ficam de fora até o core corrigir.
@@ -61,6 +71,7 @@ foreach ($c in $cases) {
     if ($c.Needs -and $installed -notcontains $c.Needs) { "PULADO  $($c.Name): falta instalar $($c.Needs)"; continue }
     $a = @("-Rom", $c.Rom, "-Frames", "$($c.Frames)", "-Out", "suite-$($c.Name)")
     if ($c.Ref) { $a += @("-Ref", $c.Ref) }
+    if ($c.Core) { $a += @("-Core", $c.Core) }
     if ($c.Buttons) { $a += @("-Buttons", $c.Buttons) }
     if ($c.Dump) { $a += @("-Dump", $c.Dump) }
     if ($c.Files) { $a += @("-Files", $c.Files) }

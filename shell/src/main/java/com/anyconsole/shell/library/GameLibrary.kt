@@ -94,6 +94,30 @@ class GameLibrary private constructor(context: Context) {
         }
     }.getOrNull()
 
+    /**
+     * Console do arquivo pelo conteúdo, pros formatos que mais de um console
+     * usa (`CoreMatch.sniff`); null nos outros ou se não der pra ler.
+     */
+    fun sniffConsole(uri: Uri, fileName: String): String? {
+        if (CoreMatch.extensionOf(fileName) !in CoreMatch.AMBIGUOUS) return null
+        return runCatching {
+            app.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                java.io.FileInputStream(pfd.fileDescriptor).channel.use { ch ->
+                    CoreMatch.sniff(fileName) { offset, n ->
+                        val buf = java.nio.ByteBuffer.allocate(n)
+                        var pos = offset
+                        while (buf.hasRemaining()) {
+                            val r = ch.read(buf, pos)
+                            if (r < 0) break
+                            pos += r
+                        }
+                        if (buf.hasRemaining()) null else buf.array()
+                    }
+                }
+            }
+        }.getOrNull()
+    }
+
     fun displayName(uri: Uri): String {
         app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0)?.let { return it }

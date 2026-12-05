@@ -38,6 +38,17 @@ abstract class LibretroCoreService : Service() {
     protected open val saveDir: File get() = File(filesDir, "saves")
 
     /**
+     * Opções libretro com valor nosso, aplicadas antes do load quando o
+     * shell não mandou outro valor pra mesma chave. Ex.: o Nestopia liga o
+     * filtro NTSC por padrão, que borra a imagem e pesa no celular. As mesmas
+     * do `options` do catálogo do Windows (`windows/shell/src/catalog.rs`).
+     */
+    protected open val defaultOptions: Map<String, String> get() = emptyMap()
+
+    /** Chaves que o shell já definiu nesta sessão (ganham dos padrões). */
+    private val shellOptions = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /**
      * Só em build debuggable: caminho de outro core .so (nos arquivos deste
      * app) pra carregar no lugar de [coreLibrary]. Serve pra testar um core
      * novo sem instalar outro APK. Ver tools/headless/README.md.
@@ -60,6 +71,9 @@ abstract class LibretroCoreService : Service() {
             caller.enforce()
             requireNotNull(rom) { "ROM ausente" }
             val lib = debugCore ?: coreLibrary
+            for ((key, value) in defaultOptions) {
+                if (key !in shellOptions) RetroNative.setOption(key, value)
+            }
             val ok = rom.use {
                 RetroNative.load(lib, systemDir.path, saveDir.path, File(cacheDir, "rom").path, it.fd)
             }
@@ -93,6 +107,7 @@ abstract class LibretroCoreService : Service() {
                 debugCore = value.takeIf { debuggable && it.startsWith(filesDir.path + "/") && File(it).isFile }
                 return
             }
+            shellOptions += key
             RetroNative.setOption(key, value)
         }
 

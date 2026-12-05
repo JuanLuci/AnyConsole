@@ -856,7 +856,13 @@ impl App {
                 std::thread::spawn(move || {
                     let (save, system) = (paths::save_dir(), paths::system_dir());
                     let r = Session::start(
-                        session::Paths { corehost: &corehost, core: &core.path, save_dir: &save, system_dir: &system },
+                        session::Paths {
+                            corehost: &corehost,
+                            core: &core.path,
+                            save_dir: &save,
+                            system_dir: &system,
+                            options: catalog::spec(core.file).map_or(&[], |s| s.options),
+                        },
                         &rom,
                     );
                     let _ = tx.send(r);
