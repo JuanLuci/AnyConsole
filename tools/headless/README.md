@@ -37,7 +37,29 @@ Bateria de regressão:
 powershell -ExecutionPolicy Bypass -File tools\headless\suite-android.ps1
 ```
 
+Casos de cores que não estão instalados no aparelho são pulados.
+
 `contact-sheet.ps1` junta o último frame de várias saídas numa imagem só.
+
+### Testar um core sem instalar o plugin
+
+Instalar um pacote novo pede confirmação na tela do aparelho. Pra testar um
+core novo antes disso, dá pra carregá-lo dentro de um plugin libretro já
+instalado em build debug (o do mGBA, por exemplo):
+
+```powershell
+adb push libretro.so /data/local/tmp/libnovo.so
+adb shell "run-as com.anyconsole.core.mgba mkdir -p files/cores && run-as com.anyconsole.core.mgba cp /data/local/tmp/libnovo.so files/cores/"
+powershell -ExecutionPolicy Bypass -File tools\headless\run-android.ps1 -Rom jogo.nes -Core com.anyconsole.core.mgba -Options "anyconsole.debug.core=/data/user/0/com.anyconsole.core.mgba/files/cores/libnovo.so"
+```
+
+O plugin só aceita `anyconsole.debug.core` se for debuggable e o arquivo
+estiver dentro dos arquivos dele.
+
+## Windows
+
+`anyconsole-headless.exe` (em `runtime/winhost`) faz o mesmo no PC, sem
+janela e sem som. Ver a seção Windows do README da raiz.
 
 ## ROMs de teste
 
@@ -49,6 +71,9 @@ Nenhuma ROM de terceiros vai pro repositório. A suíte procura em
 | `gba-tests` | <https://github.com/jsmolka/gba-tests> (os `.gba` da raiz de cada pasta) | MIT |
 | `acid2` | `dmg-acid2.gb` e `cgb-acid2.gbc` das releases de <https://github.com/mattcurrie/dmg-acid2> e <https://github.com/mattcurrie/cgb-acid2>, mais `img/reference-dmg.png` / `img/reference.png` (renomeado `reference-cgb.png`) | MIT |
 | `ucity` | `ucity.gbc` da release v1.3 de <https://github.com/AntonioND/ucity> | GPL-3.0 |
+| `nes` | `AccuracyCoin.nes` de <https://github.com/100thCoin/AccuracyCoin>; `nova.nes` (Nova the Squirrel) de <https://github.com/NovaSquirrel/NovaTheSquirrel>; `240pee.nes` da release de <https://github.com/pinobatch/240p-test-mini> | MIT / GPL-3.0 / GPL-2.0 |
+| `psx` | exemplos do [PSn00bSDK](https://github.com/Lameguy64/PSn00bSDK) v0.24 compilados por nós (`balls`, `billboard`, `gte`, `n00bdemo`, `pads`, `hello`): baixe a release win32, rode o CMake (3.21+) em `share/psn00bsdk/examples` com o toolchain `lib/libpsn00b/cmake/sdk.cmake` | MPL-2.0 |
+| `snes` | release 20210217 de <https://github.com/undisbeliever/snes-test-roms> | MIT |
 
 `refs/gba-tests-passed.png` é a tela "All tests passed" capturada por nós.
 

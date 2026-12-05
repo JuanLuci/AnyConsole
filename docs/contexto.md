@@ -34,11 +34,16 @@ interface ICore {
     byte[] saveState();
     void loadState(in byte[] state);
     void setInputChannel(in ParcelFileDescriptor channel);
+    // API_VERSION 2
+    void setOption(String key, String value);
 }
 ```
 
+`setOption` vem antes do `loadGame`. Chaves `anyconsole.*` são do contrato (`audio`, `throttle`, `capture`, `rom_name`); as outras vão pro core (opções de core libretro, ex.: `mgba_skip_bios`). O shell recusa só core com versão **maior** que a dele, então core da API 1 continua funcionando.
+
 - **Input por shared memory** ([`runtime/ipc`](../runtime/ipc), Rust, MIT): o shell cria uma região ashmem, escreve o estado do controle a cada evento (seqlock, sem syscall) e entrega o fd ao core em `setInputChannel`, travado em somente leitura. O core lê uma vez por frame com `InputChannel` (Kotlin) ou `anyconsole_ipc.h` (C/C++). Nenhuma chamada binder por evento.
-- **Cores libretro** ([`runtime/retro`](../runtime/retro) + [`libretro-host`](../libretro-host), MIT): um adaptador em Rust roda qualquer core libretro como plugin. O plugin é só o `.so` do core, uma subclasse de `LibretroCoreService` e o manifesto. O adaptador desenha na Surface do shell (buffer do tamanho do frame com tarjas na proporção da tela; o compositor escala), toca o áudio por AAudio no próprio processo (a escrita bloqueante dita o ritmo da emulação), lê o input da shared memory e grava o save de bateria em `files/saves`. O processo do core é encerrado no fim da sessão, porque core libretro não é confiável pra reiniciar no mesmo processo. Primeiro core: [mGBA](../cores/mgba) (MPL 2.0).
+- **Cores libretro** ([`runtime/retro`](../runtime/retro) + [`libretro-host`](../libretro-host), MIT): um adaptador em Rust roda qualquer core libretro como plugin. O plugin é só o `.so` do core, uma subclasse de `LibretroCoreService` e o manifesto. O adaptador desenha na Surface do shell (buffer do tamanho do frame com tarjas na proporção da tela; o compositor escala), toca o áudio por AAudio no próprio processo (modo callback, caminho FAST, com uma fila sem lock; a emulação espera a fila baixar e isso dita o ritmo), lê o input da shared memory e grava o save de bateria em `files/saves`. Atende opções de core (`SET_VARIABLES`/`GET_VARIABLE`, valores vindos do `setOption`) e o log do core (shim variádico em C, `runtime/retro/csrc/log.c`). Cores com `need_fullpath` recebem uma cópia da ROM no cache do plugin, com a extensão do `rom_name`: o caminho `/proc/self/fd/N` não abre, porque o arquivo é de outro app. O processo do core é encerrado no fim da sessão, porque core libretro não é confiável pra reiniciar no mesmo processo. Cores prontos: [mGBA](../cores/mgba) (GBA/GB/GBC, MPL 2.0), [FCEUmm](../cores/fceumm) (NES, GPLv2), [PCSX ReARMed](../cores/pcsx) (PS1, GPLv2).
+- **Testes sem tela** ([`tools/headless`](../tools/headless)): no Android, a instrumentação `HeadlessRunner` (só no build debug do shell) faz o papel do shell com um `ImageReader` no lugar da tela e áudio desligado, roda um roteiro de botões e salva frames em PNG. Funciona com o celular bloqueado e não abre nada na tela. No Windows, `anyconsole-headless.exe` faz o mesmo. `suite-android.ps1` roda uma bateria com ROMs de teste livres (acid2, jsmolka/gba-tests, AccuracyCoin, exemplos do PSn00bSDK...). Plugin debuggable aceita `anyconsole.debug.core`: carrega outro `.so` dos próprios arquivos, pra testar um core novo sem instalar outro APK (instalar pacote novo pede confirmação na tela do aparelho).
 - **Windows, como está** ([`runtime/winhost`](../runtime/winhost), MIT): o shell ainda não existe; o lado do core está pronto e testado sem tela.
   - `anyconsole-corehost.exe` é o processo do core: carrega a DLL libretro com `LoadLibraryExW` (o `CoreLib::open` do Windows fica em `runtime/retro/src/retro.rs`) e roda uma sessão por processo, como no Android.
   - Input: o mesmo `InputBlock` do Android (`runtime/ipc`), num mapeamento de arquivo anônimo (`CreateFileMappingW`). O shell cria a região e passa ao core um handle **herdado**, duplicado só com `FILE_MAP_READ` (o equivalente do `ASharedMemory_setProt`), com o número na linha de comando (`--input-handle`). Escolhemos herança em vez de mapeamento com nome porque o handle herdado só existe no processo filho, e um nome em `Local\` qualquer processo da sessão consegue abrir. O shell fecha a cópia dele logo depois do `CreateProcess`. Pra um core que já está rodando, dá pra usar `DuplicateHandle` no processo dele; o core abre do mesmo jeito. `aci_input_open` (C) também funciona no Windows, com o valor do HANDLE no lugar do fd.
@@ -78,10 +83,11 @@ interface ICore {
 | Console | Emulador | Licença | Status | Android | Windows |
 |---|---|---|---|---|---|
 | NES | Nestopia UE | GPLv2+ | Entra | Maduro | Maduro |
+| NES | FCEUmm | GPLv2+ | Entra (em uso) | Maduro | Maduro |
 | SNES | bsnes | GPLv3 | Entra | Maduro | Maduro |
 | SNES | Snes9x | Não comercial | Fora | Maduro | Maduro |
 | GB/GBC | SameBoy | MIT | Entra | Maduro | Maduro |
-| GBA | mGBA | MPL 2.0 | Entra | Maduro | Maduro |
+| GBA | mGBA | MPL 2.0 | Entra (em uso) | Maduro | Maduro |
 | NDS | melonDS | GPLv3 | Entra | Maduro | Maduro |
 | N64 | Mupen64Plus + ParaLLEl | GPLv2 (conferir "or later") | Entra | Maduro | Maduro |
 | GameCube/Wii | Dolphin | GPLv2+ | Entra | Maduro | Maduro |
@@ -92,7 +98,7 @@ interface ICore {
 | Dreamcast | Flycast | GPLv2 | Entra | Maduro | Maduro |
 | PS1 | SwanStation | GPLv3 | Entra | Maduro | Maduro |
 | PS1 | DuckStation | CC BY-NC-ND | Fora | Maduro | Maduro |
-| PS1 | PCSX-ReARMed | GPLv2 | Entra | Maduro | Bom |
+| PS1 | PCSX-ReARMed | GPLv2 | Entra (em uso) | Maduro | Bom |
 | PS2 | ARMSX2 (Android) / PCSX2 (Windows) | GPLv3+ | Entra | Bom | Maduro |
 | PSP | PPSSPP | GPLv2+ | Entra | Maduro | Maduro |
 | PS Vita | Vita3K | GPLv2 | Entra | Bom | Bom |
@@ -114,7 +120,9 @@ Licenças marcadas "conferir": abrir o arquivo LICENSE do repositório antes de 
 - Registrar a marca "AnyConsole" no INPI quando o projeto crescer (nome definido em 04/12/2026; registro adiado de propósito). Checar antes do primeiro upload na Play, porque o package ID não muda depois.
 - Proteger o bind dos cores: hoje o `Service` do core é exportado sem permissão, então qualquer app pode se conectar. Avaliar permissão `signature` (complica cores de terceiros) ou checagem do chamador com `Binder.getCallingUid()`.
 - Áudio: hoje cada core toca o próprio áudio (AAudio). Se o shell precisar mixar ou aplicar efeitos, mover pra um ring buffer em shared memory no `runtime/ipc`.
-- Adaptador libretro: opções de core (`GET_VARIABLE`), renderização por hardware (OpenGL/Vulkan), escala inteira opcional e log do core (a interface de log é variádica, precisa de um shim em C).
+- Adaptador libretro: renderização por hardware (OpenGL/Vulkan) e escala inteira opcional.
+- Adaptador libretro: implementar a interface de VFS (`GET_VFS_INTERFACE`) servindo o fd da ROM direto, pra cores com `need_fullpath` não precisarem da cópia no cache (pesa em imagem de CD de centenas de MB).
+- Contrato: jogos com mais de um arquivo (`.cue` + `.bin`, `.m3u`, `.gdi`). Hoje o shell entrega um fd só; precisa entregar a pasta (árvore SAF) ou uma lista de fds com nomes.
 - `libanyconsole_ipc.so` tem ~300 KB por causa da std do Rust; dá pra cair pra dezenas de KB com `no_std` se pesar.
 - Build Rust só pra `arm64-v8a`. Adicionar `x86_64` (ChromeOS e emulador do Android Studio) quando precisar: `rustup target add x86_64-linux-android`.
 - Desenhar o formato dos perfis por aparelho e o backend de sync.
