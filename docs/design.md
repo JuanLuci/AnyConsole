@@ -92,7 +92,7 @@ Curto, direto e em segunda pessoa ("Seus jogos", "Adicione seu primeiro jogo"). 
 - **Fileiras**: "Jogados recentemente" (se houver) e depois uma fileira por console, em ordem alfabética. Tiles em 16:9, de 176 × 99 dp.
 - **Detalhes** (botão, ou Y no controle): diálogo com arquivo, console, core e **Remover da biblioteca**.
 - **Controle:** a primeira tecla de direção leva o foco pro botão principal (Jogar/Continuar), não pro trilho. A fileira em foco sempre encosta no topo da lista, com o título dela à vista.
-- **Adicionar jogo**: seletor de arquivos do sistema. O shell guarda a permissão persistente da URI e escolhe o core pela extensão. Se mais de um core abrir o arquivo, pergunta qual usar. Se nenhum abrir, explica qual extensão faltou.
+- **Adicionar jogo**: seletor de arquivos do sistema. O shell guarda a permissão persistente da URI e escolhe o core pela extensão (`library/CoreMatch`): o core que declara a extensão ganha do genérico (`*`). Se mais de um específico abrir o arquivo, pergunta qual usar. Se nenhum abrir, explica qual extensão faltou. Na hora de jogar, a escolha é refeita: se o core gravado foi desinstalado, ou era genérico e agora há um específico, o jogo abre no melhor candidato.
 
 ### Cores
 
@@ -171,3 +171,5 @@ Em `docs/design/screens/`. A biblioteca usa jogos de teste (arquivos falsos aber
 | `03-cores.png` | tela de cores |
 | `04-details.png` | diálogo de detalhes do jogo |
 | `05-dpad-focus.png` | navegação por D-pad: foco na segunda fileira, alinhada no topo |
+| `06-library-mgba.png` | biblioteca com a ROM de teste adicionada pelo seletor e o mGBA escolhido pela extensão |
+| `07-mgba-running.png` | o mesmo jogo aberto no core mGBA a partir da biblioteca |

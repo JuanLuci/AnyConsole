@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.anyconsole.shell.CoreInfo
 import com.anyconsole.shell.R
 import com.anyconsole.shell.library.Consoles
+import com.anyconsole.shell.library.CoreMatch
 import com.anyconsole.shell.library.Game
 import com.anyconsole.shell.ui.components.AcButton
 import com.anyconsole.shell.ui.components.AcButtonStyle
@@ -100,7 +101,7 @@ fun LibraryScreen(
         Column(Modifier.fillMaxSize()) {
             HeroInfo(
                 game = hero,
-                core = hero?.let { g -> cores.firstOrNull { it.id == g.coreId } },
+                core = hero?.let { CoreMatch.resolve(it, cores) },
                 onPlay = { hero?.let(onLaunch) },
                 onDetails = { hero?.let(onDetails) },
                 primaryFocus = primaryFocus,

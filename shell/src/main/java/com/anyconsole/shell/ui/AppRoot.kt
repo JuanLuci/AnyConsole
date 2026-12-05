@@ -47,6 +47,7 @@ import com.anyconsole.shell.CoreInfo
 import com.anyconsole.shell.CoreRegistry
 import com.anyconsole.shell.GameActivity
 import com.anyconsole.shell.R
+import com.anyconsole.shell.library.CoreMatch
 import com.anyconsole.shell.library.Game
 import com.anyconsole.shell.library.GameLibrary
 import com.anyconsole.shell.ui.components.AcIcons
@@ -112,10 +113,12 @@ fun AppRoot() {
 
     val pickGame = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
+        // Consulta de novo: se o sistema matou o app com o seletor aberto, a
+        // lista em memória volta vazia antes do onResume.
+        cores = CoreRegistry.query(context)
         val name = library.displayName(uri)
-        val ext = name.substringAfterLast('.', "").lowercase()
-        val exact = cores.filter { ext.isNotEmpty() && ext in it.extensions }
-        val candidates = exact.ifEmpty { cores.filter { "*" in it.extensions } }
+        val ext = CoreMatch.extensionOf(name)
+        val candidates = CoreMatch.candidates(name, cores)
         when {
             candidates.isEmpty() -> toast.show(if (ext.isEmpty()) strNoCoreFile else strNoCoreExt.format(ext))
             candidates.size == 1 -> addGame(uri, name, candidates.single())
@@ -124,7 +127,7 @@ fun AppRoot() {
     }
 
     fun launch(game: Game) {
-        val core = cores.firstOrNull { it.id == game.coreId }
+        val core = CoreMatch.resolve(game, cores)
         if (core == null) {
             toast.show(strCoreMissing)
             return
@@ -205,7 +208,7 @@ fun AppRoot() {
     games.firstOrNull { it.id == detailsFor }?.let { game ->
         GameDetailsDialog(
             game = game,
-            core = cores.firstOrNull { it.id == game.coreId },
+            core = CoreMatch.resolve(game, cores),
             onPlay = { detailsFor = null; launch(game) },
             onRemove = {
                 detailsFor = null
@@ -229,9 +232,11 @@ fun AppRoot() {
 private val DPAD_KEYS = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight, Key.DirectionCenter)
 
 private fun extensionsSummary(context: Context, cores: List<CoreInfo>): String {
-    val all = cores.flatMap { it.extensions }.distinct()
-    if (all.isEmpty() || "*" in all) return context.getString(R.string.empty_any_file)
-    return all.sorted().joinToString(", ") { ".$it" }
+    // Extensões declaradas de verdade; "qualquer arquivo" só quando não há
+    // nenhuma (cores genéricos, como o de teste).
+    val specific = cores.flatMap { it.extensions }.filter { it != "*" }.distinct()
+    if (specific.isEmpty()) return context.getString(R.string.empty_any_file)
+    return specific.sorted().joinToString(", ") { ".$it" }
 }
 
 @Composable
