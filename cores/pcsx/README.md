@@ -37,10 +37,11 @@ próprio console na pasta `system` do plugin.
 
 ## Formatos
 
-Por enquanto só arquivos únicos: `.chd`, `.pbp`, `.iso`, `.bin`/`.img` (sem
-`.cue`) e executáveis `.exe`. `.cue` e `.m3u` apontam pra outros arquivos e
-precisam que o shell entregue mais de um arquivo ao core, o que o contrato
-ainda não faz.
+`.cue` (com as trilhas), `.m3u` (jogos de vários discos), `.chd`, `.pbp`,
+`.iso`, `.bin`/`.img` e executáveis `.exe`. No seletor, escolha o `.cue` (ou
+o `.m3u`) junto com os arquivos que ele cita; o shell entrega cada um ao
+core por `ICore.addFile` (API 3), e o adaptador põe todos na mesma pasta
+virtual.
 
 O PCSX abre o arquivo ele mesmo (`need_fullpath`), mas pede a interface de
 arquivos do libretro (`GET_VFS_INTERFACE`, compilado com `USE_LIBRETRO_VFS`,

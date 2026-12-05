@@ -12,6 +12,9 @@ internal object RetroNative {
     /** Carrega o core (`lib`, nome do .so no APK) e a ROM. O fd é duplicado. */
     @JvmStatic external fun load(lib: String, systemDir: String, saveDir: String, cacheDir: String, romFd: Int): Boolean
 
+    /** Arquivo extra do próximo [load] (trilha de .cue, disco de .m3u). O fd é duplicado. */
+    @JvmStatic external fun addFile(name: String, fd: Int): Boolean
+
     /** null pausa a emulação e o áudio (e grava o save de bateria). */
     @JvmStatic external fun setSurface(surface: Surface?)
 

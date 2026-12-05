@@ -1,5 +1,6 @@
 package com.anyconsole.shell
 
+import android.content.ClipData
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -132,6 +133,15 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                     return@execute
                 }
                 if (version >= 2) displayName(rom)?.let { c.setOption(ICore.OPTION_ROM_NAME, it) }
+                val extras = extraFiles()
+                if (extras.isNotEmpty() && version < 3) {
+                    runOnUiThread { fail(getString(R.string.error_api_version_multi, version)) }
+                    return@execute
+                }
+                for (extra in extras) {
+                    val name = displayName(extra) ?: continue
+                    contentResolver.openFileDescriptor(extra, "r")?.use { c.addFile(name, it) }
+                }
                 val pfd = contentResolver.openFileDescriptor(rom, "r")
                 if (pfd == null) {
                     runOnUiThread { fail(getString(R.string.error_rom)) }
@@ -260,6 +270,13 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         input?.write(0, buttons, stickX, stickY, rightX, rightY, l2, r2)
     }
 
+    /** Os outros arquivos do jogo (trilhas de um .cue, discos de um .m3u). */
+    private fun extraFiles(): List<Uri> {
+        val clip = intent.clipData ?: return emptyList()
+        // O item 0 do clip é a própria ROM (ver [intent]).
+        return (1 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+    }
+
     /** Nome do arquivo (o core precisa da extensão; o fd não diz). */
     private fun displayName(uri: Uri): String? =
         runCatching {
@@ -292,11 +309,23 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             KeyEvent.KEYCODE_BUTTON_SELECT to ICore.BUTTON_SELECT,
         )
 
-        fun intent(context: Context, core: CoreInfo, rom: Uri): Intent =
+        /**
+         * `extras`: os outros arquivos do jogo, entregues ao core por
+         * [ICore.addFile]. Vão no ClipData (item 0 é a ROM) pra que a
+         * permissão de leitura passe junto com a de [rom].
+         */
+        fun intent(context: Context, core: CoreInfo, rom: Uri, extras: List<Uri> = emptyList()): Intent =
             Intent(context, GameActivity::class.java)
                 .setData(rom)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 .putExtra(EXTRA_PACKAGE, core.packageName)
                 .putExtra(EXTRA_SERVICE, core.serviceName)
+                .apply {
+                    if (extras.isNotEmpty()) {
+                        val clip = ClipData.newRawUri("game", rom)
+                        extras.forEach { clip.addItem(ClipData.Item(it)) }
+                        clipData = clip
+                    }
+                }
     }
 }

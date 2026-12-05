@@ -32,6 +32,7 @@
     <string name="toast_added">%1$s adicionado</string>
     <string name="toast_removed">%1$s removido</string>
     <string name="toast_core_missing">O core deste jogo não está mais instalado.</string>
+    <string name="toast_missing_files">%1$s precisa de arquivos que não foram escolhidos: %2$s. Adicione de novo escolhendo todos.</string>
 
     <string name="empty_no_cores_title">Instale seu primeiro core</string>
     <string name="empty_no_cores_body">Cada emulador é um app separado, chamado core. O AnyConsole encontra os cores instalados neste aparelho e roda eles pra você.</string>

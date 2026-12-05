@@ -129,6 +129,14 @@ class HeadlessRunner : Instrumentation() {
 
             val input = checkNotNull(InputChannel.create()) { "não consegui criar o canal de input" }
             input.fileDescriptor().use { c.setInputChannel(it) }
+            // -e extra "a.bin,b.bin": outros arquivos do jogo, na mesma pasta da ROM.
+            val extras = args.getString("extra").orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            if (extras.isNotEmpty()) check(version >= 3) { "core com API $version não aceita arquivos extras (precisa de 3)" }
+            for (name in extras) {
+                val f = File(rom.parentFile, name)
+                require(f.isFile) { "arquivo extra não encontrado: $f" }
+                ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY).use { c.addFile(name, it) }
+            }
             ParcelFileDescriptor.open(rom, ParcelFileDescriptor.MODE_READ_ONLY).use { c.loadGame(it) }
 
             val frames = AtomicInteger(0)

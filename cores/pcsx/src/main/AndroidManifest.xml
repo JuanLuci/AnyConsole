@@ -17,7 +17,7 @@
                 android:value="ps1" />
             <meta-data
                 android:name="com.anyconsole.core.EXTENSIONS"
-                android:value="chd,pbp,iso,bin,img,exe" />
+                android:value="cue,m3u,chd,pbp,iso,bin,img,exe" />
         </service>
     </application>
 </manifest>

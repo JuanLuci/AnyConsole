@@ -15,7 +15,7 @@ import android.view.Surface;
 interface ICore {
     // ---- Constantes compartilhadas (geradas pra Java, Kotlin e C++/NDK) ----
 
-    const int API_VERSION = 2;
+    const int API_VERSION = 3;
 
     const String ACTION = "com.anyconsole.CORE";
 
@@ -82,4 +82,14 @@ interface ICore {
     //   anyconsole.rom_name nome do arquivo do jogo (ex.: "Jogo.nes"). O fd
     //                       não diz a extensão, e alguns cores precisam dela.
     void setOption(String key, String value);
+
+    // ---- API_VERSION 3 ----
+
+    // Outro arquivo do mesmo jogo, chamado antes de loadGame, um por arquivo:
+    // as trilhas de um .cue, os .cue de um .m3u, a .sub de um .img. O jogo
+    // principal continua indo por loadGame (com o nome em anyconsole.rom_name).
+    // `name` é só o nome do arquivo, como o .cue/.m3u se refere a ele (ex.:
+    // "Jogo (Track 2).bin"); o core enxerga todos os arquivos na mesma pasta.
+    // O core é dono do descritor e deve fechá-lo. Valem até o próximo loadGame.
+    void addFile(String name, in ParcelFileDescriptor file);
 }

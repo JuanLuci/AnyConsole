@@ -53,6 +53,24 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_load(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_addFile(
+    env: *mut JNIEnv,
+    _: jclass,
+    name: jstring,
+    fd: jint,
+) -> jboolean {
+    // SAFETY: argumento da chamada JNI.
+    let Some(name) = (unsafe { to_cstring(env, name) }) else { return 0 };
+    match host::add_file(&name.to_string_lossy(), fd) {
+        Ok(()) => 1,
+        Err(e) => {
+            log(LOG_ERROR, &format!("arquivo extra recusado: {e}"));
+            0
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_setSurface(
     env: *mut JNIEnv,
     _: jclass,

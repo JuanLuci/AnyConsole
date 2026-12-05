@@ -124,9 +124,30 @@ pub fn copy_name(rom_name: Option<&str>, valid_extensions: &str) -> String {
     }
 }
 
+/// Nome de um arquivo extra do jogo (`ICore.addFile`) dentro da pasta da ROM.
+/// Fica igual ao que o .cue/.m3u escreve (vírgula, acento, apóstrofo), só sem
+/// pastas: nada sai da pasta do jogo. None se não sobrar um nome de arquivo.
+pub fn extra_name(name: &str) -> Option<String> {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or(name).trim_end();
+    if base.is_empty() || base == "." || base == ".." || base.contains('\0') {
+        return None;
+    }
+    Some(base.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extra_name_keeps_the_name_without_folders() {
+        assert_eq!(extra_name("Jogo, The (USA) (Track 2).bin").as_deref(), Some("Jogo, The (USA) (Track 2).bin"));
+        assert_eq!(extra_name("CD1/Jogo.cue").as_deref(), Some("Jogo.cue"));
+        assert_eq!(extra_name("..\\..\\x.bin").as_deref(), Some("x.bin"));
+        assert_eq!(extra_name(".."), None);
+        assert_eq!(extra_name("pasta/"), None);
+        assert_eq!(extra_name("a\0b"), None);
+    }
 
     #[test]
     fn contract_options_toggle_flags() {

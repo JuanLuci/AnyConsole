@@ -17,6 +17,9 @@ param(
     [string]$Core = "",
     [string]$Ref = "",
     [string]$Options = "",
+    # Outros arquivos do jogo, separados por vírgula, relativos à pasta da ROM
+    # (ex.: -Files "jogo.bin"). Nomes com espaço ainda não passam pelo adb shell.
+    [string]$Files = "",
     [switch]$Throttle,
     [string]$Dest = "",
     [string]$Device = ""
@@ -42,6 +45,16 @@ function Send-ToApp([string]$local, [string]$remote) {
 $romName = Split-Path $Rom -Leaf
 Send-ToApp $Rom "headless/roms/$romName"
 $extra = @("-e", "rom", "headless/roms/$romName", "-e", "frames", "$Frames", "-e", "out", $Out)
+if ($Files) {
+    # Outros arquivos do jogo (trilhas de .cue, discos de .m3u), da mesma pasta da ROM.
+    $names = @(foreach ($f in ($Files -split ",")) {
+        $p = if (Split-Path $f -IsAbsolute) { $f } else { Join-Path (Split-Path $Rom -Parent) $f }
+        $n = Split-Path $p -Leaf
+        Send-ToApp $p "headless/roms/$n"
+        $n
+    })
+    $extra += @("-e", "extra", "'$($names -join ',')'")
+}
 if ($Buttons) { $extra += @("-e", "input", $Buttons) }
 if ($Dump) { $extra += @("-e", "dump", $Dump) }
 if ($Core) { $extra += @("-e", "core", $Core) }

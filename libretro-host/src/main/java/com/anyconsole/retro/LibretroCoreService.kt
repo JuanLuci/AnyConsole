@@ -80,6 +80,13 @@ abstract class LibretroCoreService : Service() {
             }
             RetroNative.setOption(key, value)
         }
+
+        override fun addFile(name: String?, file: ParcelFileDescriptor?) {
+            requireNotNull(file) { "arquivo ausente" }
+            file.use {
+                check(name != null && RetroNative.addFile(name, it.fd)) { "arquivo extra recusado: $name" }
+            }
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder = binder

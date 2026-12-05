@@ -46,6 +46,11 @@ class TestPatternService : Service() {
 
         // Nada a configurar: o padrão de teste não tem som nem opções.
         override fun setOption(key: String?, value: String?) = Unit
+
+        // Nem arquivos extras: o padrão não lê o jogo.
+        override fun addFile(name: String?, file: ParcelFileDescriptor?) {
+            file?.close()
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder = binder

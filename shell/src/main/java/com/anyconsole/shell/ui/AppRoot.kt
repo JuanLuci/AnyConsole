@@ -49,6 +49,7 @@ import com.anyconsole.shell.GameActivity
 import com.anyconsole.shell.R
 import com.anyconsole.shell.library.CoreMatch
 import com.anyconsole.shell.library.Game
+import com.anyconsole.shell.library.GameFiles
 import com.anyconsole.shell.library.GameLibrary
 import com.anyconsole.shell.ui.components.AcIcons
 import com.anyconsole.shell.ui.components.AcToast
@@ -68,8 +69,8 @@ import kotlinx.coroutines.delay
 
 private enum class Destination { Library, Cores }
 
-/** Arquivo escolhido que mais de um core abre: espera o usuário escolher. */
-private data class PendingAdd(val uri: Uri, val fileName: String, val candidates: List<CoreInfo>)
+/** Jogo escolhido que mais de um core abre: espera o usuário escolher. */
+private data class PendingAdd(val uri: Uri, val fileName: String, val extras: List<Uri>, val candidates: List<CoreInfo>)
 
 @Composable
 fun AppRoot() {
@@ -88,7 +89,8 @@ fun AppRoot() {
     var destination by rememberSaveable { mutableStateOf(Destination.Library) }
     var selection by rememberSaveable { mutableStateOf<String?>(null) }
     var detailsFor by rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingAdd by remember { mutableStateOf<PendingAdd?>(null) }
+    // Fila: o seletor aceita vários arquivos, e cada jogo ambíguo pergunta uma vez.
+    var pendingAdds by remember { mutableStateOf(emptyList<PendingAdd>()) }
     // Ação principal da tela atual: recebe o foco na primeira tecla do controle,
     // em vez de o foco cair no primeiro item do trilho.
     // A raiz fica com o foco até a primeira tecla: o Compose só entrega tecla
@@ -103,27 +105,37 @@ fun AppRoot() {
     val strNoCoreExt = stringResource(R.string.toast_no_core_for_ext)
     val strNoCoreFile = stringResource(R.string.toast_no_core_for_file)
     val strCoreMissing = stringResource(R.string.toast_core_missing)
+    val strMissingFiles = stringResource(R.string.toast_missing_files)
 
-    fun addGame(uri: Uri, fileName: String, core: CoreInfo) {
-        val game = library.add(uri, fileName, core.console, core.id)
+    fun addGame(uri: Uri, fileName: String, extras: List<Uri>, core: CoreInfo) {
+        val game = library.add(uri, fileName, core.console, core.id, extras)
         selection = Selection("console:${game.console}", game.id).encode()
         destination = Destination.Library
         toast.show(strAdded.format(game.title))
     }
 
-    val pickGame = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    // Vários arquivos de uma vez: um .cue com as trilhas, um .m3u com os
+    // discos, ou jogos soltos (cada um vira um jogo).
+    val pickGame = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
         // Consulta de novo: se o sistema matou o app com o seletor aberto, a
         // lista em memória volta vazia antes do onResume.
         cores = CoreRegistry.query(context)
-        val name = library.displayName(uri)
-        val ext = CoreMatch.extensionOf(name)
-        val candidates = CoreMatch.candidates(name, cores)
-        when {
-            candidates.isEmpty() -> toast.show(if (ext.isEmpty()) strNoCoreFile else strNoCoreExt.format(ext))
-            candidates.size == 1 -> addGame(uri, name, candidates.single())
-            else -> pendingAdd = PendingAdd(uri, name, candidates)
+        val names = uris.associateWith { library.displayName(it) }
+        val groups = GameFiles.group(uris, { names.getValue(it) }, { library.readSheet(it) })
+        val ambiguous = ArrayList<PendingAdd>()
+        for (g in groups) {
+            val name = names.getValue(g.main)
+            if (g.missing.isNotEmpty()) toast.show(strMissingFiles.format(name, g.missing.joinToString(", ")))
+            val ext = CoreMatch.extensionOf(name)
+            val candidates = CoreMatch.candidates(name, cores)
+            when {
+                candidates.isEmpty() -> toast.show(if (ext.isEmpty()) strNoCoreFile else strNoCoreExt.format(ext))
+                candidates.size == 1 -> addGame(g.main, name, g.extras, candidates.single())
+                else -> ambiguous += PendingAdd(g.main, name, g.extras, candidates)
+            }
         }
+        pendingAdds = pendingAdds + ambiguous
     }
 
     fun launch(game: Game) {
@@ -133,7 +145,7 @@ fun AppRoot() {
             return
         }
         library.markPlayed(game)
-        context.startActivity(GameActivity.intent(context, core, game.uri))
+        context.startActivity(GameActivity.intent(context, core, game.uri, game.extras))
     }
 
     BackHandler(enabled = destination != Destination.Library) { destination = Destination.Library }
@@ -219,12 +231,12 @@ fun AppRoot() {
         )
     }
 
-    pendingAdd?.let { p ->
+    pendingAdds.firstOrNull()?.let { p ->
         ChooseCoreDialog(
             fileName = p.fileName,
             cores = p.candidates,
-            onChoose = { core -> pendingAdd = null; addGame(p.uri, p.fileName, core) },
-            onDismiss = { pendingAdd = null },
+            onChoose = { core -> pendingAdds = pendingAdds.drop(1); addGame(p.uri, p.fileName, p.extras, core) },
+            onDismiss = { pendingAdds = pendingAdds.drop(1) },
         )
     }
 }

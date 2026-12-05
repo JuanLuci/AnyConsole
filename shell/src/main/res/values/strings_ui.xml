@@ -33,6 +33,7 @@
     <string name="toast_added">%1$s added</string>
     <string name="toast_removed">%1$s removed</string>
     <string name="toast_core_missing">The core for this game isn\'t installed anymore.</string>
+    <string name="toast_missing_files">%1$s needs files you didn\'t pick: %2$s. Add the game again picking them too.</string>
 
     <string name="empty_no_cores_title">Install your first core</string>
     <string name="empty_no_cores_body">Each emulator is a separate app, called a core. AnyConsole finds the cores installed on this device and runs them for you.</string>

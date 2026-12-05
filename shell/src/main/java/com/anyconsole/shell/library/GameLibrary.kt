@@ -20,6 +20,8 @@ data class Game(
     val coreId: String,
     val addedAt: Long,
     val lastPlayedAt: Long? = null,
+    /** Outros arquivos do jogo (trilhas de um .cue, discos de um .m3u). */
+    val extras: List<Uri> = emptyList(),
 ) {
     val id: String get() = uri.toString()
     val extension: String get() = fileName.substringAfterLast('.', "").lowercase()
@@ -39,12 +41,14 @@ class GameLibrary private constructor(context: Context) {
     private val _games = MutableStateFlow(load())
     val games: StateFlow<List<Game>> = _games.asStateFlow()
 
-    fun add(uri: Uri, fileName: String, console: String, coreId: String): Game {
-        try {
-            app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        } catch (e: SecurityException) {
-            // Provedor sem permissão persistente: o jogo abre agora, mas pode
-            // deixar de abrir depois de reiniciar o aparelho.
+    fun add(uri: Uri, fileName: String, console: String, coreId: String, extras: List<Uri> = emptyList()): Game {
+        for (u in listOf(uri) + extras) {
+            try {
+                app.contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (e: SecurityException) {
+                // Provedor sem permissão persistente: o jogo abre agora, mas pode
+                // deixar de abrir depois de reiniciar o aparelho.
+            }
         }
         val game = Game(
             uri = uri,
@@ -53,6 +57,7 @@ class GameLibrary private constructor(context: Context) {
             console = console,
             coreId = coreId,
             addedAt = System.currentTimeMillis(),
+            extras = extras,
         )
         update { list -> list.filterNot { it.id == game.id } + game }
         return game
@@ -60,10 +65,12 @@ class GameLibrary private constructor(context: Context) {
 
     fun remove(game: Game) {
         update { list -> list.filterNot { it.id == game.id } }
-        try {
-            app.contentResolver.releasePersistableUriPermission(game.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        } catch (e: SecurityException) {
-            // já não tinha
+        for (u in listOf(game.uri) + game.extras) {
+            try {
+                app.contentResolver.releasePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (e: SecurityException) {
+                // já não tinha
+            }
         }
     }
 
@@ -71,6 +78,21 @@ class GameLibrary private constructor(context: Context) {
         val now = System.currentTimeMillis()
         update { list -> list.map { if (it.id == game.id) it.copy(lastPlayedAt = now) else it } }
     }
+
+    /** Texto de uma folha (.cue, .m3u...) escolhida pelo usuário; null se grande demais ou ilegível. */
+    fun readSheet(uri: Uri): String? = runCatching {
+        app.contentResolver.openInputStream(uri)?.use { input ->
+            // readNBytes só existe a partir da API 33.
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            while (out.size() <= MAX_SHEET) {
+                val n = input.read(buf)
+                if (n < 0) break
+                out.write(buf, 0, n)
+            }
+            if (out.size() > MAX_SHEET) null else out.toString(Charsets.UTF_8.name())
+        }
+    }.getOrNull()
 
     fun displayName(uri: Uri): String {
         app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
@@ -99,6 +121,8 @@ class GameLibrary private constructor(context: Context) {
                     coreId = o.getString("coreId"),
                     addedAt = o.getLong("addedAt"),
                     lastPlayedAt = if (o.has("lastPlayedAt")) o.getLong("lastPlayedAt") else null,
+                    extras = o.optJSONArray("extras")?.let { a -> (0 until a.length()).map { Uri.parse(a.getString(it)) } }
+                        ?: emptyList(),
                 )
             }
         } catch (e: org.json.JSONException) {
@@ -117,7 +141,8 @@ class GameLibrary private constructor(context: Context) {
                     .put("console", g.console)
                     .put("coreId", g.coreId)
                     .put("addedAt", g.addedAt)
-                    .apply { g.lastPlayedAt?.let { put("lastPlayedAt", it) } },
+                    .apply { g.lastPlayedAt?.let { put("lastPlayedAt", it) } }
+                    .apply { if (g.extras.isNotEmpty()) put("extras", JSONArray(g.extras.map { it.toString() })) },
             )
         }
         prefs.edit().putString(KEY, arr.toString()).apply()
@@ -125,6 +150,8 @@ class GameLibrary private constructor(context: Context) {
 
     companion object {
         private const val KEY = "games"
+        /** Folhas de verdade têm poucos KB; um "cue" de MBs não é folha. */
+        private const val MAX_SHEET = 256 * 1024
 
         @Volatile
         private var instance: GameLibrary? = null

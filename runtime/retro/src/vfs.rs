@@ -124,13 +124,15 @@ struct VirtualRom {
     size: u64,
 }
 
-static ROM: Mutex<Option<VirtualRom>> = Mutex::new(None);
+/// Arquivos virtuais do jogo: o principal primeiro, depois os extras (trilhas
+/// de um .cue, discos de um .m3u), todos na mesma pasta virtual.
+static ROM: Mutex<Vec<VirtualRom>> = Mutex::new(Vec::new());
 /// O core pediu a VFS desde o último [`reset`]?
 static REQUESTED: AtomicBool = AtomicBool::new(false);
-/// Quantas vezes o core abriu a ROM virtual desde o último [`set_rom`].
+/// Quantas vezes o core abriu a ROM virtual principal desde o último [`set_rom`].
 static ROM_OPENS: AtomicU32 = AtomicU32::new(0);
 
-fn rom() -> std::sync::MutexGuard<'static, Option<VirtualRom>> {
+fn rom() -> std::sync::MutexGuard<'static, Vec<VirtualRom>> {
     ROM.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -165,24 +167,36 @@ pub fn requested() -> bool {
 
 /// Registra a ROM virtual: abrir `path` pela VFS lê de `file` (só leitura).
 /// O caminho não precisa existir no disco.
+/// Troca os arquivos virtuais anteriores por este, o principal.
 pub fn set_rom(path: CString, file: File, size: u64) {
     ROM_OPENS.store(0, Relaxed);
-    *rom() = Some(VirtualRom { path, file: Arc::new(file), size });
+    *rom() = vec![VirtualRom { path, file: Arc::new(file), size }];
+}
+
+/// Mais um arquivo do jogo, depois do [`set_rom`] (mesmo esquema: só leitura,
+/// o caminho não precisa existir no disco).
+pub fn add_file(path: CString, file: File, size: u64) {
+    rom().push(VirtualRom { path, file: Arc::new(file), size });
 }
 
 /// Fim da sessão. Handles que o core ainda tenha abertos continuam lendo.
 pub fn clear_rom() {
-    rom().take();
+    rom().clear();
 }
 
-/// Quantas vezes o core abriu a ROM virtual desde o [`set_rom`].
+/// Quantas vezes o core abriu a ROM virtual principal desde o [`set_rom`].
 pub fn rom_opens() -> u32 {
     ROM_OPENS.load(Relaxed)
 }
 
-/// A ROM virtual, se `path` for o caminho dela.
-fn virtual_rom(path: &CStr) -> Option<(Arc<File>, u64)> {
-    rom().as_ref().filter(|r| r.path.as_c_str() == path).map(|r| (r.file.clone(), r.size))
+/// O arquivo virtual de `path`, se houver, e se é o principal. O nome é
+/// comparado sem diferenciar maiúsculas: .cue feitos no Windows costumam
+/// escrever o nome da trilha com outra caixa.
+fn virtual_rom(path: &CStr) -> Option<(Arc<File>, u64, bool)> {
+    let path = path.to_bytes();
+    let roms = rom();
+    let i = roms.iter().position(|r| r.path.as_bytes().eq_ignore_ascii_case(path))?;
+    Some((roms[i].file.clone(), roms[i].size, i == 0))
 }
 
 /// Caminho vindo do core (UTF-8 no Windows, bytes crus no resto).
@@ -253,12 +267,14 @@ unsafe extern "C" fn open(path: *const c_char, mode: u32, _hints: u32) -> *mut F
     if mode & (FILE_ACCESS_READ | FILE_ACCESS_WRITE) == 0 {
         return core::ptr::null_mut();
     }
-    let kind = if let Some((file, size)) = virtual_rom(cpath) {
+    let kind = if let Some((file, size, main)) = virtual_rom(cpath) {
         if write {
             return core::ptr::null_mut(); // a ROM é só leitura
         }
-        ROM_OPENS.fetch_add(1, Relaxed);
-        crate::env::log(crate::env::Level::Info, &format!("VFS: ROM aberta pelo fd ({})", cpath.to_string_lossy()));
+        if main {
+            ROM_OPENS.fetch_add(1, Relaxed);
+        }
+        crate::env::log(crate::env::Level::Info, &format!("VFS: arquivo do jogo aberto pelo fd ({})", cpath.to_string_lossy()));
         Kind::Rom { file, size, pos: 0 }
     } else {
         let Some(p) = to_path(cpath) else { return core::ptr::null_mut() };
@@ -425,7 +441,7 @@ unsafe extern "C" fn truncate(h: *mut FileHandle, length: i64) -> i64 {
 
 /// Flags RETRO_VFS_STAT e tamanho; 0 se o caminho não existe.
 fn stat_path(cpath: &CStr) -> (c_int, i64) {
-    if let Some((_, size)) = virtual_rom(cpath) {
+    if let Some((_, size, _)) = virtual_rom(cpath) {
         return (STAT_IS_VALID, size as i64);
     }
     let Some(meta) = to_path(cpath).and_then(|p| std::fs::metadata(p).ok()) else { return (0, 0) };
@@ -792,6 +808,46 @@ mod tests {
             assert_eq!((v.close)(h2), 0);
             assert!((v.open)(fake.as_ptr(), FILE_ACCESS_READ, 0).is_null());
             assert_eq!((v.stat)(fake.as_ptr(), core::ptr::null_mut()), 0);
+        }
+    }
+
+    #[test]
+    fn extra_files_share_the_virtual_folder() {
+        let _g = serial();
+        let v = vfs();
+        let dir = TempDir::new("cue");
+        let cue = dir.0.join("a.cue");
+        let bin = dir.0.join("b.bin");
+        std::fs::write(&cue, b"FILE \"JOGO.BIN\" BINARY\n").unwrap();
+        std::fs::write(&bin, [7u8; 3000]).unwrap();
+        let fake_cue = dir.c("rom/Jogo.cue");
+        let fake_bin = dir.c("rom/Jogo.bin");
+        set_rom(fake_cue.clone(), File::open(&cue).unwrap(), 23);
+        add_file(fake_bin.clone(), File::open(&bin).unwrap(), 3000);
+        // SAFETY: chamadas da interface com argumentos válidos.
+        unsafe {
+            // Como o .cue escreve: outra caixa no nome.
+            let upper = dir.c("rom/JOGO.BIN");
+            let mut size = 0i64;
+            assert_eq!((v.stat_64)(upper.as_ptr(), &mut size), STAT_IS_VALID);
+            assert_eq!(size, 3000);
+            let h = (v.open)(upper.as_ptr(), FILE_ACCESS_READ, 0);
+            assert!(!h.is_null());
+            assert_eq!(read_all(v, h), vec![7u8; 3000]);
+            assert_eq!((v.close)(h), 0);
+            assert_eq!(rom_opens(), 0, "extra não conta como abrir o jogo");
+            assert!((v.open)(fake_bin.as_ptr(), FILE_ACCESS_WRITE, 0).is_null(), "extra é só leitura");
+            assert_eq!((v.remove)(fake_bin.as_ptr()), -1);
+
+            let h = (v.open)(fake_cue.as_ptr(), FILE_ACCESS_READ, 0);
+            assert_eq!(read_all(v, h).len(), 23);
+            assert_eq!((v.close)(h), 0);
+            assert_eq!(rom_opens(), 1);
+
+            // Jogo novo: os extras do anterior somem.
+            set_rom(fake_cue.clone(), File::open(&cue).unwrap(), 23);
+            assert!((v.open)(fake_bin.as_ptr(), FILE_ACCESS_READ, 0).is_null());
+            clear_rom();
         }
     }
 

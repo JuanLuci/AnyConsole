@@ -35,8 +35,9 @@ struct Rom {
     data: Vec<u8>,
     size: usize,
     id: u64,
-    /// Cópia num arquivo de verdade, pra cores com need_fullpath sem VFS.
-    copy: Option<PathBuf>,
+    /// Cópias em arquivos de verdade (a ROM e os extras), pra cores com
+    /// need_fullpath sem VFS.
+    copies: Vec<PathBuf>,
     /// Caminho virtual registrado na VFS (cores com need_fullpath e VFS).
     virtual_path: bool,
 }
@@ -45,7 +46,7 @@ impl Drop for Rom {
     fn drop(&mut self) {
         // SAFETY: fd duplicado em Rom::open.
         unsafe { close(self.fd) };
-        if let Some(copy) = &self.copy {
+        for copy in &self.copies {
             let _ = std::fs::remove_file(copy);
         }
         if self.virtual_path {
@@ -62,8 +63,13 @@ impl Rom {
     /// recebe um caminho virtual no cache do plugin, servido pelo fd (vfs.rs);
     /// senão a ROM é copiada pra esse caminho. Nos dois casos o nome tem a
     /// extensão certa (muitos cores decidem o formato por ela).
+    ///
+    /// Os arquivos extras (trilhas de um .cue, discos de um .m3u) vão pra
+    /// mesma pasta, virtual ou copiados, com o nome que o shell deu. Cores
+    /// sem need_fullpath recebem só a ROM; os extras são descartados.
     fn open(
         fd: c_int,
+        extras: Vec<(String, std::fs::File)>,
         need_fullpath: bool,
         use_vfs: bool,
         valid_extensions: &str,
@@ -88,7 +94,7 @@ impl Rom {
             data: Vec::new(),
             size,
             id: 0,
-            copy: None,
+            copies: Vec::new(),
             virtual_path: false,
         };
         if !need_fullpath {
@@ -106,6 +112,8 @@ impl Rom {
         std::fs::create_dir_all(&dir).map_err(|e| format!("cache da ROM: {e}"))?;
         let target = dir.join(&file_name);
         let target_c = CString::new(target.to_string_lossy().as_bytes()).map_err(|_| "caminho inválido".to_string())?;
+        // O mesmo nome da ROM não pode vir de novo como extra.
+        let extras: Vec<_> = extras.into_iter().filter(|(n, _)| !n.eq_ignore_ascii_case(&file_name)).collect();
 
         if use_vfs {
             // SAFETY: fd próprio.
@@ -125,10 +133,24 @@ impl Rom {
             rom.virtual_path = true;
             rom.path = target_c;
             log(LOG_INFO, &format!("ROM pela VFS, sem cópia: {} ({size} bytes)", target.display()));
+            for (name, file) in extras {
+                let path = dir.join(&name);
+                let len = file.metadata().map(|m| m.len()).map_err(|e| format!("{name}: {e}"))?;
+                let c = CString::new(path.to_string_lossy().as_bytes()).map_err(|_| format!("{name}: nome inválido"))?;
+                vfs::add_file(c, file, len);
+                log(LOG_INFO, &format!("arquivo extra pela VFS: {name} ({len} bytes)"));
+            }
             return Ok(rom);
         }
 
-        rom.copy = Some(target.clone());
+        for (name, mut file) in extras {
+            let path = dir.join(&name);
+            rom.copies.push(path.clone());
+            let mut out = std::fs::File::create(&path).map_err(|e| format!("cache de {name}: {e}"))?;
+            let len = std::io::copy(&mut file, &mut out).map_err(|e| format!("cache de {name}: {e}"))?;
+            log(LOG_INFO, &format!("arquivo extra copiado pro cache: {name} ({len} bytes)"));
+        }
+        rom.copies.push(target.clone());
         let mut out = std::fs::File::create(&target).map_err(|e| format!("cache da ROM: {e}"))?;
         let mut hash_head = Vec::new();
         let mut done = 0;
@@ -194,6 +216,8 @@ static IO: Io = Io {
 };
 
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
+/// Arquivos extras do próximo jogo (`ICore.addFile`), consumidos pelo load.
+static EXTRAS: Mutex<Vec<(String, std::fs::File)>> = Mutex::new(Vec::new());
 static THREAD: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
@@ -202,6 +226,23 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 // ---- API usada pelo JNI ----
+
+/// Guarda um arquivo extra pro próximo [`load`]. O fd é duplicado.
+pub fn add_file(name: &str, fd: c_int) -> Result<(), String> {
+    let name = extra_name(name).ok_or_else(|| format!("nome de arquivo inválido: {name:?}"))?;
+    // SAFETY: fd vindo do binder, válido durante a chamada; o duplicado passa a ser do File.
+    let file = unsafe {
+        let own = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+        if own < 0 {
+            return Err(format!("não foi possível duplicar o fd de {name}"));
+        }
+        std::fs::File::from_raw_fd(own)
+    };
+    let mut extras = lock(&EXTRAS);
+    extras.retain(|(n, _)| n != &name);
+    extras.push((name, file));
+    Ok(())
+}
 
 pub fn load(
     lib_name: &CStr,
@@ -213,6 +254,8 @@ pub fn load(
     // Troca de jogo: encerra a sessão anterior mas fica com a Surface e o
     // canal de input, que o shell pode ter entregue antes do loadGame.
     stop_session();
+    // Os extras valem só pra este load, dê certo ou não.
+    let extras = std::mem::take(&mut *lock(&EXTRAS));
     env::set_logger(core_log);
     let (system_dir, save_dir) = env::init_dirs(system_dir, save_dir);
     for dir in [system_dir, save_dir] {
@@ -245,7 +288,7 @@ pub fn load(
         let extensions = cstr_or(info.valid_extensions, "");
         // O core pede a VFS no retro_set_environment ou no retro_init: a
         // esta altura já se sabe se ele abre a ROM por ela.
-        let rom = match Rom::open(rom_fd, info.need_fullpath, vfs::requested(), &extensions, cache_dir) {
+        let rom = match Rom::open(rom_fd, extras, info.need_fullpath, vfs::requested(), &extensions, cache_dir) {
             Ok(rom) => rom,
             Err(e) => {
                 (lib.deinit)();
