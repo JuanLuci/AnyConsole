@@ -51,6 +51,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * - dump: frames a salvar, separados por vírgula (o último sempre é salvo);
  * - out: subpasta de files/headless/ pros PNGs (padrão "run");
  * - ref: PNG de referência (relativo a files/) comparado ao último frame;
+ * - tolerance: diferença aceita por canal na comparação (padrão 8);
  * - throttle: "on" roda em velocidade real (padrão "off", o mais rápido possível);
  * - options: opções do core, "chave=valor|chave=valor".
  *
@@ -172,7 +173,8 @@ class HeadlessRunner : Instrumentation() {
             last?.let { summary.append("ultimo=${it.width}x${it.height}\n") }
             args.getString("ref")?.let { refPath ->
                 val ref = BitmapFactory.decodeFile(File(context.filesDir, refPath).path)
-                val diff = if (ref == null || last == null) -1 else countDiff(last!!, ref)
+                val tolerance = args.getString("tolerance")?.toInt() ?: 8
+                val diff = if (ref == null || last == null) -1 else countDiff(last!!, ref, tolerance)
                 summary.append("diferencas_ref=$diff\n")
                 result.putInt("mismatch", diff)
             }
@@ -219,11 +221,18 @@ class HeadlessRunner : Instrumentation() {
         return if (stridePx == image.width) full else Bitmap.createBitmap(full, 0, 0, image.width, image.height)
     }
 
-    private fun countDiff(a: Bitmap, b: Bitmap): Int {
+    /**
+     * Pixels que diferem mais que [tolerance] em algum canal. A tolerância
+     * cobre a conversão de cor do core (ex.: 15 bits -> RGB565 -> 8 bits).
+     */
+    private fun countDiff(a: Bitmap, b: Bitmap, tolerance: Int): Int {
         if (a.width != b.width || a.height != b.height) return a.width * a.height
         var diff = 0
         for (y in 0 until a.height) for (x in 0 until a.width) {
-            if ((a.getPixel(x, y) xor b.getPixel(x, y)) and 0xFFFFFF != 0) diff++
+            val p = a.getPixel(x, y)
+            val q = b.getPixel(x, y)
+            val far = (0..2).any { ch -> kotlin.math.abs((p shr (ch * 8) and 0xFF) - (q shr (ch * 8) and 0xFF)) > tolerance }
+            if (far) diff++
         }
         return diff
     }

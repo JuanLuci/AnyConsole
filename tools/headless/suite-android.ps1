@@ -1,0 +1,43 @@
+﻿# SPDX-License-Identifier: MIT
+# Bateria de regressão no celular, sem tela e sem som. Usa as ROMs de teste
+# livres baixadas em AnyConsole-deps\roms (não versionadas: ver README) e a
+# ROM de teste nossa. Sai com código 1 se algum caso falhar.
+#
+#   powershell -ExecutionPolicy Bypass -File tools\headless\suite-android.ps1
+param([string]$Roms = "C:\workspace\AnyConsole-deps\roms")
+$ErrorActionPreference = "Continue"
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$repo = Split-Path -Parent (Split-Path -Parent $here)
+$run = Join-Path $here "run-android.ps1"
+
+# Cada caso: ROM, frames, referência (ou vazio) e roteiro de botões.
+$cases = @(
+    @{ Name = "acid2-dmg"; Rom = "$Roms\acid2\dmg-acid2.gb"; Frames = 300; Ref = "$Roms\acid2\reference-dmg.png" },
+    @{ Name = "acid2-cgb"; Rom = "$Roms\acid2\cgb-acid2.gbc"; Frames = 300; Ref = "$Roms\acid2\reference-cgb.png" },
+    # jsmolka/gba-tests: a tela "All tests passed" é igual em todos. arm e thumb
+    # falham no caso de STM com a base na lista (testes 522 e 230), que é do
+    # próprio mGBA nesse commit; ficam de fora até o core corrigir.
+    @{ Name = "gba-bios"; Rom = "$Roms\gba-tests\bios.gba"; Frames = 180; Ref = "$here\refs\gba-tests-passed.png" },
+    @{ Name = "gba-memory"; Rom = "$Roms\gba-tests\memory.gba"; Frames = 180; Ref = "$here\refs\gba-tests-passed.png" },
+    @{ Name = "gba-nes"; Rom = "$Roms\gba-tests\nes.gba"; Frames = 180; Ref = "$here\refs\gba-tests-passed.png" },
+    @{ Name = "gba-sram"; Rom = "$Roms\gba-tests\sram.gba"; Frames = 180; Ref = "$here\refs\gba-tests-passed.png" },
+    @{ Name = "gba-none"; Rom = "$Roms\gba-tests\none.gba"; Frames = 180; Ref = "$here\refs\gba-tests-passed.png" },
+    @{ Name = "testrom-input"; Rom = "$repo\cores\mgba\testrom\build\anyconsole-test.gba"; Frames = 200; Buttons = "60:+A,120:-A,130:+RIGHT,170:-RIGHT"; Dump = "100,180" }
+)
+
+$failed = 0
+foreach ($c in $cases) {
+    if (-not (Test-Path $c.Rom)) { "PULADO  $($c.Name): falta $($c.Rom)"; continue }
+    $a = @("-Rom", $c.Rom, "-Frames", "$($c.Frames)", "-Out", "suite-$($c.Name)")
+    if ($c.Ref) { $a += @("-Ref", $c.Ref) }
+    if ($c.Buttons) { $a += @("-Buttons", $c.Buttons) }
+    if ($c.Dump) { $a += @("-Dump", $c.Dump) }
+    $out = powershell -ExecutionPolicy Bypass -File $run @a 2>&1
+    $text = $out -join "`n"
+    $ok = $text -match "INSTRUMENTATION_CODE: -1"
+    if ($c.Ref -and $text -notmatch "diferencas_ref=0\b") { $ok = $false }
+    $info = (($out | Select-String "^tempo=|diferencas" | Select-Object -First 2 | ForEach-Object { $_.Line }) -join "  ")
+    if ($ok) { "ok      $($c.Name)  $info" } else { "FALHOU  $($c.Name)  $info"; $failed++ }
+}
+"$failed falha(s). Frames em $here\out\suite-*"
+exit [int]($failed -gt 0)
