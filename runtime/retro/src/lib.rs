@@ -17,6 +17,7 @@
 #![allow(clippy::missing_safety_doc)]
 
 pub mod env;
+pub mod gl;
 pub mod options;
 pub mod resample;
 pub mod retro;
