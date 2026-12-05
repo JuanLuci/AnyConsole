@@ -1,0 +1,31 @@
+# Roteiro do anyconsole-headless pra ROM de teste (ver README, seção Windows).
+#
+# O quadrado começa em (120,80) e anda 2 px por frame com o direcional. A ROM
+# desenha com um frame de atraso: o frame F mostra o input até o frame F-1.
+# Botões com nomes do AnyConsole: B = A do GBA (fundo vermelho),
+# A = B do GBA (fundo verde).
+1   dump
+60  dump                    # quadrado no centro: x 120..135, y 80..95
+60  press RIGHT
+90  release RIGHT
+90  press DOWN
+100 release DOWN
+101 dump                    # 30 frames à direita, 10 pra baixo: x 180..195, y 100..115
+120 press B
+130 dump                    # fundo vermelho
+140 release B
+150 press A
+160 dump                    # fundo verde
+170 release A
+180 dump                    # de volta ao azul
+# Save state ida e volta: o frame logo depois do load tem que ser idêntico ao
+# frame logo depois do save.
+200 save-state estado.state
+201 dump depois-do-save.png
+210 press LEFT UP
+230 release-all
+231 dump                    # 20 frames na diagonal: x 140..155, y 60..75
+240 load-state estado.state
+241 expect out:depois-do-save.png
+241 dump depois-do-load.png
+300 end

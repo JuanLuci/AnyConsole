@@ -1,0 +1,24 @@
+[package]
+name = "anyconsole-winhost"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Processo de core do AnyConsole no Windows (anyconsole-corehost) e harness sem tela (anyconsole-headless)"
+publish = false
+
+[lib]
+name = "anyconsole_winhost"
+path = "src/lib.rs"
+
+[[bin]]
+name = "anyconsole-corehost"
+path = "src/bin/corehost.rs"
+
+[[bin]]
+name = "anyconsole-headless"
+path = "src/bin/headless.rs"
+
+# Sem dependências de terceiros: WASAPI, kernel32 e o PNG são declarados à mão.
+[dependencies]
+anyconsole-ipc = { path = "../ipc", default-features = false }
+anyconsole-retro = { path = "../retro" }

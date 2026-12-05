@@ -1,0 +1,531 @@
+// SPDX-License-Identifier: MIT
+//! `anyconsole-headless.exe`: faz o papel do shell sem tela e sem som, pra
+//! testar cores no Windows.
+//!
+//! Cria o canal de input e a região de frames, sobe o corehost com
+//! `--no-audio` e sem janela, carrega a ROM e roda frame a frame (`step`),
+//! aplicando um roteiro de input; salva frames em PNG e compara com
+//! referências pixel a pixel.
+//!
+//! ```text
+//! anyconsole-headless --core mgba_libretro.dll --rom teste.gba --frames 300
+//!     --press 120:RIGHT,150:-RIGHT,200:B,230:-B --dump 1,120,150,220 --out saida
+//! anyconsole-headless --core ... --rom ... --script roteiro.txt
+//! ```
+//!
+//! Roteiro (`--script`), uma ação por linha, `#` comenta:
+//!
+//! ```text
+//! 120 press RIGHT UP      # aperta (soma aos que já estão apertados)
+//! 150 release RIGHT       # solta
+//! 160 release-all
+//! 150 dump                # <saída>/frame-000150.png
+//! 150 dump direita.png    # <saída>/direita.png
+//! 150 expect ref.png      # compara com a referência (relativa ao roteiro)
+//! 150 expect out:a.png    # ... ou com um dump anterior (relativo à saída)
+//! 100 save-state s.state  # relativo à pasta de saída
+//! 200 load-state s.state
+//! 250 save-sram
+//! 300 end                 # roda até o frame 300 (ou --frames)
+//! ```
+//!
+//! O frame F de uma ação é "depois de F frames rodados": `dump 120` salva o
+//! 120º frame; `press` no frame 120 vale a partir do 121º. Ações no mesmo
+//! frame rodam na ordem em que aparecem.
+//!
+//! Botões: nomes do AnyConsole (layout Android, ver `buttons.rs`). Num GBA, o
+//! A do console é o `B` daqui e o B do console é o `A`.
+//!
+//! Código de saída: 0 tudo certo, 1 alguma comparação falhou, 2 erro.
+
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("anyconsole-headless só roda no Windows");
+    std::process::exit(2);
+}
+
+#[cfg(windows)]
+fn main() -> std::process::ExitCode {
+    match harness::run() {
+        Ok(0) => std::process::ExitCode::SUCCESS,
+        Ok(_) => std::process::ExitCode::from(1),
+        Err(e) => {
+            eprintln!("[headless] erro: {e}");
+            std::process::ExitCode::from(2)
+        }
+    }
+}
+
+#[cfg(windows)]
+mod harness {
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::windows::process::CommandExt;
+    use std::path::{Path, PathBuf};
+    use std::process::{Child, ChildStdin, Stdio};
+    use std::sync::mpsc::{self, Receiver};
+    use std::time::Duration;
+
+    use anyconsole_ipc::frame::{FORMAT_XRGB8888, SharedFrames};
+    use anyconsole_ipc::shm::close_handle;
+    use anyconsole_ipc::{Channel, PadState, now_ns};
+    use anyconsole_winhost::{buttons, pixels, png, protocol};
+
+    const USAGE: &str = "\
+uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
+  --corehost <exe>      corehost a usar (padrão: ao lado deste .exe)
+  --frames <n>          total de frames (padrão: última ação, ou 60)
+  --press <lista>       ex.: 120:A,180:-A,200:A+RIGHT,300:-*  (-* solta tudo)
+  --dump <lista>        frames a salvar em PNG, ex.: 1,60,120
+  --dump-every <k>      salva um frame a cada k
+  --expect <f>:<png>    compara o frame f com a referência (repetível)
+  --save-state <f>:<arquivo>, --load-state <f>:<arquivo>  (repetíveis)
+  --script <arquivo>    roteiro de ações (ver o cabeçalho de headless.rs)
+  --out <pasta>         onde gravar os PNGs (padrão: headless-out)
+  --save-dir <pasta>    saves de bateria (padrão: <out>/saves)
+  --system-dir <pasta>  BIOS (padrão: <out>/system)
+  --max-size <LxA>      tamanho máximo do frame na shared memory (padrão: 1024x1024)
+  --port <n>            porta do controle (padrão: 0)
+  --timeout <s>         tempo máximo por comando (padrão: 60)
+  -q                    menos log";
+
+    #[derive(Debug)]
+    enum Action {
+        Press(u32),
+        Release(u32),
+        ReleaseAll,
+        Dump(Option<PathBuf>),
+        Expect(PathBuf),
+        SaveState(PathBuf),
+        LoadState(PathBuf),
+        SaveSram,
+        End,
+    }
+
+    struct Event {
+        frame: u64,
+        action: Action,
+    }
+
+    struct Config {
+        core: PathBuf,
+        rom: PathBuf,
+        corehost: PathBuf,
+        frames: Option<u64>,
+        events: Vec<Event>,
+        out: PathBuf,
+        save_dir: Option<PathBuf>,
+        system_dir: Option<PathBuf>,
+        max_size: (u32, u32),
+        port: usize,
+        timeout: Duration,
+        quiet: bool,
+    }
+
+    fn parse_frame(s: &str) -> Result<u64, String> {
+        s.trim().parse().map_err(|_| format!("frame inválido: {s}"))
+    }
+
+    /// `f:valor`
+    fn split_frame(s: &str) -> Result<(u64, &str), String> {
+        let (f, v) = s.split_once(':').ok_or_else(|| format!("esperado <frame>:<valor>, veio {s}"))?;
+        Ok((parse_frame(f)?, v))
+    }
+
+    fn parse_press_list(list: &str, events: &mut Vec<Event>) -> Result<(), String> {
+        for item in list.split(',').filter(|s| !s.trim().is_empty()) {
+            let (frame, what) = split_frame(item.trim())?;
+            let action = match what.trim() {
+                "-*" | "NONE" | "none" => Action::ReleaseAll,
+                w => match w.strip_prefix('-') {
+                    Some(names) => Action::Release(buttons::mask(names)?),
+                    None => Action::Press(buttons::mask(w)?),
+                },
+            };
+            events.push(Event { frame, action });
+        }
+        Ok(())
+    }
+
+    fn resolve(base: &Path, p: &str) -> PathBuf {
+        let p = Path::new(p);
+        if p.is_absolute() { p.to_path_buf() } else { base.join(p) }
+    }
+
+    fn parse_script(path: &Path, events: &mut Vec<Event>) -> Result<(), String> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let path = std::path::absolute(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let base = path.parent().unwrap_or(Path::new("."));
+        for (n, raw) in text.lines().enumerate() {
+            let line = raw.split('#').next().unwrap_or("").trim();
+            if line.is_empty() {
+                continue;
+            }
+            let err = |m: String| format!("{}:{}: {m}", path.display(), n + 1);
+            let (frame, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+            let frame = parse_frame(frame).map_err(err)?;
+            let rest = rest.trim_start();
+            let (verb, arg) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+            let arg = arg.trim();
+            let need = |what: &str| if arg.is_empty() { Err(err(format!("{verb}: falta {what}"))) } else { Ok(arg) };
+            let action = match verb {
+                "press" => Action::Press(buttons::mask(need("botões")?).map_err(err)?),
+                "release" => Action::Release(buttons::mask(need("botões")?).map_err(err)?),
+                "release-all" => Action::ReleaseAll,
+                "dump" => Action::Dump((!arg.is_empty()).then(|| PathBuf::from(arg))),
+                // Caminho relativo que sobra aqui é resolvido contra a pasta de saída em run().
+                "expect" => Action::Expect(match need("a referência")?.strip_prefix("out:") {
+                    Some(p) => PathBuf::from(p),
+                    None => resolve(base, arg),
+                }),
+                "save-state" => Action::SaveState(PathBuf::from(need("o arquivo")?)),
+                "load-state" => Action::LoadState(PathBuf::from(need("o arquivo")?)),
+                "save-sram" => Action::SaveSram,
+                "end" => Action::End,
+                v => return Err(err(format!("ação desconhecida: {v}"))),
+            };
+            events.push(Event { frame, action });
+        }
+        Ok(())
+    }
+
+    fn parse_args() -> Result<Config, String> {
+        let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default();
+        let mut cfg = Config {
+            core: PathBuf::new(),
+            rom: PathBuf::new(),
+            corehost: exe_dir.join("anyconsole-corehost.exe"),
+            frames: None,
+            events: Vec::new(),
+            out: PathBuf::from("headless-out"),
+            save_dir: None,
+            system_dir: None,
+            max_size: (1024, 1024),
+            port: 0,
+            timeout: Duration::from_secs(60),
+            quiet: false,
+        };
+        let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+        let mut args = std::env::args().skip(1);
+        while let Some(arg) = args.next() {
+            let mut value = || args.next().ok_or_else(|| format!("{arg} sem valor\n{USAGE}"));
+            match arg.as_str() {
+                "--core" => cfg.core = PathBuf::from(value()?),
+                "--rom" => cfg.rom = PathBuf::from(value()?),
+                "--corehost" => cfg.corehost = PathBuf::from(value()?),
+                "--frames" => cfg.frames = Some(parse_frame(&value()?)?),
+                "--press" => parse_press_list(&value()?, &mut cfg.events)?,
+                "--dump" => {
+                    for f in value()?.split(',').filter(|s| !s.trim().is_empty()) {
+                        cfg.events.push(Event { frame: parse_frame(f)?, action: Action::Dump(None) });
+                    }
+                }
+                "--dump-every" => {
+                    let k = parse_frame(&value()?)?.max(1);
+                    // Expandido depois, quando o total de frames for conhecido.
+                    cfg.events.push(Event { frame: k, action: Action::Dump(Some(PathBuf::from(format!("*every*{k}")))) });
+                }
+                "--expect" => {
+                    let v = value()?;
+                    let (f, p) = split_frame(&v)?;
+                    cfg.events.push(Event { frame: f, action: Action::Expect(resolve(&cwd, p)) });
+                }
+                "--save-state" | "--load-state" => {
+                    let v = value()?;
+                    let (f, p) = split_frame(&v)?;
+                    let p = resolve(&cwd, p);
+                    let action = if arg == "--save-state" { Action::SaveState(p) } else { Action::LoadState(p) };
+                    cfg.events.push(Event { frame: f, action });
+                }
+                "--script" => parse_script(Path::new(&value()?), &mut cfg.events)?,
+                "--out" => cfg.out = PathBuf::from(value()?),
+                "--save-dir" => cfg.save_dir = Some(PathBuf::from(value()?)),
+                "--system-dir" => cfg.system_dir = Some(PathBuf::from(value()?)),
+                "--max-size" => {
+                    let v = value()?;
+                    let (w, h) = v.split_once(['x', 'X']).ok_or_else(|| format!("--max-size inválido: {v}"))?;
+                    cfg.max_size = (
+                        w.parse().map_err(|_| format!("--max-size inválido: {v}"))?,
+                        h.parse().map_err(|_| format!("--max-size inválido: {v}"))?,
+                    );
+                }
+                "--port" => cfg.port = value()?.parse().map_err(|_| "--port inválido".to_string())?,
+                "--timeout" => {
+                    cfg.timeout = Duration::from_secs(value()?.parse().map_err(|_| "--timeout inválido".to_string())?)
+                }
+                "-q" | "--quiet" => cfg.quiet = true,
+                "-h" | "--help" => return Err(USAGE.into()),
+                other => return Err(format!("argumento desconhecido: {other}\n{USAGE}")),
+            }
+        }
+        if cfg.core.as_os_str().is_empty() || cfg.rom.as_os_str().is_empty() {
+            return Err(format!("faltam --core e/ou --rom\n{USAGE}"));
+        }
+        if cfg.port >= anyconsole_ipc::PORTS {
+            return Err(format!("--port vai de 0 a {}", anyconsole_ipc::PORTS - 1));
+        }
+        Ok(cfg)
+    }
+
+    /// O corehost rodando, com o stdin dele e as linhas do stdout.
+    struct Core {
+        child: Child,
+        stdin: ChildStdin,
+        lines: Receiver<String>,
+        timeout: Duration,
+        quiet: bool,
+    }
+
+    impl Core {
+        /// Manda um comando e espera a resposta. `err ...` vira Err.
+        fn cmd(&mut self, line: &str) -> Result<String, String> {
+            if !self.quiet {
+                eprintln!("[headless] > {line}");
+            }
+            writeln!(self.stdin, "{line}").and_then(|_| self.stdin.flush()).map_err(|e| format!("corehost fechou o stdin: {e}"))?;
+            let reply = match self.lines.recv_timeout(self.timeout) {
+                Ok(r) => r,
+                Err(mpsc::RecvTimeoutError::Timeout) => return Err(format!("corehost não respondeu a '{line}' em {:?}", self.timeout)),
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Err(format!("corehost morreu durante '{line}'")),
+            };
+            if !self.quiet {
+                eprintln!("[headless] < {reply}");
+            }
+            match reply.strip_prefix("err") {
+                Some(msg) => Err(format!("'{line}': {}", msg.trim())),
+                None => Ok(reply),
+            }
+        }
+    }
+
+    impl Drop for Core {
+        fn drop(&mut self) {
+            // Se ainda estiver vivo (erro no meio do caminho), não deixa órfão.
+            if matches!(self.child.try_wait(), Ok(None)) {
+                let _ = self.child.kill();
+                let _ = self.child.wait();
+            }
+        }
+    }
+
+    fn spawn(cfg: &Config, channel: &Channel, frames: &SharedFrames, save_dir: &Path, system_dir: &Path) -> Result<Core, String> {
+        // Handles herdáveis só durante o spawn: o filho herda, e o shell fecha
+        // as cópias dele logo depois.
+        let input = channel.share_read_only(true).ok_or("não consegui duplicar o handle do input")?;
+        let Some(frame) = frames.share(true) else {
+            close_handle(input);
+            return Err("não consegui duplicar o handle dos frames".into());
+        };
+        let mut command = std::process::Command::new(&cfg.corehost);
+        command
+            .arg("--core")
+            .arg(&cfg.core)
+            .args(["--input-handle", &input.to_string(), "--frame-handle", &frame.to_string()])
+            .arg("--save-dir")
+            .arg(save_dir)
+            .arg("--system-dir")
+            .arg(system_dir)
+            .arg("--no-audio")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(if cfg.quiet { Stdio::null() } else { Stdio::inherit() })
+            .creation_flags(anyconsole_winhost::win::CREATE_NO_WINDOW);
+        let spawned = command.spawn();
+        close_handle(input);
+        close_handle(frame);
+        let mut child = spawned.map_err(|e| format!("{}: {e}", cfg.corehost.display()))?;
+        let stdin = child.stdin.take().ok_or("sem stdin do corehost")?;
+        let stdout = child.stdout.take().ok_or("sem stdout do corehost")?;
+        let (tx, lines) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        Ok(Core { child, stdin, lines, timeout: cfg.timeout, quiet: cfg.quiet })
+    }
+
+    /// O frame atual da região, em RGB, conferindo que é o frame esperado.
+    fn grab(frames: &mut SharedFrames, expected: u64) -> Result<png::Image, String> {
+        let mut reader = frames.reader().ok_or("região de frames inválida")?;
+        let f = reader.latest().ok_or("o core ainda não publicou nenhum frame")?;
+        if f.format != FORMAT_XRGB8888 {
+            return Err(format!("formato de pixel inesperado: {}", f.format));
+        }
+        if f.frame != expected {
+            eprintln!("[headless] aviso: pedi o frame {expected}, a região tem o {} (o core repetiu frame?)", f.frame);
+        }
+        Ok(png::Image {
+            width: f.width,
+            height: f.height,
+            rgb: pixels::xrgb_to_rgb(f.data, f.width as usize, f.height as usize, f.pitch),
+        })
+    }
+
+    /// Compara pixel a pixel. Devolve a descrição da diferença, se houver.
+    fn compare(actual: &png::Image, reference: &png::Image) -> Option<String> {
+        if (actual.width, actual.height) != (reference.width, reference.height) {
+            return Some(format!(
+                "tamanho {}x{}, referência {}x{}",
+                actual.width, actual.height, reference.width, reference.height
+            ));
+        }
+        let w = actual.width as usize;
+        let diffs: Vec<usize> = actual
+            .rgb
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .zip(reference.rgb.as_chunks::<3>().0)
+            .enumerate()
+            .filter(|(_, (a, b))| a != b)
+            .map(|(i, _)| i)
+            .collect();
+        let first = *diffs.first()?;
+        let (x, y) = (first % w, first / w);
+        let a = &actual.rgb[first * 3..first * 3 + 3];
+        let b = &reference.rgb[first * 3..first * 3 + 3];
+        Some(format!("{} pixels diferentes; primeiro em ({x},{y}): {a:?} vs {b:?} na referência", diffs.len()))
+    }
+
+    fn write_png(path: &Path, img: &png::Image) -> Result<(), String> {
+        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        std::fs::write(path, png::encode_rgb(img.width, img.height, &img.rgb)).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    pub fn run() -> Result<u32, String> {
+        let mut cfg = parse_args()?;
+
+        // Total de frames e expansão do --dump-every.
+        let last = cfg.events.iter().map(|e| e.frame).max().unwrap_or(0);
+        let total = cfg.frames.unwrap_or(if last > 0 { last } else { 60 });
+        let mut events = Vec::new();
+        for ev in std::mem::take(&mut cfg.events) {
+            match &ev.action {
+                Action::Dump(Some(p)) if p.to_string_lossy().starts_with("*every*") => {
+                    let k = ev.frame;
+                    events.extend((1..=total / k).map(|i| Event { frame: i * k, action: Action::Dump(None) }));
+                }
+                _ => events.push(ev),
+            }
+        }
+        events.sort_by_key(|e| e.frame); // estável: mesma ordem dentro do frame
+        if let Some(e) = events.iter().find(|e| e.frame > total) {
+            return Err(format!("ação no frame {} passa do total ({total})", e.frame));
+        }
+
+        std::fs::create_dir_all(&cfg.out).map_err(|e| format!("{}: {e}", cfg.out.display()))?;
+        let save_dir = cfg.save_dir.clone().unwrap_or_else(|| cfg.out.join("saves"));
+        let system_dir = cfg.system_dir.clone().unwrap_or_else(|| cfg.out.join("system"));
+        let rom = std::path::absolute(&cfg.rom).map_err(|e| e.to_string())?;
+
+        let channel = Channel::create().ok_or("não consegui criar o canal de input")?;
+        let mut frames =
+            SharedFrames::create(cfg.max_size.0, cfg.max_size.1).ok_or("não consegui criar a região de frames")?;
+        let mut core = spawn(&cfg, &channel, &frames, &save_dir, &system_dir)?;
+
+        let info = core.cmd(&format!("load {}", rom.display()))?;
+        let (max_w, max_h) = (
+            protocol::field(&info, "max_width").and_then(|v| v.parse::<u32>().ok()).unwrap_or(0),
+            protocol::field(&info, "max_height").and_then(|v| v.parse::<u32>().ok()).unwrap_or(0),
+        );
+        if max_w > cfg.max_size.0 || max_h > cfg.max_size.1 {
+            eprintln!("[headless] aviso: o core pode mandar frames de até {max_w}x{max_h}; aumente --max-size");
+        }
+
+        let mut held = 0u32;
+        let mut current = 0u64;
+        let mut failures = 0u32;
+        let write_pad = |held: u32| {
+            channel.write(cfg.port, &PadState { time_ns: now_ns(), buttons: held, axes: [0.0; 6] });
+        };
+        write_pad(0);
+
+        for ev in &events {
+            if ev.frame > current {
+                let reply = core.cmd(&format!("step {}", ev.frame - current))?;
+                current = ev.frame;
+                if protocol::field(&reply, "frame") != Some(&current.to_string()) {
+                    return Err(format!("o corehost respondeu '{reply}', esperado frame={current}"));
+                }
+            }
+            match &ev.action {
+                Action::Press(m) => {
+                    held |= m;
+                    write_pad(held);
+                    log(&cfg, &format!("frame {current}: botões {}", buttons::names(held)));
+                }
+                Action::Release(m) => {
+                    held &= !m;
+                    write_pad(held);
+                    log(&cfg, &format!("frame {current}: botões {}", buttons::names(held)));
+                }
+                Action::ReleaseAll => {
+                    held = 0;
+                    write_pad(held);
+                    log(&cfg, &format!("frame {current}: botões -"));
+                }
+                Action::Dump(name) => {
+                    let img = grab(&mut frames, current)?;
+                    let path = cfg.out.join(name.clone().unwrap_or_else(|| PathBuf::from(format!("frame-{current:06}.png"))));
+                    write_png(&path, &img)?;
+                    println!("dump frame {current}: {} ({}x{})", path.display(), img.width, img.height);
+                }
+                Action::Expect(reference) => {
+                    let reference = &cfg.out.join(reference);
+                    let img = grab(&mut frames, current)?;
+                    let bytes = std::fs::read(reference).map_err(|e| format!("{}: {e}", reference.display()))?;
+                    let want = png::decode(&bytes).map_err(|e| format!("{}: {e}", reference.display()))?;
+                    match compare(&img, &want) {
+                        None => println!("expect frame {current}: ok ({})", reference.display()),
+                        Some(diff) => {
+                            failures += 1;
+                            let actual = cfg.out.join(format!("mismatch-{current:06}.png"));
+                            write_png(&actual, &img)?;
+                            println!(
+                                "expect frame {current}: FALHOU ({}): {diff}; frame salvo em {}",
+                                reference.display(),
+                                actual.display()
+                            );
+                        }
+                    }
+                }
+                Action::SaveState(path) => {
+                    let path = &std::path::absolute(cfg.out.join(path)).map_err(|e| e.to_string())?;
+                    let reply = core.cmd(&format!("save-state {}", path.display()))?;
+                    println!("save-state frame {current}: {} ({})", path.display(), reply.trim_start_matches("ok").trim());
+                }
+                Action::LoadState(path) => {
+                    let path = &std::path::absolute(cfg.out.join(path)).map_err(|e| e.to_string())?;
+                    core.cmd(&format!("load-state {}", path.display()))?;
+                    println!("load-state frame {current}: {}", path.display());
+                }
+                Action::SaveSram => {
+                    let reply = core.cmd("save-sram")?;
+                    println!("save-sram frame {current}: {reply}");
+                }
+                Action::End => {}
+            }
+        }
+        if total > current {
+            core.cmd(&format!("step {}", total - current))?;
+        }
+        core.cmd("quit")?;
+        let status = core.child.wait().map_err(|e| e.to_string())?;
+        if !status.success() {
+            return Err(format!("corehost saiu com {status}"));
+        }
+        println!("{total} frames rodados; {failures} comparação(ões) falharam");
+        Ok(failures)
+    }
+
+    fn log(cfg: &Config, msg: &str) {
+        if !cfg.quiet {
+            eprintln!("[headless] {msg}");
+        }
+    }
+}

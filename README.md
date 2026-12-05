@@ -13,9 +13,11 @@ Shell que junta emuladores open source (cada um num processo/APK separado) em An
 | `core-api` | Contrato AIDL, `InputChannel` (Kotlin) e `include/anyconsole_ipc.h` (C) | MIT |
 | `runtime/ipc` | Crate Rust do canal de input por shared memory; vira `libanyconsole_ipc.so` dentro do `core-api` | MIT |
 | `runtime/retro` | Adaptador libretro em Rust; vira `libanyconsole_retro.so` dentro do `libretro-host` | MIT |
+| `runtime/winhost` | Windows: processo de core (`anyconsole-corehost.exe`) e harness sem tela (`anyconsole-headless.exe`) | MIT |
 | `libretro-host` | Biblioteca Android que transforma um core libretro em plugin (`LibretroCoreService`) | MIT |
 | `cores/testpattern` | Core de referência que não emula nada (`com.anyconsole.core.testpattern`) | MIT |
 | `cores/mgba` | Plugin GBA/GB/GBC com o core libretro do mGBA (`com.anyconsole.core.mgba`); o `.so` é compilado por `build-core.ps1` | MIT (o mGBA é MPL 2.0) |
+| `windows/cores/mgba` | Script que compila o `mgba_libretro.dll` (x64, MSVC) pro Windows | MIT (o mGBA é MPL 2.0) |
 
 O código dos emuladores não vai neste repositório: cores GPL ficam no próprio fork, que depende do `core-api`; cores libretro são compilados do repositório deles por um script (ex.: `cores/mgba/build-core.ps1`) e não são versionados.
 
@@ -75,6 +77,42 @@ adb push teste.rom /data/local/tmp/teste.rom; adb shell "run-as com.anyconsole m
 adb shell am start -n com.anyconsole/com.anyconsole.shell.GameActivity -d file:///data/user/0/com.anyconsole/files/teste.rom -e com.anyconsole.extra.CORE_PACKAGE com.anyconsole.core.testpattern -e com.anyconsole.extra.CORE_SERVICE com.anyconsole.core.testpattern.TestPatternService
 ```
 
+## Windows
+
+O shell do Windows ainda não existe; o que já roda é o lado do core: o `anyconsole-corehost.exe` carrega uma DLL libretro num processo próprio, recebe o input pelo mesmo canal de shared memory do Android e devolve os frames por outra região de shared memory (`runtime/ipc/src/frame.rs`). O `anyconsole-headless.exe` faz o papel do shell sem abrir janela nem tocar som, pra testar cores sem mexer na tela de ninguém. Protocolo de controle: `runtime/winhost/src/protocol.rs`.
+
+Requisitos: Rust (target `x86_64-pc-windows-msvc`, o padrão) e, pro mGBA, o Visual Studio 2019+ Build Tools com o workload C++ (o script acha o MSVC, o CMake e o Ninja sozinho).
+
+```powershell
+cargo build --release -j 2 --manifest-path runtime\Cargo.toml -p anyconsole-winhost
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows\cores\mgba\build-core.ps1
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File cores\mgba\testrom\build.ps1
+```
+
+O script do mGBA compila a partir de uma cópia do código em `AnyConsole-deps\mgba-src-win64` (o MSVC não aceita um `#ifdef` dentro de argumento de macro em `src/gba/dma.c`, e a cópia corrige isso sem mexer no checkout que o build Android usa). A DLL sai em `windows\cores\mgba\bin\mgba_libretro.dll` e não é versionada. Ela depende do runtime do Visual C++ (`vcruntime140.dll`), que já vem na maioria dos Windows.
+
+Rodar a ROM de teste sem tela, com o roteiro de input em `cores/mgba/testrom/roteiro-headless.txt` (anda com o quadrado, troca as cores, faz save state ida e volta e compara os frames):
+
+```powershell
+runtime\target\release\anyconsole-headless.exe --core windows\cores\mgba\bin\mgba_libretro.dll --rom cores\mgba\testrom\build\anyconsole-test.gba --script cores\mgba\testrom\roteiro-headless.txt --out headless-out
+```
+
+Ou direto na linha de comando: aperta B (o A do GBA) do frame 120 ao 180, salva os frames 1, 60 e 150 em PNG e compara o 150 com uma referência:
+
+```powershell
+runtime\target\release\anyconsole-headless.exe --core windows\cores\mgba\bin\mgba_libretro.dll --rom teste.gba --frames 200 --press 120:B,180:-B --dump 1,60,150 --expect 150:referencia.png --out headless-out
+```
+
+O harness sai com 0 se tudo bateu, 1 se alguma comparação falhou (e grava o frame diferente como `mismatch-<frame>.png`) e 2 em erro. Os botões usam os nomes do AnyConsole, no layout do Android: num GBA, o A do console é o `B` do roteiro e o B é o `A`. Formato completo do roteiro: cabeçalho de `runtime/winhost/src/bin/headless.rs`.
+
+O corehost também roda sozinho, falando o protocolo de linhas no stdin/stdout (`load`, `resume`, `pause`, `step`, `save-state`, `load-state`, `save-sram`, `reset`, `status`, `quit`). Com áudio, ele toca por WASAPI e o áudio dita o ritmo; com `--no-audio`, o ritmo vem de um timer no fps do core. `anyconsole-corehost.exe --audio-probe` testa a inicialização do WASAPI sem tocar nada.
+
 ## Licenças
 
-O shell usa a PolyForm Shield (arquivo LICENSE da raiz ainda a adicionar). `core-api`, `runtime/*`, `libretro-host` e os módulos em `cores/` são MIT. Os emuladores mantêm a licença deles (o mGBA é MPL 2.0, ver `cores/mgba/README.md`).
+O shell usa a PolyForm Shield (arquivo LICENSE da raiz ainda a adicionar). `core-api`, `runtime/*`, `libretro-host` e os módulos em `cores/` e `windows/` são MIT. Os emuladores mantêm a licença deles (o mGBA é MPL 2.0, ver `cores/mgba/README.md`).

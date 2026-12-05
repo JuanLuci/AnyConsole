@@ -25,3 +25,6 @@ bios/
 
 # Rust
 target/
+
+# Saída padrão do anyconsole-headless
+headless-out/

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Pedaço da API libretro (libretro.h, API_VERSION 1) que o adaptador usa, e
-//! o carregamento de um core por dlopen.
+//! o carregamento de um core por dlopen (Android) ou LoadLibraryExW (Windows).
 
 #[cfg(target_os = "android")]
 use core::ffi::CStr;
@@ -81,7 +81,7 @@ pub struct GameInfo {
 
 /// Funções exportadas por um core libretro.
 pub struct CoreLib {
-    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    #[cfg_attr(not(any(target_os = "android", windows)), allow(dead_code))]
     handle: *mut c_void,
     pub init: unsafe extern "C" fn(),
     pub deinit: unsafe extern "C" fn(),
@@ -157,6 +157,82 @@ impl CoreLib {
         })
     }
 
+    pub fn handle(&self) -> *mut c_void {
+        self.handle
+    }
+}
+
+/// Windows: o core é uma DLL (ex.: `mgba_libretro.dll`), carregada pelo
+/// caminho com LoadLibraryExW. A DLL nunca é descarregada: o processo do core
+/// (`anyconsole-corehost.exe`) roda uma sessão e termina, como no Android.
+#[cfg(windows)]
+#[allow(clippy::missing_transmute_annotations)]
+impl CoreLib {
+    pub fn open(path: &std::path::Path) -> Result<CoreLib, String> {
+        use std::os::windows::ffi::OsStrExt;
+
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn LoadLibraryExW(name: *const u16, file: *mut c_void, flags: u32) -> *mut c_void;
+            fn GetProcAddress(module: *mut c_void, name: *const c_char) -> *mut c_void;
+            fn GetLastError() -> u32;
+        }
+        // Procura as dependências da DLL na pasta dela, não na do executável.
+        const LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR: u32 = 0x100;
+        const LOAD_LIBRARY_SEARCH_DEFAULT_DIRS: u32 = 0x1000;
+
+        let abs = std::path::absolute(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let wide: Vec<u16> = abs.as_os_str().encode_wide().chain(Some(0)).collect();
+        // SAFETY: caminho absoluto terminado em zero.
+        let handle = unsafe {
+            LoadLibraryExW(
+                wide.as_ptr(),
+                core::ptr::null_mut(),
+                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
+            )
+        };
+        if handle.is_null() {
+            // SAFETY: sem argumentos.
+            return Err(format!("LoadLibraryExW({}): erro {}", abs.display(), unsafe { GetLastError() }));
+        }
+
+        macro_rules! sym {
+            ($name:literal) => {{
+                // SAFETY: handle válido; o símbolo tem a assinatura de libretro.h.
+                let p = unsafe { GetProcAddress(handle, concat!($name, "\0").as_ptr().cast()) };
+                if p.is_null() {
+                    return Err(format!("símbolo ausente: {}", $name));
+                }
+                unsafe { core::mem::transmute::<*mut c_void, _>(p) }
+            }};
+        }
+
+        Ok(CoreLib {
+            handle,
+            init: sym!("retro_init"),
+            deinit: sym!("retro_deinit"),
+            api_version: sym!("retro_api_version"),
+            get_system_info: sym!("retro_get_system_info"),
+            get_system_av_info: sym!("retro_get_system_av_info"),
+            set_environment: sym!("retro_set_environment"),
+            set_video_refresh: sym!("retro_set_video_refresh"),
+            set_audio_sample: sym!("retro_set_audio_sample"),
+            set_audio_sample_batch: sym!("retro_set_audio_sample_batch"),
+            set_input_poll: sym!("retro_set_input_poll"),
+            set_input_state: sym!("retro_set_input_state"),
+            set_controller_port_device: sym!("retro_set_controller_port_device"),
+            run: sym!("retro_run"),
+            serialize_size: sym!("retro_serialize_size"),
+            serialize: sym!("retro_serialize"),
+            unserialize: sym!("retro_unserialize"),
+            load_game: sym!("retro_load_game"),
+            unload_game: sym!("retro_unload_game"),
+            get_memory_data: sym!("retro_get_memory_data"),
+            get_memory_size: sym!("retro_get_memory_size"),
+        })
+    }
+
+    /// HMODULE da DLL, pra procurar símbolos opcionais (ex.: `retro_reset`).
     pub fn handle(&self) -> *mut c_void {
         self.handle
     }
