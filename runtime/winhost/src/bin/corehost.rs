@@ -74,10 +74,59 @@ mod windows_main {
         result
     }
 
+    /// O stdout é o canal de controle, mas tem core que escreve nele (o Stella
+    /// imprime "File open/read error" com printf), e uma linha dessas no
+    /// meio embaralha o protocolo. Fica com o handle original só pras
+    /// respostas e aponta o stdout do processo pro stderr antes de carregar
+    /// o core: o da std do Rust (que consulta GetStdHandle a cada escrita) e
+    /// o fd 1 das CRTs que já estiverem carregadas (a ucrt, que é a nossa e
+    /// a dos cores compilados com MSVC, e a msvcrt.dll dos compilados com
+    /// MinGW). Uma CRT carregada depois, junto com o core, já nasce com o
+    /// stdout trocado.
+    fn take_protocol_stdout() -> std::fs::File {
+        use std::os::windows::io::{AsRawHandle, FromRawHandle};
+        type Handle = *mut core::ffi::c_void;
+        unsafe extern "system" {
+            fn GetCurrentProcess() -> Handle;
+            fn DuplicateHandle(sp: Handle, s: Handle, tp: Handle, t: *mut Handle, access: u32, inherit: i32, opts: u32) -> i32;
+            fn SetStdHandle(which: u32, handle: *mut core::ffi::c_void) -> i32;
+            fn GetModuleHandleA(name: *const u8) -> *mut core::ffi::c_void;
+            fn GetProcAddress(module: *mut core::ffi::c_void, name: *const u8) -> *mut core::ffi::c_void;
+        }
+        unsafe extern "C" {
+            fn _dup2(from: i32, to: i32) -> i32;
+        }
+        const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+        const DUPLICATE_SAME_ACCESS: u32 = 2;
+        let original = std::io::stdout().as_raw_handle();
+        let stderr = std::io::stderr().as_raw_handle();
+        // SAFETY: handles do próprio processo. O File fica com uma cópia: o
+        // _dup2 abaixo fecha o handle que estava no fd 1, que é o original.
+        unsafe {
+            let process = GetCurrentProcess();
+            let mut own: Handle = core::ptr::null_mut();
+            if DuplicateHandle(process, original, process, &mut own, 0, 0, DUPLICATE_SAME_ACCESS) == 0 {
+                // Sem cópia não dá pra trocar o stdout sem perder o canal.
+                return std::fs::File::from_raw_handle(original);
+            }
+            SetStdHandle(STD_OUTPUT_HANDLE, stderr);
+            _dup2(2, 1);
+            let msvcrt = GetModuleHandleA(c"msvcrt.dll".as_ptr().cast());
+            if !msvcrt.is_null() {
+                let dup2 = GetProcAddress(msvcrt, c"_dup2".as_ptr().cast());
+                if !dup2.is_null() {
+                    let dup2: unsafe extern "C" fn(i32, i32) -> i32 = core::mem::transmute(dup2);
+                    dup2(2, 1);
+                }
+            }
+            std::fs::File::from_raw_handle(own)
+        }
+    }
+
     fn serve(opts: &Options) -> Result<(), String> {
+        let mut stdout = std::io::LineWriter::new(take_protocol_stdout());
         let emu = session::start(opts)?;
         let stdin = std::io::stdin();
-        let mut stdout = std::io::stdout();
         let mut quit = false;
         for line in stdin.lock().lines() {
             let Ok(line) = line else { break };
