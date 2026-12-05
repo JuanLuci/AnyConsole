@@ -32,7 +32,10 @@ $cases = @(
     @{ Name = "psx-gte"; Needs = "com.anyconsole.core.pcsx"; Rom = "$Roms\psx\gte.exe"; Frames = 600; Dump = "300" },
     @{ Name = "psx-pads"; Needs = "com.anyconsole.core.pcsx"; Rom = "$Roms\psx\pads.exe"; Frames = 300; Buttons = "100:+A,100:+RIGHT,100:+START,200:-A,200:-RIGHT,200:-START"; Dump = "150" },
     # SNES (bsnes): undisbeliever/snes-test-roms.
-    @{ Name = "snes-hdma"; Needs = "com.anyconsole.core.bsnes"; Rom = "$Roms\snes\hdma-2100-glitch.sfc"; Frames = 300; Dump = "150" }
+    @{ Name = "snes-hdma"; Needs = "com.anyconsole.core.bsnes"; Rom = "$Roms\snes\hdma-2100-glitch.sfc"; Frames = 300; Dump = "150" },
+    # ROM nossa (cores/bsnes/testrom): uma faixa por botão. Posicional: A do
+    # ICore vira B do SNES, B vira A, X vira Y, Y vira X.
+    @{ Name = "snes-input"; Needs = "com.anyconsole.core.bsnes"; Rom = "$repo\cores\bsnes\testrom\build\anyconsole-input.sfc"; Frames = 200; Buttons = "60:+A,60:+RIGHT,60:+START,120:-A,120:-RIGHT,120:-START,140:+B,140:+X,140:+Y,140:+L1,140:+R1,140:+SELECT,140:+UP,140:+LEFT"; Dump = "100,180"; SnesExpect = "A,X,Y,L,R,SELECT,UP,LEFT" }
 )
 $adb = Join-Path $env:LOCALAPPDATA "Android\Sdk\platform-tools\adb.exe"
 $installed = @(& $adb shell pm list packages com.anyconsole) -replace "^package:", ""
@@ -49,6 +52,11 @@ foreach ($c in $cases) {
     $text = $out -join "`n"
     $ok = $text -match "INSTRUMENTATION_CODE: -1"
     if ($c.Ref -and $text -notmatch "diferencas_ref=0\b") { $ok = $false }
+    if ($ok -and $c.SnesExpect) {
+        $png = Join-Path $here "out\suite-$($c.Name)\f*.png"
+        $check = powershell -ExecutionPolicy Bypass -File (Join-Path $here "snes-input.ps1") -Png $png -Expect $c.SnesExpect
+        if ($LASTEXITCODE) { $ok = $false; $check | Select-Object -Last 1 }
+    }
     $info = (($out | Select-String "^tempo=|diferencas" | Select-Object -First 2 | ForEach-Object { $_.Line }) -join "  ")
     if ($ok) { "ok      $($c.Name)  $info" } else { "FALHOU  $($c.Name)  $info"; $failed++ }
 }

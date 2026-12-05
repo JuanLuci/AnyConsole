@@ -40,4 +40,12 @@ de firmware desses chips nunca vêm com o AnyConsole.
 Sem tela, pelo `HeadlessRunner` (ver [tools/headless](../../tools/headless)),
 com as ROMs de [undisbeliever/snes-test-roms](https://github.com/undisbeliever/snes-test-roms)
 (MIT): renderização correta, de 380 a 470 fps sem limite num Snapdragon 8
-Gen 2. O input ainda não foi conferido com uma ROM que mostre os botões.
+Gen 2.
+
+Input: [`testrom/build.ps1`](testrom/build.ps1) monta uma ROM nossa de 32 KB
+(65816 escrito à mão, sem assembler) que pinta uma faixa branca por botão
+apertado; [`tools/headless/snes-input.ps1`](../../tools/headless/snes-input.ps1)
+lê os frames e diz quais botões o jogo viu. Conferido no Windows com o bsnes
+do buildbot do libretro: o mapeamento é posicional (A do ICore vira B do
+SNES, B vira A, X vira Y, Y vira X; L1/R1 viram L/R). É o caso `snes-input`
+da suíte do Android.
