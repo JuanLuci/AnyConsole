@@ -36,7 +36,7 @@ static void wait_vblank(void) {
 
 // Canal 1, onda quadrada 50%. Frequência = 131072 / (2048 - n).
 static void tone(int n) {
-    SND1ENV = n ? 0xF080 : 0x0080;
+    SND1ENV = n ? 0x6080 : 0x0080; // volume 6 de 15: onda quadrada pura assusta
     SND1FRQ = 0x8000 | (n ? n : 1750);
 }
 
@@ -52,7 +52,7 @@ static void fill32(volatile uint32_t *dst, uint32_t value, int words) {
 int main(void) {
     DISPCNT = 0x0403; // modo 3 (bitmap 240x160, 15 bits), BG2 ligado
     SNDCNT_X = 0x80;  // som ligado
-    SNDCNT_L = 0x1177; // canal 1 nos dois lados, volume máximo
+    SNDCNT_L = 0x1155; // canal 1 nos dois lados, volume 5 de 7
     SNDCNT_H = 0x0002; // PSG a 100%
     SND1SWP = 0;
 
