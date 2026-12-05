@@ -1,0 +1,434 @@
+// SPDX-License-Identifier: MIT
+//! Renderização por hardware no Android: EGL + GLES 3.
+//!
+//! O core pede GLES (2, 3 ou 3.x) com SET_HW_RENDER no retro_load_game; a
+//! thread de emulação cria o contexto EGL antes do primeiro frame e o mantém
+//! ativo até o fim (o retro_run só roda nela). Sem Surface, o contexto fica
+//! num pbuffer 1x1; com Surface, numa superfície EGL da janela. Uma sessão
+//! assim nunca usa o ANativeWindow_lock do software (`video.rs`): a mesma
+//! janela não aceita os dois produtores.
+//!
+//! O core desenha num FBO do tamanho máximo dele. Depois do retro_run, a
+//! textura do FBO vai pra tela com um shader, mantendo a proporção (tarjas
+//! pretas, como no software), e eglSwapBuffers. Na captura (ImageReader do
+//! harness) o buffer da janela tem o tamanho do frame e não há tarjas.
+//!
+//! save state e load state vêm de threads do binder, sem o contexto: cores
+//! que mexem em GL no retro_serialize não vão gostar (os comuns não mexem).
+
+use core::ffi::{CStr, c_char, c_void};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::*};
+use std::sync::{Mutex, OnceLock};
+
+use crate::android::*;
+use crate::env::HwHook;
+use crate::gl::{self, Fbo, Gl, GlDraw};
+use crate::retro::*;
+use crate::video::Window;
+
+/// Pedido aceito no SET_HW_RENDER, esperando o fim do retro_load_game.
+static PENDING: Mutex<Option<HwRenderCallback>> = Mutex::new(None);
+/// FBO do core, lido sem lock pelo get_current_framebuffer.
+static FBO: AtomicU32 = AtomicU32::new(0);
+/// Tamanho do último frame entregue com RETRO_HW_FRAME_BUFFER_VALID
+/// (largura << 32 | altura), ainda não apresentado; 0 = nenhum.
+static FRAME: AtomicU64 = AtomicU64::new(0);
+static WARNED_SURFACE: AtomicBool = AtomicBool::new(false);
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// O que o host registra no `env`: GLES 3 (aceita 2 e 3.x também).
+pub fn hook() -> HwHook {
+    HwHook { preferred: HW_CONTEXT_OPENGLES3, request }
+}
+
+fn request(cb: &mut HwRenderCallback) -> bool {
+    let ok = match cb.context_type {
+        HW_CONTEXT_OPENGLES2 | HW_CONTEXT_OPENGLES3 => true,
+        HW_CONTEXT_OPENGLES_VERSION => cb.version_major <= 3,
+        _ => false,
+    };
+    if !ok {
+        log(
+            LOG_WARN,
+            &format!("SET_HW_RENDER: contexto tipo {} {}.{} não suportado (só GLES)", cb.context_type, cb.version_major, cb.version_minor),
+        );
+        return false;
+    }
+    log(LOG_INFO, &format!("SET_HW_RENDER: GLES tipo {} {}.{}", cb.context_type, cb.version_major, cb.version_minor));
+    cb.get_current_framebuffer = Some(current_framebuffer);
+    cb.get_proc_address = Some(proc_address);
+    *lock(&PENDING) = Some(*cb);
+    true
+}
+
+/// O pedido do SET_HW_RENDER, se houve (e esquece ele).
+pub fn take_pending() -> Option<HwRenderCallback> {
+    lock(&PENDING).take()
+}
+
+/// video_refresh com RETRO_HW_FRAME_BUFFER_VALID: o frame está no FBO.
+pub fn frame_ready(width: u32, height: u32) {
+    FRAME.store((width as u64) << 32 | height as u64, Release);
+}
+
+fn take_frame() -> Option<(u32, u32)> {
+    let v = FRAME.swap(0, AcqRel);
+    (v != 0).then_some(((v >> 32) as u32, v as u32))
+}
+
+unsafe extern "C" fn current_framebuffer() -> usize {
+    FBO.load(Relaxed) as usize
+}
+
+unsafe extern "C" fn proc_address(sym: *const c_char) -> ProcAddressFn {
+    if sym.is_null() {
+        return None;
+    }
+    // SAFETY: nome terminado em zero vindo do core; ponteiro de função ou NULL.
+    unsafe { core::mem::transmute::<*const c_void, ProcAddressFn>(gl_proc(CStr::from_ptr(sym))) }
+}
+
+/// eglGetProcAddress e, se ele não achar (função do núcleo do GLES em EGL
+/// antigo), a libGLESv3.so.
+fn gl_proc(name: &CStr) -> *const c_void {
+    static GLES: OnceLock<usize> = OnceLock::new();
+    // SAFETY: nomes terminados em zero.
+    unsafe {
+        let p = eglGetProcAddress(name.as_ptr());
+        if !p.is_null() {
+            return p;
+        }
+        let lib = *GLES.get_or_init(|| dlopen(c"libGLESv3.so".as_ptr(), RTLD_NOW) as usize);
+        if lib == 0 { core::ptr::null() } else { dlsym(lib as *mut c_void, name.as_ptr()) as *const c_void }
+    }
+}
+
+const VERTEX: &CStr = c"#version 300 es
+uniform vec4 u_uv;
+out vec2 v_uv;
+void main() {
+    vec2 a = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
+    v_uv = u_uv.xy + a * u_uv.zw;
+    gl_Position = vec4(a * 2.0 - 1.0, 0.0, 1.0);
+}
+";
+
+const FRAGMENT: &CStr = c"#version 300 es
+precision mediump float;
+uniform sampler2D u_tex;
+in vec2 v_uv;
+out vec4 o_color;
+void main() {
+    o_color = vec4(texture(u_tex, v_uv).rgb, 1.0);
+}
+";
+
+/// Superfície EGL da janela atual.
+struct WindowSurface {
+    native: *mut ANativeWindow,
+    surface: EGLSurface,
+    /// Tamanho pedido ao buffer da janela (só na captura; 0x0 = o da Surface).
+    geometry: (u32, u32),
+}
+
+/// Contexto EGL da sessão. Vive na thread de emulação.
+pub struct Hw {
+    cb: HwRenderCallback,
+    display: EGLDisplay,
+    config: EGLConfig,
+    visual: EGLint,
+    context: EGLContext,
+    pbuffer: EGLSurface,
+    window: Option<WindowSurface>,
+    gl: Gl,
+    draw: GlDraw,
+    fbo: Fbo,
+    program: u32,
+    vao: u32,
+    u_uv: i32,
+}
+
+impl Hw {
+    /// Cria o contexto (num pbuffer 1x1), o FBO e o shader da tela, e chama
+    /// o context_reset do core. Na thread de emulação, com o lock da sessão.
+    pub fn new(cb: HwRenderCallback, max_w: u32, max_h: u32) -> Result<Hw, String> {
+        // SAFETY: EGL/GL na ordem da especificação; erros checados.
+        unsafe {
+            let display = eglGetDisplay(core::ptr::null_mut());
+            if display.is_null() || eglInitialize(display, core::ptr::null_mut(), core::ptr::null_mut()) == 0 {
+                return Err(format!("eglInitialize falhou (0x{:x})", eglGetError()));
+            }
+            eglBindAPI(EGL_OPENGL_ES_API);
+            let (config, visual) = choose_config(display)?;
+            let attribs = [EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE];
+            let context = eglCreateContext(display, config, core::ptr::null_mut(), attribs.as_ptr());
+            if context.is_null() {
+                return Err(format!("eglCreateContext (GLES 3) falhou (0x{:x})", eglGetError()));
+            }
+            let size = [EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE];
+            let pbuffer = eglCreatePbufferSurface(display, config, size.as_ptr());
+            if pbuffer.is_null() || eglMakeCurrent(display, pbuffer, pbuffer, context) == 0 {
+                let err = eglGetError();
+                if !pbuffer.is_null() {
+                    eglDestroySurface(display, pbuffer);
+                }
+                eglDestroyContext(display, context);
+                return Err(format!("pbuffer do EGL falhou (0x{err:x})"));
+            }
+            let fail = |e: String| {
+                eglMakeCurrent(display, core::ptr::null_mut(), core::ptr::null_mut(), core::ptr::null_mut());
+                eglDestroySurface(display, pbuffer);
+                eglDestroyContext(display, context);
+                e
+            };
+            let gl = Gl::load(gl_proc).map_err(fail)?;
+            let draw = GlDraw::load(gl_proc).map_err(fail)?;
+            let fbo = Fbo::new(&gl, max_w, max_h, cb.depth, cb.stencil).map_err(fail)?;
+            let program = match link_program(&draw) {
+                Ok(p) => p,
+                Err(e) => {
+                    fbo.delete(&gl);
+                    return Err(fail(e));
+                }
+            };
+            let u_uv = (draw.get_uniform_location)(program, c"u_uv".as_ptr());
+            (draw.use_program)(program);
+            (draw.uniform1i)((draw.get_uniform_location)(program, c"u_tex".as_ptr()), 0);
+            (draw.use_program)(0);
+            let mut vao = 0;
+            (draw.gen_vertex_arrays)(1, &mut vao);
+            log(
+                LOG_INFO,
+                &format!(
+                    "GLES: {} | {}; FBO {}x{}",
+                    gl.string(gl::VERSION),
+                    gl.string(gl::RENDERER),
+                    fbo.width,
+                    fbo.height
+                ),
+            );
+            FBO.store(fbo.fbo, Relaxed);
+            FRAME.store(0, Relaxed);
+            let hw =
+                Hw { cb, display, config, visual, context, pbuffer, window: None, gl, draw, fbo, program, vao, u_uv };
+            if let Some(reset) = cb.context_reset {
+                reset();
+            }
+            Ok(hw)
+        }
+    }
+
+    /// Larga a superfície da janela (Surface sumiu ou trocou) e volta pro pbuffer.
+    pub fn drop_window(&mut self) {
+        if let Some(ws) = self.window.take() {
+            // SAFETY: superfície criada em `ensure_surface`; o pbuffer é deste contexto.
+            unsafe {
+                eglMakeCurrent(self.display, self.pbuffer, self.pbuffer, self.context);
+                eglDestroySurface(self.display, ws.surface);
+            }
+        }
+    }
+
+    /// Deixa ativa uma superfície EGL da janela `win`, com o buffer do
+    /// tamanho do frame na captura. Recria se a janela ou o tamanho mudou.
+    fn ensure_surface(&mut self, win: &Window, w: u32, h: u32) -> bool {
+        let native = win.native();
+        let geometry = if win.capture() { (w, h) } else { (0, 0) };
+        if self.window.as_ref().is_some_and(|ws| ws.native == native && ws.geometry == geometry) {
+            return true;
+        }
+        self.drop_window();
+        // SAFETY: janela viva (o chamador segura o lock dela); sem superfície
+        // EGL nela agora, então dá pra mudar a geometria.
+        unsafe {
+            // 0x0 volta ao tamanho da Surface; o formato é o da config do EGL.
+            ANativeWindow_setBuffersGeometry(native, geometry.0 as i32, geometry.1 as i32, self.visual);
+            let attribs = [EGL_NONE];
+            let surface = eglCreateWindowSurface(self.display, self.config, native, attribs.as_ptr());
+            if surface.is_null() || eglMakeCurrent(self.display, surface, surface, self.context) == 0 {
+                let err = eglGetError();
+                if !surface.is_null() {
+                    eglMakeCurrent(self.display, self.pbuffer, self.pbuffer, self.context);
+                    eglDestroySurface(self.display, surface);
+                }
+                if !WARNED_SURFACE.swap(true, Relaxed) {
+                    log(LOG_ERROR, &format!("superfície EGL da janela falhou (0x{err:x})"));
+                }
+                return false;
+            }
+            // Intervalo de troca padrão (1), como o lock/post do software: com
+            // a fila cheia o eglSwapBuffers espera em vez de descartar frame.
+            // Com 0 a fila trocaria frames ainda não lidos, e a captura conta
+            // um frame por imagem do ImageReader.
+            self.window = Some(WindowSurface { native, surface, geometry });
+        }
+        true
+    }
+
+    /// Depois do retro_run: se saiu frame novo, desenha na janela e troca o
+    /// buffer. `window` é a da sessão, com o lock dela seguro pelo chamador.
+    pub fn present(&mut self, window: Option<&Window>) {
+        let Some((w, h)) = take_frame() else { return };
+        let Some(win) = window else { return };
+        let (w, h) = (w.min(self.fbo.width), h.min(self.fbo.height));
+        if w == 0 || h == 0 || !self.ensure_surface(win, w, h) {
+            return;
+        }
+        let Some(ws) = self.window.as_ref() else { return };
+        let (gl, draw) = (&self.gl, &self.draw);
+        // SAFETY: contexto ativo com a superfície da janela (ensure_surface).
+        unsafe {
+            let (mut sw, mut sh) = (0, 0);
+            eglQuerySurface(self.display, ws.surface, EGL_WIDTH, &mut sw);
+            eglQuerySurface(self.display, ws.surface, EGL_HEIGHT, &mut sh);
+            let (sw, sh) = (sw.max(1) as u32, sh.max(1) as u32);
+            let (x, y, vw, vh) = if win.capture() { (0, 0, sw as i32, sh as i32) } else { gl::fit(w, h, sw, sh) };
+
+            // O estado é do core: deixa só o que o desenho precisa.
+            (gl.bind_framebuffer)(gl::FRAMEBUFFER, 0);
+            for cap in [gl::SCISSOR_TEST, gl::BLEND, gl::DEPTH_TEST, gl::STENCIL_TEST, gl::CULL_FACE] {
+                (gl.disable)(cap);
+            }
+            (draw.color_mask)(1, 1, 1, 1);
+            (gl.viewport)(0, 0, sw as i32, sh as i32);
+            (gl.clear_color)(0.0, 0.0, 0.0, 1.0);
+            (gl.clear)(gl::COLOR_BUFFER_BIT);
+            (gl.viewport)(x, y, vw, vh);
+
+            // O frame ocupa o canto (0,0)-(w,h) da textura. bottom_left_origin:
+            // a linha 0 é a de baixo, como na tela; senão, vira.
+            let (u, v) = (w as f32 / self.fbo.width as f32, h as f32 / self.fbo.height as f32);
+            let (v0, dv) = if self.cb.bottom_left_origin { (0.0, v) } else { (v, -v) };
+            (draw.use_program)(self.program);
+            (draw.uniform4f)(self.u_uv, 0.0, v0, u, dv);
+            (draw.bind_vertex_array)(self.vao);
+            (draw.active_texture)(gl::TEXTURE0);
+            (gl.bind_texture)(gl::TEXTURE_2D, self.fbo.texture);
+            (draw.bind_sampler)(0, 0);
+            (draw.draw_arrays)(gl::TRIANGLE_STRIP, 0, 4);
+            (gl.bind_texture)(gl::TEXTURE_2D, 0);
+            (draw.bind_vertex_array)(0);
+            (draw.use_program)(0);
+            eglSwapBuffers(self.display, ws.surface);
+        }
+    }
+
+    /// Chama o context_destroy do core (contexto ativo). Vem depois do
+    /// retro_unload_game e antes do retro_deinit.
+    pub fn context_destroy(&self) {
+        if let Some(destroy) = self.cb.context_destroy {
+            // SAFETY: callback do core, com o contexto ativo nesta thread.
+            unsafe { destroy() };
+        }
+    }
+
+    /// Fim da sessão: apaga tudo e solta o contexto desta thread.
+    pub fn destroy(mut self) {
+        self.drop_window();
+        FBO.store(0, Relaxed);
+        // SAFETY: objetos criados em `new`, com o contexto ativo.
+        unsafe {
+            (self.draw.delete_vertex_arrays)(1, &self.vao);
+            (self.draw.delete_program)(self.program);
+            self.fbo.delete(&self.gl);
+            eglMakeCurrent(self.display, core::ptr::null_mut(), core::ptr::null_mut(), core::ptr::null_mut());
+            eglDestroySurface(self.display, self.pbuffer);
+            eglDestroyContext(self.display, self.context);
+            eglReleaseThread();
+        }
+    }
+}
+
+/// Config RGB8 que serve a janela e o pbuffer com GLES 3. Prefere sem alfa e
+/// com o formato RGBX_8888: o ImageReader da captura é RGBX e recusa buffer
+/// de outro formato.
+///
+/// # Safety
+/// `display` inicializado.
+unsafe fn choose_config(display: EGLDisplay) -> Result<(EGLConfig, EGLint), String> {
+    let attribs = [
+        EGL_RENDERABLE_TYPE,
+        EGL_OPENGL_ES3_BIT,
+        EGL_SURFACE_TYPE,
+        EGL_WINDOW_BIT | EGL_PBUFFER_BIT,
+        EGL_RED_SIZE,
+        8,
+        EGL_GREEN_SIZE,
+        8,
+        EGL_BLUE_SIZE,
+        8,
+        EGL_NONE,
+    ];
+    let mut configs = [core::ptr::null_mut(); 64];
+    let mut count = 0;
+    // SAFETY: arrays do tamanho informado.
+    unsafe {
+        if eglChooseConfig(display, attribs.as_ptr(), configs.as_mut_ptr(), configs.len() as EGLint, &mut count) == 0
+            || count <= 0
+        {
+            return Err(format!("nenhuma config EGL com GLES 3 (0x{:x})", eglGetError()));
+        }
+        let attr = |c: EGLConfig, a: EGLint| {
+            let mut v = 0;
+            eglGetConfigAttrib(display, c, a, &mut v);
+            v
+        };
+        let found = &configs[..count as usize];
+        let pick = found
+            .iter()
+            .find(|&&c| attr(c, EGL_ALPHA_SIZE) == 0 && attr(c, EGL_NATIVE_VISUAL_ID) == WINDOW_FORMAT_RGBX_8888)
+            .or_else(|| found.iter().find(|&&c| attr(c, EGL_ALPHA_SIZE) == 0))
+            .unwrap_or(&found[0]);
+        let visual = match attr(*pick, EGL_NATIVE_VISUAL_ID) {
+            0 => WINDOW_FORMAT_RGBX_8888,
+            v => v,
+        };
+        Ok((*pick, visual))
+    }
+}
+
+/// # Safety
+/// Contexto ativo.
+unsafe fn link_program(draw: &GlDraw) -> Result<u32, String> {
+    // SAFETY: contexto ativo; fontes terminadas em zero.
+    unsafe {
+        let compile = |kind, src: &CStr| {
+            let shader = (draw.create_shader)(kind);
+            (draw.shader_source)(shader, 1, &src.as_ptr(), core::ptr::null());
+            (draw.compile_shader)(shader);
+            let mut ok = 0;
+            (draw.get_shaderiv)(shader, gl::COMPILE_STATUS, &mut ok);
+            if ok == 0 {
+                let mut buf = [0 as c_char; 512];
+                (draw.get_shader_info_log)(shader, buf.len() as i32, core::ptr::null_mut(), buf.as_mut_ptr());
+                (draw.delete_shader)(shader);
+                return Err(format!("shader da tela: {}", CStr::from_ptr(buf.as_ptr()).to_string_lossy()));
+            }
+            Ok(shader)
+        };
+        let vs = compile(gl::VERTEX_SHADER, VERTEX)?;
+        let fs = match compile(gl::FRAGMENT_SHADER, FRAGMENT) {
+            Ok(fs) => fs,
+            Err(e) => {
+                (draw.delete_shader)(vs);
+                return Err(e);
+            }
+        };
+        let program = (draw.create_program)();
+        (draw.attach_shader)(program, vs);
+        (draw.attach_shader)(program, fs);
+        (draw.link_program)(program);
+        (draw.delete_shader)(vs);
+        (draw.delete_shader)(fs);
+        let mut ok = 0;
+        (draw.get_programiv)(program, gl::LINK_STATUS, &mut ok);
+        if ok == 0 {
+            (draw.delete_program)(program);
+            return Err("link do shader da tela falhou".into());
+        }
+        Ok(program)
+    }
+}
