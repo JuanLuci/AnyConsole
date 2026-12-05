@@ -58,6 +58,21 @@ pub fn corehost() -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_file())
 }
 
+/// Pastas onde procurar emuladores externos (Cemu, RPCS3...), cada um na
+/// própria subpasta ou solto, na ordem de preferência.
+pub fn emulator_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(list) = std::env::var_os("ANYCONSOLE_EMULATORS") {
+        dirs.extend(std::env::split_paths(&list));
+    }
+    dirs.push(exe_dir().join("emulators"));
+    dirs.push(data_dir().join("emulators"));
+    if let Some(parent) = repo_root().as_deref().and_then(Path::parent) {
+        dirs.push(parent.join("AnyConsole-deps").join("emulators"));
+    }
+    dirs
+}
+
 /// Pastas onde procurar DLLs de core, na ordem de preferência.
 pub fn core_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();

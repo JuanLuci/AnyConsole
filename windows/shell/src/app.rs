@@ -207,6 +207,8 @@ pub struct App {
     pub running: Option<Running>,
     /// Abrindo um jogo (o corehost carregando).
     pub starting: Option<PathBuf>,
+    /// Jogo aberto num emulador externo (o shell espera ele fechar).
+    pub external: Option<PathBuf>,
     pub toast: Option<String>,
     toast_until: Instant,
     pub editor: Option<Editor>,
@@ -223,6 +225,8 @@ pub enum Message {
     /// Clique do mouse num alvo.
     Click(Target),
     Started(PathBuf, Once<Result<Session, String>>),
+    /// O emulador externo fechou (com o código de saída, se houver).
+    ExternalExited(PathBuf, &'static str, Option<i32>),
     Frame(image::Handle),
     FeedEnded,
     Event(Event, event::Status),
@@ -304,7 +308,7 @@ impl App {
         let _ = std::thread::Builder::new().name("controles".into()).spawn(move || input::run(shared));
         let app = App::with(
             theme::Store::load(&paths::theme_file()),
-            catalog::scan(&paths::core_dirs()),
+            catalog::scan(&paths::core_dirs(), &paths::emulator_dirs()),
             paths::corehost(),
             Library::load(&paths::library_file()),
             input,
@@ -330,6 +334,7 @@ impl App {
             cursor: None,
             running: None,
             starting: None,
+            external: None,
             toast: None,
             toast_until: now,
             editor: None,
@@ -665,7 +670,7 @@ impl App {
                 self.select(p);
             }
             Target::Rescan => {
-                self.cores = catalog::scan(&paths::core_dirs());
+                self.cores = catalog::scan(&paths::core_dirs(), &paths::emulator_dirs());
                 self.corehost = paths::corehost();
                 self.show(match self.cores.len() {
                     0 => "Nenhum core encontrado".to_string(),
@@ -834,6 +839,10 @@ impl App {
         if self.running.is_some() || self.starting.is_some() {
             return Task::none();
         }
+        if self.external.is_some() {
+            self.show("Feche o emulador aberto antes de abrir outro jogo");
+            return Task::none();
+        }
         let Some(game) = self.game(&path).cloned() else { return Task::none() };
         if !game.path.is_file() {
             self.show(format!("Não achei o arquivo: {}", game.path.display()));
@@ -843,6 +852,9 @@ impl App {
             self.show(format!("Nenhum core instalado abre .{}", catalog::extension(&game.path)));
             return Task::none();
         };
+        if let Some(args) = catalog::launch_args(core.file) {
+            return self.play_external(path, &core, args);
+        }
         let Some(corehost) = self.corehost.clone() else {
             self.show("Não achei o anyconsole-corehost.exe ao lado do AnyConsole");
             return Task::none();
@@ -870,6 +882,33 @@ impl App {
                 rx.await.unwrap_or_else(|_| Err("o core caiu ao abrir o jogo".into()))
             },
             move |r| Message::Started(path.clone(), Once::new(r)),
+        )
+    }
+
+    /// Abre o jogo num emulador externo e espera ele fechar numa thread.
+    fn play_external(&mut self, path: PathBuf, core: &Core, args: &[&str]) -> Task<Message> {
+        let game_path = self.game(&path).map(|g| g.path.clone()).unwrap_or_else(|| path.clone());
+        let mut child = match catalog::external_command(&core.path, args, &game_path).spawn() {
+            Ok(c) => c,
+            Err(e) => {
+                self.show(format!("Não deu pra abrir o {}: {e}", core.name));
+                return Task::none();
+            }
+        };
+        self.library.played(&path);
+        self.save_library();
+        self.external = Some(path.clone());
+        self.show(format!("Jogando no {}; feche o emulador pra voltar", core.name));
+        let name = core.name;
+        Task::perform(
+            async move {
+                let (tx, rx) = oneshot::channel();
+                std::thread::spawn(move || {
+                    let _ = tx.send(child.wait().ok().and_then(|s| s.code()));
+                });
+                rx.await.ok().flatten()
+            },
+            move |code| Message::ExternalExited(path.clone(), name, code),
         )
     }
 
@@ -1152,6 +1191,15 @@ impl App {
             Message::Started(p, r) => {
                 if let Some(r) = r.take() {
                     self.started(p, r);
+                }
+                Task::none()
+            }
+            Message::ExternalExited(p, name, code) => {
+                self.external = None;
+                self.selected = Some(p);
+                match code {
+                    Some(0) | None => {}
+                    Some(c) => self.show(format!("O {name} fechou com erro (código {c})")),
                 }
                 Task::none()
             }

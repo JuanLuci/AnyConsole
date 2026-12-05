@@ -97,22 +97,22 @@ Jogo de vários arquivos (API 3): o arquivo principal (`.m3u`, `.cue`, `.gdi`, `
 | NDS | melonDS | GPLv3 | Entra (em uso) | Maduro | Maduro |
 | N64 | Mupen64Plus + ParaLLEl | GPLv2 (conferir "or later") | Entra (só Windows por enquanto) | Maduro | Maduro |
 | GameCube/Wii | Dolphin | GPLv2+ | Entra (só Windows por enquanto, core libretro; precisa da pasta Sys do Dolphin) | Maduro | Maduro |
-| Wii U | Cemu | MPL 2.0 | Entra | Experimental | Maduro |
+| Wii U | Cemu | MPL 2.0 | Entra (só Windows por enquanto, emulador externo: o usuário põe o Cemu.exe em `emulators`) | Experimental | Maduro |
 | Mega Drive | BlastEm | GPLv3 | Entra (em uso) | Bom | Maduro |
 | MD/SMS/Mega CD | Genesis Plus GX | Não comercial | Fora | Maduro | Maduro |
 | SMS/Game Gear/SG-1000 | Gearsystem | GPLv3 | Entra (em uso) | Maduro | Maduro |
-| Saturn | Yaba Sanshiro / Beetle Saturn | GPLv2 | Entra | Experimental | Bom |
+| Saturn | Yaba Sanshiro / Beetle Saturn | GPLv2 | Entra (só Windows por enquanto, Beetle Saturn libretro; precisa da BIOS) | Experimental | Bom |
 | Dreamcast | Flycast | GPLv2 | Entra (só Windows por enquanto) | Maduro | Maduro |
 | PS1 | SwanStation | GPLv3 | Entra (em uso) | Maduro | Maduro |
 | PS1 | DuckStation | CC BY-NC-ND | Fora | Maduro | Maduro |
 | PS1 | PCSX-ReARMed | GPLv2 | Entra (em uso) | Maduro | Bom |
 | PS2 | ARMSX2 (Android) / PCSX2 (Windows); no Windows já roda o ParaLLEl PS2 (core libretro derivado do PCSX2) | GPLv3+ | Entra (só Windows por enquanto; precisa da BIOS) | Bom | Maduro |
 | PSP | PPSSPP | GPLv2+ | Entra (só Windows por enquanto) | Maduro | Maduro |
-| PS Vita | Vita3K | GPLv2 | Entra | Bom | Bom |
-| PS3 | RPCS3 (forks ARMSX3/aPS3e no Android) | GPLv2 | Entra | Experimental | Maduro |
-| PS4 | shadPS4 | GPLv2 (conferir) | Entra | Experimental | Bom |
-| Xbox | xemu | GPLv2 (conferir) | Entra | Experimental | Maduro |
-| Xbox 360 | Xenia (aX360e/XenDroid no Android, Canary no Windows) | BSD-3 | Entra | Experimental | Bom |
+| PS Vita | Vita3K | GPLv2 | Entra (só Windows por enquanto, emulador externo: o usuário põe o Vita3K.exe em `emulators`) | Bom | Bom |
+| PS3 | RPCS3 (forks ARMSX3/aPS3e no Android) | GPLv2 | Entra (só Windows por enquanto, emulador externo: o usuário põe o rpcs3.exe em `emulators`) | Experimental | Maduro |
+| PS4 | shadPS4 | GPLv2 (conferir) | Entra (só Windows por enquanto, emulador externo: o usuário põe o shadPS4.exe em `emulators`) | Experimental | Bom |
+| Xbox | xemu | GPLv2 (conferir) | Entra (só Windows por enquanto, emulador externo: o usuário põe o xemu.exe em `emulators`); flags `-dvd_path`/`-full-screen` a confirmar | Experimental | Maduro |
+| Xbox 360 | Xenia (aX360e/XenDroid no Android, Canary no Windows) | BSD-3 | Entra (só Windows por enquanto, emulador externo: o usuário põe o xenia_canary.exe em `emulators`) | Experimental | Bom |
 | Arcade | MAME | GPLv2+ | Entra (só Windows por enquanto, core libretro) | Maduro | Maduro |
 | Arcade | FinalBurn Neo | Não comercial | Fora | Maduro | Maduro |
 | Atari 2600 | Stella | GPLv2+ | Entra (em uso) | Maduro | Maduro |
@@ -134,6 +134,7 @@ Licenças marcadas "conferir": abrir o arquivo LICENSE do repositório antes de 
 - Build Rust só pra `arm64-v8a`. Adicionar `x86_64` (ChromeOS e emulador do Android Studio) quando precisar: `rustup target add x86_64-linux-android`.
 - Desenhar o formato dos perfis por aparelho e o backend de sync.
 - Passar a combinação Shield + agregação de GPL por alguém de propriedade intelectual antes de lançar.
+- Windows, emuladores externos (`catalog::LAUNCH`): os argumentos de Cemu, RPCS3, shadPS4, Vita3K e Xenia Canary foram conferidos no parser de cada um; os do xemu (`-full-screen -dvd_path`) não, porque o código lido só trata `-config_path`. Nenhum foi aberto de verdade com um jogo (falta conteúdo próprio e firmware). Falta também: deixar o usuário apontar um `.exe` fora da pasta `emulators`, e PCSX2/Dolphin standalone como alternativa aos cores libretro.
 - Windows: unificar o resto da sessão libretro (callbacks de vídeo/áudio/input, SRAM, save state, ritmo: `runtime/winhost/src/session.rs` e `runtime/retro/src/host.rs`), a fila e o resampler num crate comum. O `environment` já é comum (`runtime/retro/src/env.rs`).
 - Windows: o shell (`windows/shell`) já tem biblioteca, cores, tema (paletas prontas e do usuário, com editor), jogo na janela, teclado, XInput, menu do jogo com 4 slots de save state com miniatura e troca de core, diálogo de detalhes, foco que começa no botão principal, cross-fade do destaque e da troca de tela, tela cheia (F11) e o script de pacote (`windows/package.ps1`). Testado sem janela (snapshots, testes de foco e `real_core`); falta abrir como janela de verdade, com som e controle na mão, e pôr o ícone no exe.
 - Windows: a saída de áudio por WASAPI foi testada só até a inicialização (`--audio-probe`: Initialize, GetBuffer/ReleaseBuffer com silêncio, sem `Start`); o caminho tocando de verdade, com o ritmo pelo áudio e a reabertura quando o dispositivo muda, falta testar com alguém ouvindo.

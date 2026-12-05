@@ -32,6 +32,13 @@ const CONSOLES: &[ConsoleInfo] = &[
     ConsoleInfo { id: "wii", short: "Wii", full: "Wii" },
     ConsoleInfo { id: "ps2", short: "PS2", full: "PlayStation 2" },
     ConsoleInfo { id: "arcade", short: "ARC", full: "Arcade" },
+    ConsoleInfo { id: "saturn", short: "SAT", full: "Saturn" },
+    ConsoleInfo { id: "wiiu", short: "WiiU", full: "Wii U" },
+    ConsoleInfo { id: "ps3", short: "PS3", full: "PlayStation 3" },
+    ConsoleInfo { id: "ps4", short: "PS4", full: "PlayStation 4" },
+    ConsoleInfo { id: "vita", short: "Vita", full: "PS Vita" },
+    ConsoleInfo { id: "xbox", short: "XBOX", full: "Xbox" },
+    ConsoleInfo { id: "x360", short: "360", full: "Xbox 360" },
 ];
 
 pub fn console(id: &str) -> ConsoleInfo {
@@ -147,9 +154,63 @@ pub const CORES: &[CoreSpec] = &[
     CoreSpec { file: "pcsx2_libretro", name: "ParaLLEl PS2", exts: &[("iso", "ps2")], options: NONE },
     // Romsets do MAME atual (o nome do zip é o do sistema).
     CoreSpec { file: "mame_libretro", name: "MAME", exts: &[("zip", "arcade"), ("7z", "arcade"), ("chd", "arcade")], options: NONE },
+    // Precisa da BIOS do Saturn (mpr-17933.bin e afins) na pasta de sistema.
+    CoreSpec {
+        file: "mednafen_saturn_libretro",
+        name: "Beetle Saturn",
+        exts: &[("cue", "saturn"), ("ccd", "saturn"), ("chd", "saturn"), ("m3u", "saturn")],
+        options: NONE,
+    },
+    // Emuladores externos (ver `LAUNCH`): `file` é o nome do .exe. Cada um
+    // tem o próprio menu, BIOS/firmware e configuração; o shell só abre o
+    // jogo nele e espera fechar.
+    CoreSpec { file: "Cemu", name: "Cemu", exts: &[("wua", "wiiu"), ("wud", "wiiu"), ("wux", "wiiu"), ("rpx", "wiiu")], options: NONE },
+    CoreSpec { file: "rpcs3", name: "RPCS3", exts: &[("bin", "ps3"), ("self", "ps3"), ("iso", "ps3")], options: NONE },
+    CoreSpec { file: "shadPS4", name: "shadPS4", exts: &[("bin", "ps4")], options: NONE },
+    CoreSpec { file: "Vita3K", name: "Vita3K", exts: &[("vpk", "vita")], options: NONE },
+    CoreSpec { file: "xemu", name: "xemu", exts: &[("iso", "xbox"), ("xiso", "xbox")], options: NONE },
+    CoreSpec { file: "xenia_canary", name: "Xenia Canary", exts: &[("iso", "x360"), ("xex", "x360"), ("zar", "x360")], options: NONE },
 ];
 
-/// Um core instalado (a DLL existe).
+/// Argumentos de cada emulador externo; `{game}` vira o caminho do jogo.
+/// Conferidos no código de cada um (o parser da linha de comando), menos o
+/// xemu, que lê o disco por `-dvd_path` no estilo do QEMU.
+const LAUNCH: &[(&str, &[&str])] = &[
+    ("Cemu", &["-f", "-g", "{game}"]),
+    // `--fullscreen` só vale junto com `--no-gui`.
+    ("rpcs3", &["--no-gui", "--fullscreen", "{game}"]),
+    ("shadPS4", &["-f", "true", "-g", "{game}"]),
+    // `-F` maiúsculo: o `-f` é `--load-config`.
+    ("Vita3K", &["-F", "{game}"]),
+    ("xemu", &["-full-screen", "-dvd_path", "{game}"]),
+    ("xenia_canary", &["--fullscreen=true", "{game}"]),
+];
+
+/// Argumentos pra abrir um jogo no emulador externo `file`; `None` se `file`
+/// é um core libretro.
+pub fn launch_args(file: &str) -> Option<&'static [&'static str]> {
+    LAUNCH.iter().find(|(f, _)| *f == file).map(|(_, a)| *a)
+}
+
+/// Comando que abre `game` no emulador `exe`, com os argumentos de
+/// [`launch_args`].
+pub fn external_command(exe: &Path, args: &[&str], game: &Path) -> std::process::Command {
+    let mut cmd = std::process::Command::new(exe);
+    for a in args {
+        if *a == "{game}" {
+            cmd.arg(game);
+        } else {
+            cmd.arg(a);
+        }
+    }
+    // Os emuladores procuram config e firmware ao lado do .exe.
+    if let Some(dir) = exe.parent() {
+        cmd.current_dir(dir);
+    }
+    cmd
+}
+
+/// Um core instalado (a DLL existe) ou um emulador externo (o .exe existe).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Core {
     pub file: &'static str,
@@ -157,17 +218,34 @@ pub struct Core {
     pub path: PathBuf,
 }
 
-/// Procura as DLLs conhecidas nas pastas, na ordem (a primeira ganha).
-pub fn scan(dirs: &[PathBuf]) -> Vec<Core> {
+/// Procura as DLLs conhecidas em `dirs` e os emuladores externos em
+/// `emu_dirs` (direto na pasta ou numa subpasta, como `emulators\Cemu\Cemu.exe`),
+/// na ordem (a primeira ganha).
+pub fn scan(dirs: &[PathBuf], emu_dirs: &[PathBuf]) -> Vec<Core> {
     CORES
         .iter()
         .filter_map(|spec| {
-            dirs.iter()
-                .map(|d| d.join(format!("{}.dll", spec.file)))
-                .find(|p| p.is_file())
-                .map(|path| Core { file: spec.file, name: spec.name, path })
+            let path = if launch_args(spec.file).is_some() {
+                find_exe(emu_dirs, spec.file)
+            } else {
+                dirs.iter().map(|d| d.join(format!("{}.dll", spec.file))).find(|p| p.is_file())
+            };
+            path.map(|path| Core { file: spec.file, name: spec.name, path })
         })
         .collect()
+}
+
+fn find_exe(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
+    let file = format!("{name}.exe");
+    dirs.iter().find_map(|d| {
+        let direct = d.join(&file);
+        if direct.is_file() {
+            return Some(direct);
+        }
+        let mut subs: Vec<PathBuf> = std::fs::read_dir(d).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+        subs.sort();
+        subs.into_iter().map(|s| s.join(&file)).find(|p| p.is_file())
+    })
 }
 
 pub fn spec(file: &str) -> Option<&'static CoreSpec> {
@@ -183,6 +261,9 @@ pub fn extension(path: &Path) -> String {
 fn sniff(path: &Path) -> Option<&'static str> {
     use std::io::{Read, Seek, SeekFrom};
     let ext = extension(path);
+    if ext == "cue" {
+        return cue_console(path);
+    }
     if !AMBIGUOUS.contains(&ext.as_str()) {
         return None;
     }
@@ -195,8 +276,28 @@ fn sniff(path: &Path) -> Option<&'static str> {
     })
 }
 
+/// Console de um `.cue` pela primeira trilha: o setor 0 de um disco de
+/// Saturn começa com "SEGA SEGASATURN" (depois dos 16 bytes de cabeçalho, se
+/// a imagem for de setores crus de 2352). Sem isso, fica com o primeiro core
+/// que abre `.cue` (o de PS1).
+fn cue_console(cue: &Path) -> Option<&'static str> {
+    use std::io::Read;
+    let text = std::fs::read_to_string(cue).ok()?;
+    let line = text.lines().map(str::trim).find(|l| l.len() > 5 && l[..5].eq_ignore_ascii_case("FILE "))?;
+    let name = line[5..].trim();
+    let name = match name.strip_prefix('"') {
+        Some(rest) => rest.split('"').next()?,
+        None => name.split_whitespace().next()?,
+    };
+    let mut head = [0u8; 32];
+    std::fs::File::open(cue.parent()?.join(name)).and_then(|mut f| f.read_exact(&mut head)).ok()?;
+    (head.starts_with(b"SEGA SEGASATURN") || head[16..].starts_with(b"SEGA SEGASATURN")).then_some("saturn")
+}
+
+const XBOX_MEDIA: &[u8] = b"MICROSOFT*XBOX*MEDIA";
+
 /// Extensões que mais de um console usa.
-const AMBIGUOUS: &[&str] = &["exe", "iso", "pbp", "elf", "zip"];
+const AMBIGUOUS: &[&str] = &["exe", "iso", "pbp", "elf", "zip", "bin"];
 
 /// O mesmo `CoreMatch.sniff` do Android, com `read(offset, n)` lendo o
 /// arquivo:
@@ -205,6 +306,13 @@ const AMBIGUOUS: &[&str] = &["exe", "iso", "pbp", "elf", "zip"];
 ///   "PSP GAME" no PSP e "PLAYSTATION" no PS1;
 /// - `.pbp` (EBOOT): o `DATA.PSAR` de um jogo de PS1 convertido começa com
 ///   "PSISOIMG" ou "PSTITLEIMG"; sem isso é de PSP.
+///
+/// Só no Windows (os consoles dos emuladores externos):
+/// - `.iso` de Xbox (XDVDFS, "MICROSOFT*XBOX*MEDIA" no setor 32 da partição
+///   do jogo, que no Xbox 360 fica depois da de vídeo) e de PS3
+///   ("PlayStation3" no setor 1);
+/// - `.bin` (EBOOT.BIN): "SCE\0" é um SELF de PS3; ELF x86-64, ou o SELF
+///   assinado do PS4, é de PS4.
 pub fn sniff_with(ext: &str, mut read: impl FnMut(u64, usize) -> Option<Vec<u8>>) -> Option<&'static str> {
     match ext {
         "exe" => {
@@ -226,6 +334,16 @@ pub fn sniff_with(ext: &str, mut read: impl FnMut(u64, usize) -> Option<Vec<u8>>
                 if h[..4] == [0x5D, 0x1C, 0x9E, 0xA3] {
                     return Some("wii");
                 }
+            }
+            if read(0x10000, 20).is_some_and(|h| h == XBOX_MEDIA) {
+                return Some("xbox");
+            }
+            // Partição do jogo no XGD3, XGD2 e XGD1.
+            if [0x2090000, 0xFDA0000, 0x18310000].into_iter().any(|at| read(at, 20).is_some_and(|h| h == XBOX_MEDIA)) {
+                return Some("x360");
+            }
+            if read(0x800, 12).is_some_and(|h| h == b"PlayStation3") {
+                return Some("ps3");
             }
             let id = read(0x8008, 11)?;
             if id.starts_with(b"PSP GAME") {
@@ -252,6 +370,16 @@ pub fn sniff_with(ext: &str, mut read: impl FnMut(u64, usize) -> Option<Vec<u8>>
             }
         }
         "zip" => zip_console(&mut read),
+        "bin" => {
+            let h = read(0, 0x14)?;
+            if h.starts_with(b"SCE\0") {
+                Some("ps3")
+            } else if h.starts_with(&[0x4F, 0x15, 0x3D, 0x1D]) || (h.starts_with(b"\x7fELF") && h[0x12..0x14] == [0x3E, 0]) {
+                Some("ps4")
+            } else {
+                None
+            }
+        }
         "pbp" => {
             let h = read(0, 0x28)?;
             if &h[..4] != b"\0PBP" {
@@ -359,7 +487,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("mgba_libretro.dll"), b"").unwrap();
         std::fs::write(dir.join("stella_libretro.dll"), b"").unwrap();
-        let cores = scan(&[dir.join("nao-existe"), dir.clone()]);
+        let cores = scan(&[dir.join("nao-existe"), dir.clone()], &[]);
         assert_eq!(cores.iter().map(|c| c.name).collect::<Vec<_>>(), ["mGBA", "Stella"]);
 
         let (core, console) = match_core(&cores, Path::new(r"C:\jogos\Pokémon.GBC")).unwrap();
@@ -371,13 +499,67 @@ mod tests {
     }
 
     #[test]
+    fn external_emulators_are_found_and_sniffed() {
+        let dir = std::env::temp_dir().join(format!("anyconsole-emus-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("Cemu 2.6")).unwrap();
+        std::fs::create_dir_all(dir.join("rpcs3")).unwrap();
+        std::fs::write(dir.join("Cemu 2.6").join("Cemu.exe"), b"").unwrap();
+        std::fs::write(dir.join("rpcs3").join("rpcs3.exe"), b"").unwrap();
+        std::fs::write(dir.join("shadPS4.exe"), b"").unwrap();
+        // Uma DLL com nome de emulador não conta: o emulador é o .exe.
+        std::fs::write(dir.join("xemu.dll"), b"").unwrap();
+        let cores = scan(&[dir.clone()], &[dir.clone()]);
+        assert_eq!(cores.iter().map(|c| c.name).collect::<Vec<_>>(), ["Cemu", "RPCS3", "shadPS4"]);
+        assert_eq!(cores[0].path, dir.join("Cemu 2.6").join("Cemu.exe"));
+        assert_eq!(match_core(&cores, Path::new("zelda.wua")).map(|(c, k)| (c.name, k)), Some(("Cemu", "wiiu")));
+
+        let (ps3, ps4) = (dir.join("EBOOT.BIN"), dir.join("eboot.bin"));
+        let mut elf = vec![0u8; 0x40];
+        elf[..4].copy_from_slice(b"\x7fELF");
+        elf[0x12] = 0x3E;
+        std::fs::create_dir_all(dir.join("ps4")).unwrap();
+        let ps4 = dir.join("ps4").join(ps4.file_name().unwrap());
+        std::fs::write(&ps3, b"SCE\0\0\0\0\x03\0\0\0\0\0\0\0\0\0\0\0\0").unwrap();
+        std::fs::write(&ps4, &elf).unwrap();
+        assert_eq!(match_core(&cores, &ps3).map(|(c, k)| (c.name, k)), Some(("RPCS3", "ps3")));
+        assert_eq!(match_core(&cores, &ps4).map(|(c, k)| (c.name, k)), Some(("shadPS4", "ps4")));
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        for spec in CORES.iter().filter(|s| launch_args(s.file).is_some()) {
+            assert!(launch_args(spec.file).unwrap().contains(&"{game}"), "{} sem {{game}}", spec.name);
+        }
+    }
+
+    #[test]
+    fn external_command_puts_the_game_in_place() {
+        // `cmd /c exit <jogo>`: o "jogo" vira o código de saída.
+        let cmd = std::path::PathBuf::from(std::env::var_os("ComSpec").unwrap());
+        let status = external_command(&cmd, &["/c", "exit", "{game}"], Path::new("7")).status().unwrap();
+        assert_eq!(status.code(), Some(7));
+    }
+
+    #[test]
+    fn xbox_and_ps3_isos_go_by_content() {
+        let mut xbox = vec![0u8; 0x10000 + 20];
+        xbox[0x10000..].copy_from_slice(XBOX_MEDIA);
+        assert_eq!(sniff_with("iso", mem(xbox)), Some("xbox"));
+        let mut x360 = vec![0u8; 0x2090000 + 20];
+        x360[0x2090000..].copy_from_slice(XBOX_MEDIA);
+        assert_eq!(sniff_with("iso", mem(x360)), Some("x360"));
+        let mut ps3 = vec![0u8; 0x9000];
+        ps3[0x800..0x80C].copy_from_slice(b"PlayStation3");
+        assert_eq!(sniff_with("iso", mem(ps3)), Some("ps3"));
+        assert_eq!(sniff_with("bin", mem(vec![0u8; 0x40])), None);
+    }
+
+    #[test]
     fn exe_goes_by_header() {
         let dir = std::env::temp_dir().join(format!("anyconsole-exe-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("pcsx_rearmed_libretro.dll"), b"").unwrap();
         std::fs::write(dir.join("dosbox_pure_libretro.dll"), b"").unwrap();
-        let cores = scan(std::slice::from_ref(&dir));
-        let (psx, dos) = (dir.join("demo.exe"), dir.join("JOGO.EXE"));
+        let cores = scan(std::slice::from_ref(&dir), &[]);
+        let (psx, dos)= (dir.join("demo.exe"), dir.join("JOGO.EXE"));
         std::fs::write(&psx, b"PS-X EXE\0\0\0\0").unwrap();
         std::fs::write(&dos, b"MZ\x90\0\x03\0\0\0").unwrap();
         assert_eq!(match_core(&cores, &psx).map(|(c, k)| (c.name, k)), Some(("PCSX ReARMed", "psx")));
@@ -471,6 +653,21 @@ mod tests {
         assert_eq!(sniff_with("zip", mem(zip(&["KEEN/", "KEEN/KEEN4E.EXE"]))), Some("dos"));
         assert_eq!(sniff_with("zip", mem(zip(&["136034.101", "136034.102"]))), Some("arcade"));
         assert_eq!(sniff_with("zip", mem(b"nada de zip aqui, so texto pra completar trinta".to_vec())), None);
+    }
+
+    #[test]
+    fn saturn_cue_goes_by_first_track() {
+        let dir = std::env::temp_dir().join(format!("anyconsole-cue-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut raw = vec![0u8; 64];
+        raw[16..31].copy_from_slice(b"SEGA SEGASATURN");
+        std::fs::write(dir.join("Jogo (Track 1).bin"), &raw).unwrap();
+        std::fs::write(dir.join("jogo.cue"), "FILE \"Jogo (Track 1).bin\" BINARY\r\n  TRACK 01 MODE1/2352\r\n").unwrap();
+        std::fs::write(dir.join("ps1.bin"), [0u8; 64]).unwrap();
+        std::fs::write(dir.join("ps1.cue"), "FILE ps1.bin BINARY\n").unwrap();
+        assert_eq!(sniff(&dir.join("jogo.cue")), Some("saturn"));
+        assert_eq!(sniff(&dir.join("ps1.cue")), None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

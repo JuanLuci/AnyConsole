@@ -60,6 +60,7 @@ $distRoot = Join-Path $shell 'target\dist'
 $dist = Join-Path $distRoot 'AnyConsole'
 if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
 New-Item -ItemType Directory -Force (Join-Path $dist 'cores') | Out-Null
+New-Item -ItemType Directory -Force (Join-Path $dist 'emulators') | Out-Null
 
 Copy-Item $exe $dist
 Copy-Item $corehost $dist
@@ -106,11 +107,26 @@ O AnyConsole não vem com jogos, BIOS nem chaves: use os seus.
 Cores incluídos
 $coreList
 
+Emuladores externos
+  Wii U, PS3, PS4, PS Vita, Xbox e Xbox 360 rodam no emulador do próprio
+  projeto, que não vem no pacote. Baixe do site oficial e ponha a pasta
+  dele dentro de "emulators" (ou em %APPDATA%\AnyConsole\emulators):
+    Cemu (Wii U)          Cemu.exe           .wua .wud .wux .rpx
+    RPCS3 (PS3)           rpcs3.exe          EBOOT.BIN .self .iso
+    shadPS4 (PS4)         shadPS4.exe        eboot.bin
+    Vita3K (PS Vita)      Vita3K.exe         .vpk
+    xemu (Xbox)           xemu.exe           .iso .xiso
+    Xenia Canary (360)    xenia_canary.exe   .iso .xex .zar
+  Firmware, BIOS e configuração ficam no próprio emulador. O AnyConsole
+  abre o jogo nele em tela cheia e volta quando ele fecha.
+
 Cada core é um programa à parte, com a licença do próprio projeto (a
 maioria GPL). O código-fonte está no repositório de cada um, em
 https://github.com/libretro e no site do emulador.
 "@
 Set-Content -Path (Join-Path $dist 'LEIAME.txt') -Value $readme -Encoding utf8
+# Sem um arquivo, a pasta vazia não entra no zip.
+Set-Content -Path (Join-Path $dist 'emulators\LEIAME.txt') -Encoding utf8 -Value 'Ponha aqui a pasta de cada emulador externo (Cemu, RPCS3, shadPS4, Vita3K, xemu, Xenia Canary). Veja o LEIAME.txt do AnyConsole.'
 
 Write-Host "== pasta: $dist"
 Write-Host "   cores: $($cores.Count)"
