@@ -122,7 +122,7 @@ Licenças marcadas "conferir": abrir o arquivo LICENSE do repositório antes de 
 ## Pendências
 - Conferir as licenças de Mupen64Plus, shadPS4 e xemu.
 - Registrar a marca "AnyConsole" no INPI quando o projeto crescer (nome definido em 04/12/2026; registro adiado de propósito). Checar antes do primeiro upload na Play, porque o package ID não muda depois.
-- Proteger o bind dos cores: hoje o `Service` do core é exportado sem permissão, então qualquer app pode se conectar. Avaliar permissão `signature` (complica cores de terceiros) ou checagem do chamador com `Binder.getCallingUid()`.
+- Bind dos cores: cada método do binder chama `CallerCheck` (`core-api`), que aceita só os pacotes do shell (`com.anyconsole`, `com.anyconsole.github`) pelo uid de quem chama. Com o shell instalado ninguém mais tem esse nome; sem ele, o core não tem nada a proteger. Uma permissão `signature` seria mais forte, mas barraria cores assinados por terceiros. Se um dia houver shells de terceiros, trocar a lista por assinatura conhecida.
 - Áudio: hoje cada core toca o próprio áudio (AAudio). Se o shell precisar mixar ou aplicar efeitos, mover pra um ring buffer em shared memory no `runtime/ipc`.
 - Adaptador libretro: renderização por hardware (OpenGL/Vulkan) e escala inteira opcional.
 - Jogos de vários arquivos: o usuário escolhe todos no seletor. Dá pra facilitar escolhendo só o `.cue`/`.m3u` e pedindo acesso à pasta (árvore SAF) pra achar o resto, ou varrendo uma pasta de jogos inteira. Nome de arquivo com espaço ainda não passa pelo `run-android.ps1` (o `adb shell` quebra no espaço).

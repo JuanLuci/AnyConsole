@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.view.Surface
+import com.anyconsole.core.CallerCheck
 import com.anyconsole.core.ICore
 import com.anyconsole.core.InputChannel
 import java.nio.ByteBuffer
@@ -20,35 +21,50 @@ class TestPatternService : Service() {
 
     private val renderer = TestPatternRenderer()
 
+    /** Só o shell do AnyConsole pode chamar (o Service é exportado). */
+    private val caller by lazy { CallerCheck(this) }
+
     private val binder = object : ICore.Stub() {
-        override fun getApiVersion(): Int = ICore.API_VERSION
+        override fun getApiVersion(): Int {
+            caller.enforce()
+            return ICore.API_VERSION
+        }
 
         override fun loadGame(rom: ParcelFileDescriptor?) {
+            caller.enforce()
             rom?.use { renderer.romSize = it.statSize }
         }
 
         override fun setSurface(surface: Surface?) {
+            caller.enforce()
             renderer.setSurface(surface)
         }
 
         override fun setInputChannel(channel: ParcelFileDescriptor?) {
+            caller.enforce()
             channel?.use { renderer.setInput(InputChannel.open(it)) }
         }
 
-        override fun saveState(): ByteArray =
-            ByteBuffer.allocate(Long.SIZE_BYTES).putLong(renderer.frame).array()
+        override fun saveState(): ByteArray {
+            caller.enforce()
+            return ByteBuffer.allocate(Long.SIZE_BYTES).putLong(renderer.frame).array()
+        }
 
         override fun loadState(state: ByteArray?) {
+            caller.enforce()
             if (state != null && state.size == Long.SIZE_BYTES) {
                 renderer.frame = ByteBuffer.wrap(state).long
             }
         }
 
         // Nada a configurar: o padrão de teste não tem som nem opções.
-        override fun setOption(key: String?, value: String?) = Unit
+        override fun setOption(key: String?, value: String?) {
+            caller.enforce()
+        }
 
         // Nem arquivos extras: o padrão não lê o jogo.
         override fun addFile(name: String?, file: ParcelFileDescriptor?) {
+            caller.enforce()
             file?.close()
         }
     }

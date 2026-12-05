@@ -8,6 +8,7 @@ import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.view.Surface
+import com.anyconsole.core.CallerCheck
 import com.anyconsole.core.ICore
 import java.io.File
 
@@ -46,10 +47,17 @@ abstract class LibretroCoreService : Service() {
     private val debuggable: Boolean
         get() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
 
+    /** Só o shell do AnyConsole pode chamar (o Service é exportado). */
+    private val caller by lazy { CallerCheck(this) }
+
     private val binder = object : ICore.Stub() {
-        override fun getApiVersion(): Int = ICore.API_VERSION
+        override fun getApiVersion(): Int {
+            caller.enforce()
+            return ICore.API_VERSION
+        }
 
         override fun loadGame(rom: ParcelFileDescriptor?) {
+            caller.enforce()
             requireNotNull(rom) { "ROM ausente" }
             val lib = debugCore ?: coreLibrary
             val ok = rom.use {
@@ -59,20 +67,27 @@ abstract class LibretroCoreService : Service() {
         }
 
         override fun setSurface(surface: Surface?) {
+            caller.enforce()
             RetroNative.setSurface(surface)
         }
 
         override fun setInputChannel(channel: ParcelFileDescriptor?) {
+            caller.enforce()
             channel?.use { RetroNative.setInputChannel(it.fd) }
         }
 
-        override fun saveState(): ByteArray? = RetroNative.saveState()
+        override fun saveState(): ByteArray? {
+            caller.enforce()
+            return RetroNative.saveState()
+        }
 
         override fun loadState(state: ByteArray?) {
+            caller.enforce()
             if (state != null) RetroNative.loadState(state)
         }
 
         override fun setOption(key: String?, value: String?) {
+            caller.enforce()
             if (key == null || value == null) return
             if (key == OPTION_DEBUG_CORE) {
                 debugCore = value.takeIf { debuggable && it.startsWith(filesDir.path + "/") && File(it).isFile }
@@ -82,6 +97,7 @@ abstract class LibretroCoreService : Service() {
         }
 
         override fun addFile(name: String?, file: ParcelFileDescriptor?) {
+            caller.enforce()
             requireNotNull(file) { "arquivo ausente" }
             file.use {
                 check(name != null && RetroNative.addFile(name, it.fd)) { "arquivo extra recusado: $name" }
