@@ -22,12 +22,20 @@ $cases = @(
     @{ Name = "gba-nes"; Rom = "$Roms\gba-tests\nes.gba"; Frames = 180; Ref = "$here\refs\gba-tests-passed.png" },
     @{ Name = "gba-sram"; Rom = "$Roms\gba-tests\sram.gba"; Frames = 180; Ref = "$here\refs\gba-tests-passed.png" },
     @{ Name = "gba-none"; Rom = "$Roms\gba-tests\none.gba"; Frames = 180; Ref = "$here\refs\gba-tests-passed.png" },
-    @{ Name = "testrom-input"; Rom = "$repo\cores\mgba\testrom\build\anyconsole-test.gba"; Frames = 200; Buttons = "60:+A,120:-A,130:+RIGHT,170:-RIGHT"; Dump = "100,180" }
+    @{ Name = "testrom-input"; Rom = "$repo\cores\mgba\testrom\build\anyconsole-test.gba"; Frames = 200; Buttons = "60:+A,120:-A,130:+RIGHT,170:-RIGHT"; Dump = "100,180" },
+    # NES (FCEUmm). AccuracyCoin: Start roda todas as páginas; o FCEUmm passa
+    # em 84 de 147, então o caso só confere que roda até a tela de resultado.
+    @{ Name = "nes-accuracycoin"; Needs = "com.anyconsole.core.fceumm"; Rom = "$Roms\nes\AccuracyCoin.nes"; Frames = 4000; Buttons = "120:+START,126:-START"; Dump = "100" },
+    @{ Name = "nes-nova"; Needs = "com.anyconsole.core.fceumm"; Rom = "$Roms\nes\nova.nes"; Frames = 900; Buttons = "300:+START,306:-START,500:+START,506:-START"; Dump = "250" },
+    @{ Name = "nes-240p"; Needs = "com.anyconsole.core.fceumm"; Rom = "$Roms\nes\240pee.nes"; Frames = 400; Buttons = "200:+A,206:-A"; Dump = "150" }
 )
+$adb = Join-Path $env:LOCALAPPDATA "Android\Sdk\platform-tools\adb.exe"
+$installed = @(& $adb shell pm list packages com.anyconsole) -replace "^package:", ""
 
 $failed = 0
 foreach ($c in $cases) {
     if (-not (Test-Path $c.Rom)) { "PULADO  $($c.Name): falta $($c.Rom)"; continue }
+    if ($c.Needs -and $installed -notcontains $c.Needs) { "PULADO  $($c.Name): falta instalar $($c.Needs)"; continue }
     $a = @("-Rom", $c.Rom, "-Frames", "$($c.Frames)", "-Out", "suite-$($c.Name)")
     if ($c.Ref) { $a += @("-Ref", $c.Ref) }
     if ($c.Buttons) { $a += @("-Buttons", $c.Buttons) }
