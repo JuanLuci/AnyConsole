@@ -113,6 +113,18 @@ O harness sai com 0 se tudo bateu, 1 se alguma comparação falhou (e grava o fr
 
 Opções do core (as variáveis libretro, o `ICore.setOption` do Android) vão com `--option chave=valor` (repetível, antes do load) ou `option chave=valor` no roteiro; ex.: `--option mgba_color_correction=GBA`. O log do core aparece no stderr como `[corehost] [core] ...`.
 
+Outros cores dá pra testar com a DLL do buildbot do libretro (`https://buildbot.libretro.com/nightly/windows/x86_64/latest/<core>_libretro.dll.zip`, fora do repositório), com as ROMs de input nossas; ex.: Atari 2600 com o Stella, conferindo a cor do pixel central:
+
+```powershell
+runtime\target\release\anyconsole-headless.exe --core stella_libretro.dll --rom cores\stella\testrom\build\anyconsole-input.a26 --press 60:A+RIGHT,120:-* --dump 100 --frames 130 --out headless-out
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\headless\pixel-check.ps1 -Dir headless-out -Expect 100=7986FB -Tolerance 24
+```
+
+Core que escreve no stdout (o Stella faz `printf`) não atrapalha: o corehost guarda o stdout original pro protocolo e manda o resto pro stderr.
+
 O corehost também roda sozinho, falando o protocolo de linhas no stdin/stdout (`option`, `load`, `resume`, `pause`, `step`, `save-state`, `load-state`, `save-sram`, `reset`, `status`, `quit`). Com áudio, ele toca por WASAPI e o áudio dita o ritmo; com `--no-audio`, o ritmo vem de um timer no fps do core. `anyconsole-corehost.exe --audio-probe` testa a inicialização do WASAPI sem tocar nada.
 
 ## Licenças

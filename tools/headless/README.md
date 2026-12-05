@@ -30,6 +30,8 @@ Os PNGs vão pra `tools/headless/out/<Out>/`.
 - `-Ref`: compara o último frame com um PNG (tolerância de 8 por canal).
 - `-Options "chave=valor|..."`: opções do core.
 - `-Throttle`: roda em velocidade real.
+- `-Files "a.bin,b.bin"`: outros arquivos do jogo (trilhas de um `.cue`, discos
+  de um `.m3u`), da pasta da ROM, entregues por `ICore.addFile` (API 3).
 
 Bateria de regressão:
 
@@ -40,6 +42,15 @@ powershell -ExecutionPolicy Bypass -File tools\headless\suite-android.ps1
 Casos de cores que não estão instalados no aparelho são pulados.
 
 `contact-sheet.ps1` junta o último frame de várias saídas numa imagem só.
+
+ROMs de input nossas (`cores/*/testrom/build.ps1`, escritas à mão sem
+assembler) pintam a tela conforme os botões, pra conferir o mapeamento de
+cada core sem olhar: `snes-input.ps1` lê as faixas da ROM de SNES e
+`pixel-check.ps1 -Dir <saída> -Expect "100=00AA55,..."` confere a cor do
+pixel central dos frames das outras (PC Engine, Master System, Atari 2600,
+Mega Drive).
+Os dois aceitam tanto a saída do Android (`f00100.png`) quanto a do Windows
+(`frame-000100.png`).
 
 ### Testar um core sem instalar o plugin
 

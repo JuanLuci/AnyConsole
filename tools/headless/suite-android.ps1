@@ -37,7 +37,20 @@ $cases = @(
     @{ Name = "snes-hdma"; Needs = "com.anyconsole.core.bsnes"; Rom = "$Roms\snes\hdma-2100-glitch.sfc"; Frames = 300; Dump = "150" },
     # ROM nossa (cores/bsnes/testrom): uma faixa por botão. Posicional: A do
     # ICore vira B do SNES, B vira A, X vira Y, Y vira X.
-    @{ Name = "snes-input"; Needs = "com.anyconsole.core.bsnes"; Rom = "$repo\cores\bsnes\testrom\build\anyconsole-input.sfc"; Frames = 200; Buttons = "60:+A,60:+RIGHT,60:+START,120:-A,120:-RIGHT,120:-START,140:+B,140:+X,140:+Y,140:+L1,140:+R1,140:+SELECT,140:+UP,140:+LEFT"; Dump = "100,180"; SnesExpect = "A,X,Y,L,R,SELECT,UP,LEFT" }
+    @{ Name = "snes-input"; Needs = "com.anyconsole.core.bsnes"; Rom = "$repo\cores\bsnes\testrom\build\anyconsole-input.sfc"; Frames = 200; Buttons = "60:+A,60:+RIGHT,60:+START,120:-A,120:-RIGHT,120:-START,140:+B,140:+X,140:+Y,140:+L1,140:+R1,140:+SELECT,140:+UP,140:+LEFT"; Dump = "100,180"; SnesExpect = "A,X,Y,L,R,SELECT,UP,LEFT" },
+    # ROMs nossas que pintam a tela com uma cor que depende dos botões (ver o
+    # build.ps1 de cada testrom). Conferidas no Windows com os cores do
+    # buildbot do libretro; Pixels = frame=RRGGBB do pixel central.
+    # PC Engine: A do ICore vira II, B vira I; START = Run.
+    @{ Name = "pce-input"; Needs = "com.anyconsole.core.pcefast"; Rom = "$repo\cores\pcefast\testrom\build\anyconsole-input.pce"; Frames = 260; Buttons = "60:+A,60:+RIGHT,120:-A,120:-RIGHT,150:+B,150:+UP,150:+START,200:-B,200:-UP,200:-START,230:+LEFT,230:+DOWN,230:+SELECT"; Dump = "50,100,180"; Pixels = "50=000000,100=920049,180=6D0024,259=006D92" },
+    # Master System: A do ICore vira o botão 1, B o botão 2.
+    @{ Name = "sms-input"; Needs = "com.anyconsole.core.gearsystem"; Rom = "$repo\cores\gearsystem\testrom\build\anyconsole-input.sms"; Frames = 260; Buttons = "60:+A,60:+RIGHT,120:-A,120:-RIGHT,150:+B,150:+UP,200:-B,200:-UP,230:+LEFT,230:+DOWN"; Dump = "50,100,180"; Pixels = "50=000000,100=00AA55,180=5500AA,259=AA5500" },
+    # Atari 2600: A do ICore vira o botão. Paleta NTSC do Stella (cinza, azul
+    # claro, amarelo, roxo); a tolerância cobre diferenças de versão.
+    @{ Name = "a26-input"; Needs = "com.anyconsole.core.stella"; Rom = "$repo\cores\stella\testrom\build\anyconsole-input.a26"; Frames = 260; Buttons = "60:+A,60:+RIGHT,120:-A,120:-RIGHT,150:+UP,200:-UP,230:+LEFT,230:+DOWN"; Dump = "50,100,180"; Pixels = "50=646463,100=7986FB,180=7B7B15,259=7227A4" },
+    # Mega Drive: A, B e C do console ficam no A, B e R1 do ICore (o BlastEm
+    # põe o C no R do RetroPad). Níveis do DAC do BlastEm.
+    @{ Name = "md-input"; Needs = "com.anyconsole.core.blastem"; Rom = "$repo\cores\blastem\testrom\build\anyconsole-input.md"; Frames = 260; Buttons = "60:+A,60:+RIGHT,120:-A,120:-RIGHT,150:+B,150:+UP,150:+START,200:-B,200:-UP,200:-START,230:+R1,230:+LEFT,230:+DOWN"; Dump = "50,100,180"; Pixels = "50=000000,100=003131,180=315757,259=CE9200" }
 )
 $adb = Join-Path $env:LOCALAPPDATA "Android\Sdk\platform-tools\adb.exe"
 $installed = @(& $adb shell pm list packages com.anyconsole) -replace "^package:", ""
@@ -59,6 +72,10 @@ foreach ($c in $cases) {
         $png = Join-Path $here "out\suite-$($c.Name)\f*.png"
         $check = powershell -ExecutionPolicy Bypass -File (Join-Path $here "snes-input.ps1") -Png $png -Expect $c.SnesExpect
         if ($LASTEXITCODE) { $ok = $false; $check | Select-Object -Last 1 }
+    }
+    if ($ok -and $c.Pixels) {
+        $check = powershell -ExecutionPolicy Bypass -File (Join-Path $here "pixel-check.ps1") -Dir (Join-Path $here "out\suite-$($c.Name)") -Expect $c.Pixels -Tolerance 24
+        if ($LASTEXITCODE) { $ok = $false; $check | Where-Object { $_ -match "FALHOU|FALTA" } }
     }
     $info = (($out | Select-String "^tempo=|diferencas" | Select-Object -First 2 | ForEach-Object { $_.Line }) -join "  ")
     if ($ok) { "ok      $($c.Name)  $info" } else { "FALHOU  $($c.Name)  $info"; $failed++ }

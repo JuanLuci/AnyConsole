@@ -17,6 +17,8 @@ object Consoles {
         ConsoleInfo("wii", "Wii", "Wii"),
         ConsoleInfo("wiiu", "Wii U", "Wii U"),
         ConsoleInfo("md", "MD", "Mega Drive"),
+        ConsoleInfo("sms", "SMS", "Master System"),
+        ConsoleInfo("gg", "GG", "Game Gear"),
         ConsoleInfo("saturn", "SAT", "Saturn"),
         ConsoleInfo("dc", "DC", "Dreamcast"),
         ConsoleInfo("ps1", "PS1", "PlayStation"),
