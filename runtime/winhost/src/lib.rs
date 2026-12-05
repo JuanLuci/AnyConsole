@@ -27,4 +27,6 @@ pub mod hw;
 #[cfg(windows)]
 pub mod session;
 #[cfg(windows)]
+pub mod spawn;
+#[cfg(windows)]
 pub mod win;

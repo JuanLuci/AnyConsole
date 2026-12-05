@@ -62,16 +62,17 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(windows)]
 mod harness {
+    use std::ffi::OsStr;
+    use std::fs::File;
     use std::io::{BufRead, BufReader, Write};
-    use std::os::windows::process::CommandExt;
     use std::path::{Path, PathBuf};
-    use std::process::{Child, ChildStdin, Stdio};
     use std::sync::mpsc::{self, Receiver};
     use std::time::Duration;
 
     use anyconsole_ipc::frame::{FORMAT_XRGB8888, SharedFrames};
     use anyconsole_ipc::shm::{Event as FrameEvent, close_handle};
     use anyconsole_ipc::{Channel, PadState, now_ns};
+    use anyconsole_winhost::spawn::CoreProcess;
     use anyconsole_winhost::{buttons, pixels, png, protocol};
 
     const USAGE: &str = "\
@@ -286,8 +287,9 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
 
     /// O corehost rodando, com o stdin dele e as linhas do stdout.
     struct Core {
-        child: Child,
-        stdin: ChildStdin,
+        /// No Job Object: se o harness cair, o corehost cai junto.
+        process: CoreProcess,
+        stdin: File,
         lines: Receiver<String>,
         timeout: Duration,
         quiet: bool,
@@ -317,16 +319,6 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
         }
     }
 
-    impl Drop for Core {
-        fn drop(&mut self) {
-            // Se ainda estiver vivo (erro no meio do caminho), não deixa órfão.
-            if matches!(self.child.try_wait(), Ok(None)) {
-                let _ = self.child.kill();
-                let _ = self.child.wait();
-            }
-        }
-    }
-
     fn spawn(cfg: &Config, channel: &Channel, frames: &SharedFrames, save_dir: &Path, system_dir: &Path) -> Result<Core, String> {
         // Handles herdáveis só durante o spawn: o filho herda, e o shell fecha
         // as cópias dele logo depois.
@@ -341,28 +333,41 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
             close_handle(frame);
             return Err("não consegui duplicar o evento de frame".into());
         };
-        let mut command = std::process::Command::new(&cfg.corehost);
-        command
-            .arg("--core")
-            .arg(&cfg.core)
-            .args(["--input-handle", &input.to_string(), "--frame-handle", &frame.to_string()])
-            .args(["--frame-event", &event.to_string()])
-            .arg("--save-dir")
-            .arg(save_dir)
-            .arg("--system-dir")
-            .arg(system_dir)
-            .arg("--no-audio")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(if cfg.quiet { Stdio::null() } else { Stdio::inherit() })
-            .creation_flags(anyconsole_winhost::win::CREATE_NO_WINDOW);
-        let spawned = command.spawn();
+        // O corehost herda só estes três handles (e os pipes): ver `spawn.rs`.
+        let (input_s, frame_s, event_s) = (input.to_string(), frame.to_string(), event.to_string());
+        let args: [&OsStr; 13] = [
+            "--core".as_ref(),
+            cfg.core.as_os_str(),
+            "--input-handle".as_ref(),
+            input_s.as_ref(),
+            "--frame-handle".as_ref(),
+            frame_s.as_ref(),
+            "--frame-event".as_ref(),
+            event_s.as_ref(),
+            "--save-dir".as_ref(),
+            save_dir.as_os_str(),
+            "--system-dir".as_ref(),
+            system_dir.as_os_str(),
+            "--no-audio".as_ref(),
+        ];
+        let spawned = CoreProcess::spawn(&cfg.corehost, &args, &[input, frame, event]);
         close_handle(input);
         close_handle(frame);
         close_handle(event);
-        let mut child = spawned.map_err(|e| format!("{}: {e}", cfg.corehost.display()))?;
-        let stdin = child.stdin.take().ok_or("sem stdin do corehost")?;
-        let stdout = child.stdout.take().ok_or("sem stdout do corehost")?;
+        let mut process = spawned.map_err(|e| format!("{}: {e}", cfg.corehost.display()))?;
+        let stdin = process.stdin.take().ok_or("sem stdin do corehost")?;
+        let stdout = process.stdout.take().ok_or("sem stdout do corehost")?;
+        // O log do core (stderr) tem que ser lido, senão o pipe enche e o core trava.
+        let stderr = process.stderr.take().ok_or("sem stderr do corehost")?;
+        let quiet = cfg.quiet;
+        std::thread::spawn(move || {
+            for line in BufReader::new(stderr).lines() {
+                let Ok(line) = line else { break };
+                if !quiet {
+                    eprintln!("{line}");
+                }
+            }
+        });
         let (tx, lines) = mpsc::channel();
         std::thread::spawn(move || {
             for line in BufReader::new(stdout).lines() {
@@ -372,7 +377,7 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
                 }
             }
         });
-        Ok(Core { child, stdin, lines, timeout: cfg.timeout, quiet: cfg.quiet, frame_event })
+        Ok(Core { process, stdin, lines, timeout: cfg.timeout, quiet: cfg.quiet, frame_event })
     }
 
     /// `step <n>`, conferindo o aviso de frame novo: se a região ganhou frame,
@@ -569,9 +574,9 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
             step(&mut core, &mut frames, total - current)?;
         }
         core.cmd("quit")?;
-        let status = core.child.wait().map_err(|e| e.to_string())?;
-        if !status.success() {
-            return Err(format!("corehost saiu com {status}"));
+        let code = core.process.wait().map_err(|e| e.to_string())?;
+        if code != 0 {
+            return Err(format!("corehost saiu com o código {code}"));
         }
         println!("{total} frames rodados; {failures} comparação(ões) falharam");
         Ok(failures)
