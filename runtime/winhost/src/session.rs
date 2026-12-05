@@ -27,6 +27,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use anyconsole_ipc::frame::{FORMAT_XRGB8888, SharedFrames};
+use anyconsole_ipc::shm::Event;
 use anyconsole_ipc::{Channel, PORTS, PadState};
 use anyconsole_retro::env::{self, Level, cstr_or, rom_id, sram_name};
 use anyconsole_retro::options::Options as CoreOptions;
@@ -40,6 +41,8 @@ pub struct Options {
     pub core: PathBuf,
     pub input_handle: Option<isize>,
     pub frame_handle: Option<isize>,
+    /// Evento que o core sinaliza a cada frame publicado (`--frame-event`).
+    pub frame_event: Option<isize>,
     pub save_dir: PathBuf,
     pub system_dir: PathBuf,
     pub audio: bool,
@@ -80,6 +83,9 @@ static IO: Io = Io {
     warned_size: AtomicBool::new(false),
 };
 
+/// Aviso de frame novo pro shell, se ele mandou um evento.
+static FRAME_EVENT: std::sync::OnceLock<Event> = std::sync::OnceLock::new();
+
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
 /// A DLL, carregada no início; vai pra Session no `load`.
 static LIB: Mutex<Option<CoreLib>> = Mutex::new(None);
@@ -111,7 +117,10 @@ pub fn start(opts: &Options) -> Result<std::thread::JoinHandle<()>, String> {
     for dir in [&opts.save_dir, &opts.system_dir] {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    let to_c = |p: &Path| CString::new(p.to_string_lossy().as_bytes()).map_err(|_| "caminho com NUL".to_string());
+    // Pasta com acento (ex.: C:\Users\João) vai pelo nome curto: ver `win::ascii_path`.
+    let to_c = |p: &Path| {
+        CString::new(crate::win::ascii_path(p).to_string_lossy().as_bytes()).map_err(|_| "caminho com NUL".to_string())
+    };
     env::init_dirs(&to_c(&opts.system_dir)?, &to_c(&opts.save_dir)?);
     env::set_logger(core_log);
     env::set_hw_hook(Some(crate::hw::hook()));
@@ -127,6 +136,10 @@ pub fn start(opts: &Options) -> Result<std::thread::JoinHandle<()>, String> {
     if let Some(h) = opts.frame_handle {
         let frames = SharedFrames::open(h).ok_or_else(|| format!("região de frames inválida (handle {h})"))?;
         *lock(&IO.frames) = Some(frames);
+    }
+    if let Some(h) = opts.frame_event {
+        let event = Event::open(h).ok_or_else(|| format!("evento de frame inválido (handle {h})"))?;
+        let _ = FRAME_EVENT.set(event);
     }
     *lock(&LIB) = Some(CoreLib::open(&opts.core)?);
 
@@ -184,7 +197,12 @@ fn with_session<T>(f: impl FnOnce(&Session) -> Result<T, String>) -> Result<T, S
 
 fn load(path: &Path) -> Result<String, String> {
     let rom = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let rom_path = CString::new(path.to_string_lossy().as_bytes()).map_err(|_| "caminho com NUL")?;
+    // Core sem VFS abre a ROM com fopen (página ANSI): com acento, vai o nome curto.
+    let core_path = crate::win::ascii_path(path);
+    if core_path.to_str().is_none_or(|s| !s.is_ascii()) {
+        log(&format!("aviso: {} não tem nome curto só com ASCII; core sem VFS pode não abrir", path.display()));
+    }
+    let rom_path = CString::new(core_path.to_string_lossy().as_bytes()).map_err(|_| "caminho com NUL")?;
     let (_, save_dir) = env::dirs().ok_or("pastas não configuradas")?;
     // Core libretro não é confiável pra reiniciar no mesmo processo: um jogo por corehost.
     let Some(lib) = lock(&LIB).take() else {
@@ -507,27 +525,28 @@ unsafe extern "C" fn video_refresh(data: *const c_void, width: c_uint, height: c
     let mut frames = lock(&IO.frames);
     let Some(mut writer) = frames.as_mut().and_then(|f| f.writer()) else { return };
     let frame = FRAME.load(Acquire) + 1;
-    if data == HW_FRAME_BUFFER_VALID {
+    let (w, h, ok) = if data == HW_FRAME_BUFFER_VALID {
         // O frame está no FBO: lê de volta (o contexto está ativo, ver run_frame).
         let (w, h) = hw::clamp(width, height);
         if w == 0 || h == 0 {
             return;
         }
-        let ok = writer.write(w, h, FORMAT_XRGB8888, frame, |dst, dst_pitch| hw::read_frame(w, h, dst, dst_pitch));
-        if !ok && !IO.warned_size.swap(true, Relaxed) {
-            let (mw, mh) = writer.max_size();
-            log(&format!("frame {w}x{h} não cabe na região de frames ({mw}x{mh}); descartando"));
+        (w, h, writer.write(w, h, FORMAT_XRGB8888, frame, |dst, dst_pitch| hw::read_frame(w, h, dst, dst_pitch)))
+    } else {
+        let format = IO.pixel_format.load(Relaxed);
+        let ok = writer.write(width, height, FORMAT_XRGB8888, frame, |dst, dst_pitch| {
+            // SAFETY: o core garante `height` linhas de `pitch` bytes em `data`.
+            unsafe { crate::pixels::convert(data.cast(), width as usize, height as usize, pitch, format, dst, dst_pitch) }
+        });
+        (width, height, ok)
+    };
+    if ok {
+        if let Some(event) = FRAME_EVENT.get() {
+            event.signal();
         }
-        return;
-    }
-    let format = IO.pixel_format.load(Relaxed);
-    let ok = writer.write(width, height, FORMAT_XRGB8888, frame, |dst, dst_pitch| {
-        // SAFETY: o core garante `height` linhas de `pitch` bytes em `data`.
-        unsafe { crate::pixels::convert(data.cast(), width as usize, height as usize, pitch, format, dst, dst_pitch) }
-    });
-    if !ok && !IO.warned_size.swap(true, Relaxed) {
-        let (w, h) = writer.max_size();
-        log(&format!("frame {width}x{height} não cabe na região de frames ({w}x{h}); descartando"));
+    } else if !IO.warned_size.swap(true, Relaxed) {
+        let (mw, mh) = writer.max_size();
+        log(&format!("frame {w}x{h} não cabe na região de frames ({mw}x{mh}); descartando"));
     }
 }
 

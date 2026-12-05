@@ -9,12 +9,18 @@
 //!
 //! ```text
 //! anyconsole-corehost.exe --core <dll> [--input-handle <n>] [--frame-handle <n>]
-//!                         [--save-dir <pasta>] [--system-dir <pasta>] [--no-audio]
+//!                         [--frame-event <n>] [--save-dir <pasta>] [--system-dir <pasta>]
+//!                         [--no-audio]
 //! anyconsole-corehost.exe --audio-probe     (abre o WASAPI sem tocar nada e sai)
 //! ```
 //!
 //! Os handles vão em decimal (ou hex com `0x`). Sem `--input-handle`, o core
 //! vê o controle solto; sem `--frame-handle`, os frames são descartados.
+//! `--frame-event` é um evento de reset automático
+//! ([`anyconsole_ipc::shm::Event`], só com `EVENT_MODIFY_STATE`) que o core
+//! sinaliza a cada frame publicado na região: o shell espera nele em vez de
+//! consultar a região. Vários frames antes da espera viram um sinal só, então
+//! o shell lê sempre o mais recente.
 //!
 //! # Linhas
 //!

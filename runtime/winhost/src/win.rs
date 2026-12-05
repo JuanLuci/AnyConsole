@@ -285,6 +285,7 @@ unsafe extern "system" {
 #[link(name = "kernel32")]
 unsafe extern "system" {
     pub fn GetModuleHandleW(name: *const u16) -> isize;
+    pub fn GetShortPathNameW(long: *const u16, short: *mut u16, len: u32) -> u32;
 }
 
 #[link(name = "gdi32")]
@@ -307,4 +308,56 @@ pub fn failed(hr: HRESULT) -> bool {
 
 pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
+}
+
+/// Caminho que serve tanto pra core que abre o arquivo com `fopen` do CRT
+/// (página de código ANSI) quanto pra quem usa a nossa VFS (UTF-8): só ASCII.
+/// Com acento (ou outro não ASCII), troca pelo nome curto 8.3 do Windows, que
+/// fica gravado no sistema de arquivos e não muda com o tempo. Volume sem
+/// nomes curtos (ou arquivo que ainda não existe) devolve o caminho como veio,
+/// e aí só os cores com VFS acham.
+pub fn ascii_path(path: &std::path::Path) -> std::path::PathBuf {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    if path.as_os_str().to_str().is_some_and(|s| s.is_ascii()) {
+        return path.to_path_buf();
+    }
+    let long: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut buf = vec![0u16; 512];
+    loop {
+        // SAFETY: `long` termina em 0 e `buf` tem o tamanho passado.
+        let n = unsafe { GetShortPathNameW(long.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        if n == 0 {
+            return path.to_path_buf();
+        }
+        if n > buf.len() {
+            buf.resize(n, 0);
+            continue;
+        }
+        let short = std::path::PathBuf::from(std::ffi::OsString::from_wide(&buf[..n]));
+        return if short.as_os_str().to_str().is_some_and(|s| s.is_ascii()) { short } else { path.to_path_buf() };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ascii_path_keeps_ascii_and_shortens_accents() {
+        let plain = std::path::Path::new(r"C:\jogos\mario.gba");
+        assert_eq!(ascii_path(plain), plain, "ASCII passa direto, exista ou não");
+
+        let dir = std::env::temp_dir().join(format!("anyconsole-ação-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let rom = dir.join("coração.gba");
+        std::fs::write(&rom, b"rom").unwrap();
+        let got = ascii_path(&rom);
+        // Sem nomes curtos no volume, volta o original; com, só ASCII e o mesmo arquivo.
+        if got != rom {
+            assert!(got.to_str().unwrap().is_ascii(), "{}", got.display());
+            assert_eq!(std::fs::read(&got).unwrap(), b"rom");
+        }
+        assert_eq!(ascii_path(&dir.join("não-existe.gba")), dir.join("não-existe.gba"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

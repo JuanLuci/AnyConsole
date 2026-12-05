@@ -81,6 +81,8 @@ pub mod windows {
     pub const FILE_MAP_WRITE: u32 = 0x0002;
     pub const FILE_MAP_READ: u32 = 0x0004;
     pub const DUPLICATE_SAME_ACCESS: u32 = 0x0002;
+    pub const EVENT_MODIFY_STATE: u32 = 0x0002;
+    pub const WAIT_OBJECT_0: u32 = 0;
 
     #[repr(C)]
     pub struct MEMORY_BASIC_INFORMATION {
@@ -118,6 +120,9 @@ pub mod windows {
             inherit: BOOL,
             options: u32,
         ) -> BOOL;
+        pub fn CreateEventW(attributes: *const c_void, manual_reset: BOOL, initial: BOOL, name: *const u16) -> HANDLE;
+        pub fn SetEvent(event: HANDLE) -> BOOL;
+        pub fn WaitForSingleObject(handle: HANDLE, ms: u32) -> u32;
         pub fn QueryPerformanceCounter(count: *mut i64) -> BOOL;
         pub fn QueryPerformanceFrequency(freq: *mut i64) -> BOOL;
     }
