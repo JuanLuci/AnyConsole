@@ -12,6 +12,7 @@
 
 use core::ffi::{CStr, c_int, c_uint, c_void};
 use std::ffi::CString;
+use std::os::fd::FromRawFd;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
 use std::sync::{Mutex, MutexGuard};
@@ -25,6 +26,7 @@ use crate::audio::Audio;
 use crate::env::{self, Level, cstr_or, rom_id, sram_name, with_options};
 use crate::options::*;
 use crate::retro::*;
+use crate::vfs;
 use crate::video::Window;
 
 struct Rom {
@@ -33,8 +35,10 @@ struct Rom {
     data: Vec<u8>,
     size: usize,
     id: u64,
-    /// Cópia num arquivo de verdade, pra cores com need_fullpath.
+    /// Cópia num arquivo de verdade, pra cores com need_fullpath sem VFS.
     copy: Option<PathBuf>,
+    /// Caminho virtual registrado na VFS (cores com need_fullpath e VFS).
+    virtual_path: bool,
 }
 
 impl Drop for Rom {
@@ -44,6 +48,9 @@ impl Drop for Rom {
         if let Some(copy) = &self.copy {
             let _ = std::fs::remove_file(copy);
         }
+        if self.virtual_path {
+            vfs::clear_rom();
+        }
     }
 }
 
@@ -51,9 +58,17 @@ impl Rom {
     /// Duplica o fd recebido do shell. Cores sem need_fullpath recebem o
     /// conteúdo em memória. Os com need_fullpath querem abrir o arquivo
     /// eles mesmos, e /proc/self/fd/N não serve: o arquivo é de outro app e
-    /// reabrir pelo caminho é negado. Pra esses a ROM é copiada pro cache do
-    /// plugin, com a extensão certa (muitos cores decidem o formato por ela).
-    fn open(fd: c_int, need_fullpath: bool, valid_extensions: &str, cache_dir: &CStr) -> Result<Rom, String> {
+    /// reabrir pelo caminho é negado. Se o core pediu a VFS do libretro, ele
+    /// recebe um caminho virtual no cache do plugin, servido pelo fd (vfs.rs);
+    /// senão a ROM é copiada pra esse caminho. Nos dois casos o nome tem a
+    /// extensão certa (muitos cores decidem o formato por ela).
+    fn open(
+        fd: c_int,
+        need_fullpath: bool,
+        use_vfs: bool,
+        valid_extensions: &str,
+        cache_dir: &CStr,
+    ) -> Result<Rom, String> {
         // SAFETY: operações em fd próprio; erros checados.
         let (own, size) = unsafe {
             let own = fcntl(fd, F_DUPFD_CLOEXEC, 0);
@@ -74,6 +89,7 @@ impl Rom {
             size,
             id: 0,
             copy: None,
+            virtual_path: false,
         };
         if !need_fullpath {
             // SAFETY: fd próprio, aberto acima.
@@ -89,6 +105,29 @@ impl Rom {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).map_err(|e| format!("cache da ROM: {e}"))?;
         let target = dir.join(&file_name);
+        let target_c = CString::new(target.to_string_lossy().as_bytes()).map_err(|_| "caminho inválido".to_string())?;
+
+        if use_vfs {
+            // SAFETY: fd próprio.
+            rom.id = rom_id(&unsafe { read_at(own, size.min(1 << 20), 0) }?, size);
+            // A VFS fica com um fd próprio, fechado quando o último handle
+            // do core fechar: um handle esquecido aberto nunca lê de um fd
+            // já fechado e reaproveitado por outro arquivo.
+            // SAFETY: fd próprio; o novo fd passa a ser do File.
+            let file = unsafe {
+                let vfs_fd = fcntl(own, F_DUPFD_CLOEXEC, 0);
+                if vfs_fd < 0 {
+                    return Err("não foi possível duplicar o fd da ROM".into());
+                }
+                std::fs::File::from_raw_fd(vfs_fd)
+            };
+            vfs::set_rom(target_c.clone(), file, size as u64);
+            rom.virtual_path = true;
+            rom.path = target_c;
+            log(LOG_INFO, &format!("ROM pela VFS, sem cópia: {} ({size} bytes)", target.display()));
+            return Ok(rom);
+        }
+
         rom.copy = Some(target.clone());
         let mut out = std::fs::File::create(&target).map_err(|e| format!("cache da ROM: {e}"))?;
         let mut hash_head = Vec::new();
@@ -105,7 +144,8 @@ impl Rom {
             done += len;
         }
         rom.id = rom_id(&hash_head, size);
-        rom.path = CString::new(target.to_string_lossy().as_bytes()).map_err(|_| "caminho inválido".to_string())?;
+        rom.path = target_c;
+        log(LOG_INFO, &format!("ROM copiada pro cache (core sem VFS): {} ({size} bytes)", target.display()));
         Ok(rom)
     }
 }
@@ -188,6 +228,7 @@ pub fn load(
         }
         IO.pixel_format.store(PIXEL_FORMAT_0RGB1555, Relaxed);
         with_options(Options::reset_core);
+        vfs::reset();
         (lib.set_environment)(environment);
         (lib.set_video_refresh)(video_refresh);
         (lib.set_audio_sample)(audio_sample);
@@ -202,7 +243,9 @@ pub fn load(
         let version = cstr_or(info.library_version, "?");
 
         let extensions = cstr_or(info.valid_extensions, "");
-        let rom = match Rom::open(rom_fd, info.need_fullpath, &extensions, cache_dir) {
+        // O core pede a VFS no retro_set_environment ou no retro_init: a
+        // esta altura já se sabe se ele abre a ROM por ela.
+        let rom = match Rom::open(rom_fd, info.need_fullpath, vfs::requested(), &extensions, cache_dir) {
             Ok(rom) => rom,
             Err(e) => {
                 (lib.deinit)();
@@ -217,6 +260,10 @@ pub fn load(
         };
         if !(lib.load_game)(&game) {
             (lib.deinit)();
+            if rom.virtual_path && vfs::rom_opens() == 0 {
+                // Pediu a VFS mas abriu a ROM por fora dela (fopen direto).
+                return Err(format!("{name} recusou a ROM (não abriu o caminho virtual pela VFS)"));
+            }
             return Err(format!("{name} recusou a ROM"));
         }
 
