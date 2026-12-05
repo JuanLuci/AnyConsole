@@ -316,8 +316,9 @@ impl Hw {
         }
     }
 
-    /// Chama o context_destroy do core (contexto ativo). Vem depois do
-    /// retro_unload_game e antes do retro_deinit.
+    /// Chama o context_destroy do core (contexto ativo). Vem antes do
+    /// retro_unload_game, como no RetroArch: o SwanStation, por exemplo, volta
+    /// pro renderizador por software aqui e conta com o jogo ainda carregado.
     pub fn context_destroy(&self) {
         if let Some(destroy) = self.cb.context_destroy {
             // SAFETY: callback do core, com o contexto ativo nesta thread.

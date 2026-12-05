@@ -388,8 +388,9 @@ pub fn shutdown() {
         // SAFETY: jogo carregado em load().
         unsafe {
             let gl = hw::bind();
-            (s.lib.unload_game)();
+            // Mesma ordem do RetroArch: o contexto some antes do jogo.
             hw::context_destroy();
+            (s.lib.unload_game)();
             (s.lib.deinit)();
             drop(gl);
         }

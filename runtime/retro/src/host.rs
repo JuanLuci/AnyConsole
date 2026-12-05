@@ -499,15 +499,17 @@ fn start_hw() -> Result<Option<Hw>, String> {
     Hw::new(cb, g.max_width.max(g.base_width), g.max_height.max(g.base_height)).map(Some)
 }
 
-/// Fim de uma sessão GLES, na thread de emulação: descarrega o jogo com o
-/// contexto ativo (o core apaga os objetos GL dele) e desmonta o EGL.
+/// Fim de uma sessão GLES, na thread de emulação: avisa o core que o
+/// contexto vai sumir (ele apaga os objetos GL dele), descarrega o jogo e
+/// desmonta o EGL.
 fn stop_hw(hw: Hw) {
     if let Some(s) = lock(&SESSION).take() {
         flush_sram(&s);
         // SAFETY: jogo carregado em load(); contexto ativo nesta thread.
         unsafe {
-            (s.lib.unload_game)();
+            // Mesma ordem do RetroArch: o contexto some antes do jogo.
             hw.context_destroy();
+            (s.lib.unload_game)();
             (s.lib.deinit)();
         }
     }
