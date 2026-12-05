@@ -30,7 +30,9 @@ $cases = @(
     @{ Name = "nes-240p"; Needs = "com.anyconsole.core.fceumm"; Rom = "$Roms\nes\240pee.nes"; Frames = 400; Buttons = "200:+A,206:-A"; Dump = "150" },
     # PS1 (PCSX ReARMed): exemplos do PSn00bSDK compilados por nós (ver README).
     @{ Name = "psx-gte"; Needs = "com.anyconsole.core.pcsx"; Rom = "$Roms\psx\gte.exe"; Frames = 600; Dump = "300" },
-    @{ Name = "psx-pads"; Needs = "com.anyconsole.core.pcsx"; Rom = "$Roms\psx\pads.exe"; Frames = 300; Buttons = "100:+A,100:+RIGHT,100:+START,200:-A,200:-RIGHT,200:-START"; Dump = "150" }
+    @{ Name = "psx-pads"; Needs = "com.anyconsole.core.pcsx"; Rom = "$Roms\psx\pads.exe"; Frames = 300; Buttons = "100:+A,100:+RIGHT,100:+START,200:-A,200:-RIGHT,200:-START"; Dump = "150" },
+    # SNES (bsnes): undisbeliever/snes-test-roms.
+    @{ Name = "snes-hdma"; Needs = "com.anyconsole.core.bsnes"; Rom = "$Roms\snes\hdma-2100-glitch.sfc"; Frames = 300; Dump = "150" }
 )
 $adb = Join-Path $env:LOCALAPPDATA "Android\Sdk\platform-tools\adb.exe"
 $installed = @(& $adb shell pm list packages com.anyconsole) -replace "^package:", ""
