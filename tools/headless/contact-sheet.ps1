@@ -8,6 +8,8 @@ param(
     [string]$Output = "",
     [int]$Columns = 4,
     [int]$Scale = 1,
+    # Largura fixa de cada célula (frames de tamanhos diferentes escalam pra caber).
+    [int]$Fit = 0,
     [string]$Dir = ""
 )
 $ErrorActionPreference = "Stop"
@@ -23,8 +25,14 @@ $shots = @(foreach ($run in $runs) {
 })
 if (-not $shots) { throw "nenhuma saída em $Dir com $Pattern" }
 
-$cellW = ($shots | ForEach-Object { $_.Image.Width } | Measure-Object -Maximum).Maximum * $Scale
-$cellH = ($shots | ForEach-Object { $_.Image.Height } | Measure-Object -Maximum).Maximum * $Scale + 16
+if ($Fit -gt 0) {
+    # Células iguais de Fit x (Fit * 3/4): cada frame escala pra caber.
+    $cellW = $Fit
+    $cellH = [int]($Fit * 3 / 4) + 16
+} else {
+    $cellW = ($shots | ForEach-Object { $_.Image.Width } | Measure-Object -Maximum).Maximum * $Scale
+    $cellH = ($shots | ForEach-Object { $_.Image.Height } | Measure-Object -Maximum).Maximum * $Scale + 16
+}
 $rows = [math]::Ceiling($shots.Count / $Columns)
 $sheet = [System.Drawing.Bitmap]::new([int]($cellW * [math]::Min($Columns, $shots.Count)), [int]($cellH * $rows))
 $g = [System.Drawing.Graphics]::FromImage($sheet)
@@ -35,7 +43,13 @@ for ($i = 0; $i -lt $shots.Count; $i++) {
     $x = ($i % $Columns) * $cellW
     $y = [math]::Floor($i / $Columns) * $cellH
     $img = $shots[$i].Image
-    $g.DrawImage($img, $x, $y, $img.Width * $Scale, $img.Height * $Scale)
+    if ($Fit -gt 0) {
+        $k = [math]::Min($cellW / $img.Width, ($cellH - 16) / $img.Height)
+        $w = [int]($img.Width * $k); $h = [int]($img.Height * $k)
+        $g.DrawImage($img, [int]($x + ($cellW - $w) / 2), [int]($y + ($cellH - 16 - $h) / 2), $w, $h)
+    } else {
+        $g.DrawImage($img, $x, $y, $img.Width * $Scale, $img.Height * $Scale)
+    }
     $g.DrawString($shots[$i].Name, $font, [System.Drawing.Brushes]::White, $x + 2, $y + $cellH - 15)
 }
 $sheet.Save($Output, [System.Drawing.Imaging.ImageFormat]::Png)
