@@ -56,10 +56,24 @@ powershell -ExecutionPolicy Bypass -File tools\headless\run-android.ps1 -Rom jog
 O plugin só aceita `anyconsole.debug.core` se for debuggable e o arquivo
 estiver dentro dos arquivos dele.
 
+### Core de teste com GLES (ainda não rodado num aparelho)
+
+O `runtime/testgl` (core nosso, pede GLES 3 no Android) entra do mesmo jeito.
+O frame 100 (o 101º) mostra o triângulo de volta à posição inicial e nenhum
+botão apertado, igual a `runtime/testgl/teste/ref-001.png`:
+
+```powershell
+cargo ndk --target arm64-v8a --platform 29 build --release -p anyconsole-testgl --manifest-path runtime\Cargo.toml
+adb push runtime\target\aarch64-linux-android\release\libanyconsole_testgl.so /data/local/tmp/libtestgl.so
+adb shell "run-as com.anyconsole.core.mgba mkdir -p files/cores && run-as com.anyconsole.core.mgba cp /data/local/tmp/libtestgl.so files/cores/"
+powershell -ExecutionPolicy Bypass -File tools\headless\run-android.ps1 -Rom runtime\testgl\teste\jogo.testgl -Core com.anyconsole.core.mgba -Frames 101 -Ref runtime\testgl\teste\ref-001.png -Options "anyconsole.debug.core=/data/user/0/com.anyconsole.core.mgba/files/cores/libtestgl.so" -Out testgl
+```
+
 ## Windows
 
 `anyconsole-headless.exe` (em `runtime/winhost`) faz o mesmo no PC, sem
-janela e sem som. Ver a seção Windows do README da raiz.
+janela e sem som. Ver a seção Windows do README da raiz, que também tem o
+roteiro do core de teste com OpenGL (`runtime/testgl/teste`).
 
 ## ROMs de teste
 
