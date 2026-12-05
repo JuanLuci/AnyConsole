@@ -17,10 +17,10 @@ if (-not $Dir) { $Dir = Join-Path $here "out" }
 if (-not $Output) { $Output = Join-Path $Dir "folha.png" }
 
 $runs = Get-ChildItem $Dir -Directory -Filter $Pattern | Sort-Object Name
-$shots = foreach ($run in $runs) {
+$shots = @(foreach ($run in $runs) {
     $last = Get-ChildItem $run.FullName -Filter "f*.png" | Sort-Object Name | Select-Object -Last 1
     if ($last) { [pscustomobject]@{ Name = $run.Name; Image = [System.Drawing.Image]::FromFile($last.FullName) } }
-}
+})
 if (-not $shots) { throw "nenhuma saída em $Dir com $Pattern" }
 
 $cellW = ($shots | ForEach-Object { $_.Image.Width } | Measure-Object -Maximum).Maximum * $Scale

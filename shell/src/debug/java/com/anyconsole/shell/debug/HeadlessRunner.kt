@@ -122,6 +122,7 @@ class HeadlessRunner : Instrumentation() {
             c.setOption(ICore.OPTION_AUDIO, "off")
             c.setOption(ICore.OPTION_CAPTURE, "on")
             c.setOption(ICore.OPTION_THROTTLE, args.getString("throttle") ?: "off")
+            c.setOption(ICore.OPTION_ROM_NAME, rom.name)
             args.getString("options")?.split('|')?.filter { '=' in it }?.forEach {
                 c.setOption(it.substringBefore('='), it.substringAfter('='))
             }

@@ -37,6 +37,8 @@ pub struct Options {
     pub throttle: bool,
     /// Surface de captura: sem tarjas e sempre RGBX_8888.
     pub capture: bool,
+    /// Nome do arquivo do jogo, pra saber a extensão (o fd não diz).
+    pub rom_name: Option<String>,
     /// Valores pedidos pelo shell pra variáveis do core.
     overrides: HashMap<String, String>,
     declared: HashMap<String, Variable>,
@@ -52,6 +54,7 @@ impl Default for Options {
             audio: true,
             throttle: true,
             capture: false,
+            rom_name: None,
             overrides: HashMap::new(),
             declared: HashMap::new(),
             answers: HashMap::new(),
@@ -71,6 +74,7 @@ impl Options {
             "anyconsole.audio" => self.audio = on(value),
             "anyconsole.throttle" => self.throttle = on(value),
             "anyconsole.capture" => self.capture = on(value),
+            "anyconsole.rom_name" => self.rom_name = Some(value.to_owned()).filter(|v| !v.is_empty()),
             _ if key.starts_with("anyconsole.") => {} // chave futura do contrato
             _ => {
                 self.overrides.insert(key.to_owned(), value.to_owned());
@@ -114,6 +118,26 @@ impl Options {
     }
 }
 
+/// Nome da cópia da ROM: o nome dado pelo shell, se a extensão for uma das
+/// aceitas pelo core; senão "rom." com a primeira extensão aceita.
+pub fn copy_name(rom_name: Option<&str>, valid_extensions: &str) -> String {
+    let exts: Vec<String> =
+        valid_extensions.split('|').map(|e| e.trim().to_ascii_lowercase()).filter(|e| !e.is_empty()).collect();
+    if let Some(name) = rom_name {
+        let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
+        let clean: String =
+            base.chars().map(|c| if c.is_alphanumeric() || " ._-()[]".contains(c) { c } else { '_' }).collect();
+        let ext = clean.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
+        if !clean.starts_with('.') && ext.is_some_and(|e| exts.is_empty() || exts.contains(&e)) {
+            return clean;
+        }
+    }
+    match exts.first() {
+        Some(ext) => format!("rom.{ext}"),
+        None => "rom.bin".into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,5 +172,20 @@ mod tests {
         o.set("x", "c");
         assert_eq!(o.get("x").unwrap().to_str().unwrap(), "a");
         assert!(o.get("nao_declarada").is_none());
+    }
+
+    #[test]
+    fn copy_name_keeps_valid_name() {
+        assert_eq!(copy_name(Some("Jogo (BR).nes"), "fds|nes|unf"), "Jogo (BR).nes");
+        assert_eq!(copy_name(Some("/x/y/Jogo.NES"), "fds|nes"), "Jogo.NES");
+    }
+
+    #[test]
+    fn copy_name_falls_back_to_core_extension() {
+        assert_eq!(copy_name(Some("jogo.zip"), "fds|nes"), "rom.fds");
+        assert_eq!(copy_name(None, "nes"), "rom.nes");
+        assert_eq!(copy_name(Some(".nes"), "nes"), "rom.nes");
+        assert_eq!(copy_name(None, ""), "rom.bin");
+        assert_eq!(copy_name(Some("a/../b?.gb"), ""), "b_.gb");
     }
 }

@@ -2,6 +2,7 @@
 package com.anyconsole.retro
 
 import android.app.Service
+import android.content.pm.ApplicationInfo
 import android.content.Intent
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
@@ -35,13 +36,24 @@ abstract class LibretroCoreService : Service() {
     /** Saves de bateria (.srm). */
     protected open val saveDir: File get() = File(filesDir, "saves")
 
+    /**
+     * Só em build debuggable: caminho de outro core .so (nos arquivos deste
+     * app) pra carregar no lugar de [coreLibrary]. Serve pra testar um core
+     * novo sem instalar outro APK. Ver tools/headless/README.md.
+     */
+    @Volatile private var debugCore: String? = null
+
+    private val debuggable: Boolean
+        get() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+
     private val binder = object : ICore.Stub() {
         override fun getApiVersion(): Int = ICore.API_VERSION
 
         override fun loadGame(rom: ParcelFileDescriptor?) {
             requireNotNull(rom) { "ROM ausente" }
+            val lib = debugCore ?: coreLibrary
             val ok = rom.use {
-                RetroNative.load(coreLibrary, systemDir.path, saveDir.path, it.fd)
+                RetroNative.load(lib, systemDir.path, saveDir.path, File(cacheDir, "rom").path, it.fd)
             }
             check(ok) { "o core não conseguiu abrir o jogo" }
         }
@@ -61,7 +73,12 @@ abstract class LibretroCoreService : Service() {
         }
 
         override fun setOption(key: String?, value: String?) {
-            if (key != null && value != null) RetroNative.setOption(key, value)
+            if (key == null || value == null) return
+            if (key == OPTION_DEBUG_CORE) {
+                debugCore = value.takeIf { debuggable && it.startsWith(filesDir.path + "/") && File(it).isFile }
+                return
+            }
+            RetroNative.setOption(key, value)
         }
     }
 
@@ -76,5 +93,9 @@ abstract class LibretroCoreService : Service() {
         RetroNative.unload()
         super.onDestroy()
         Process.killProcess(Process.myPid())
+    }
+
+    private companion object {
+        const val OPTION_DEBUG_CORE = "anyconsole.debug.core"
     }
 }

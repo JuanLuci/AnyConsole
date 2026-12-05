@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.IBinder
 import android.os.RemoteException
+import android.provider.OpenableColumns
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -130,6 +131,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                     runOnUiThread { fail(getString(R.string.error_api_version, version, ICore.API_VERSION)) }
                     return@execute
                 }
+                if (version >= 2) displayName(rom)?.let { c.setOption(ICore.OPTION_ROM_NAME, it) }
                 val pfd = contentResolver.openFileDescriptor(rom, "r")
                 if (pfd == null) {
                     runOnUiThread { fail(getString(R.string.error_rom)) }
@@ -257,6 +259,14 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     private fun sendInput() {
         input?.write(0, buttons, stickX, stickY, rightX, rightY, l2, r2)
     }
+
+    /** Nome do arquivo (o core precisa da extensão; o fd não diz). */
+    private fun displayName(uri: Uri): String? =
+        runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            }
+        }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/')
 
     companion object {
         private const val TAG = "AnyConsole"

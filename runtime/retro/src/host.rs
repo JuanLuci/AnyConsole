@@ -32,21 +32,29 @@ struct Rom {
     data: Vec<u8>,
     size: usize,
     id: u64,
+    /// Cópia num arquivo de verdade, pra cores com need_fullpath.
+    copy: Option<PathBuf>,
 }
 
 impl Drop for Rom {
     fn drop(&mut self) {
         // SAFETY: fd duplicado em Rom::open.
         unsafe { close(self.fd) };
+        if let Some(copy) = &self.copy {
+            let _ = std::fs::remove_file(copy);
+        }
     }
 }
 
 impl Rom {
-    /// Duplica o fd recebido do shell. Cores com need_fullpath recebem o
-    /// caminho /proc/self/fd/N; os outros recebem o conteúdo em memória.
-    fn open(fd: c_int, need_fullpath: bool) -> Result<Rom, String> {
+    /// Duplica o fd recebido do shell. Cores sem need_fullpath recebem o
+    /// conteúdo em memória. Os com need_fullpath querem abrir o arquivo
+    /// eles mesmos, e /proc/self/fd/N não serve: o arquivo é de outro app e
+    /// reabrir pelo caminho é negado. Pra esses a ROM é copiada pro cache do
+    /// plugin, com a extensão certa (muitos cores decidem o formato por ela).
+    fn open(fd: c_int, need_fullpath: bool, valid_extensions: &str, cache_dir: &CStr) -> Result<Rom, String> {
         // SAFETY: operações em fd próprio; erros checados.
-        unsafe {
+        let (own, size) = unsafe {
             let own = fcntl(fd, F_DUPFD_CLOEXEC, 0);
             if own < 0 {
                 return Err("não foi possível duplicar o fd da ROM".into());
@@ -56,30 +64,57 @@ impl Rom {
                 close(own);
                 return Err("não foi possível medir a ROM".into());
             }
-            let mut rom = Rom {
-                fd: own,
-                path: CString::new(format!("/proc/self/fd/{own}")).unwrap(),
-                data: Vec::new(),
-                size: size as usize,
-                id: 0,
-            };
-            let to_read = if need_fullpath { rom.size.min(1 << 20) } else { rom.size };
-            let head = read_at(own, to_read)?;
-            rom.id = fnv1a(&head[..head.len().min(1 << 20)]) ^ rom.size as u64;
-            if !need_fullpath {
-                rom.data = head;
-            }
-            Ok(rom)
+            (own, size as usize)
+        };
+        let mut rom = Rom {
+            fd: own,
+            path: CString::new(format!("/proc/self/fd/{own}")).unwrap(),
+            data: Vec::new(),
+            size,
+            id: 0,
+            copy: None,
+        };
+        if !need_fullpath {
+            // SAFETY: fd próprio, aberto acima.
+            rom.data = unsafe { read_at(own, size, 0) }?;
+            rom.id = fnv1a(&rom.data[..size.min(1 << 20)]) ^ size as u64;
+            return Ok(rom);
         }
+
+        let name = with_options(|o| o.rom_name.clone());
+        let file_name = copy_name(name.as_deref(), valid_extensions);
+        let dir = PathBuf::from(cache_dir.to_string_lossy().as_ref());
+        // Um jogo por processo: o que sobrou de uma sessão anterior é lixo.
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).map_err(|e| format!("cache da ROM: {e}"))?;
+        let target = dir.join(&file_name);
+        rom.copy = Some(target.clone());
+        let mut out = std::fs::File::create(&target).map_err(|e| format!("cache da ROM: {e}"))?;
+        let mut hash_head = Vec::new();
+        let mut done = 0;
+        while done < size {
+            let len = (size - done).min(4 << 20);
+            // SAFETY: fd próprio.
+            let chunk = unsafe { read_at(own, len, done) }?;
+            if hash_head.len() < 1 << 20 {
+                let take = (1 << 20) - hash_head.len();
+                hash_head.extend_from_slice(&chunk[..chunk.len().min(take)]);
+            }
+            std::io::Write::write_all(&mut out, &chunk).map_err(|e| format!("cache da ROM: {e}"))?;
+            done += len;
+        }
+        rom.id = fnv1a(&hash_head) ^ size as u64;
+        rom.path = CString::new(target.to_string_lossy().as_bytes()).map_err(|_| "caminho inválido".to_string())?;
+        Ok(rom)
     }
 }
 
-unsafe fn read_at(fd: c_int, len: usize) -> Result<Vec<u8>, String> {
+unsafe fn read_at(fd: c_int, len: usize, offset: usize) -> Result<Vec<u8>, String> {
     let mut buf = vec![0u8; len];
     let mut done = 0;
     while done < len {
         // SAFETY: buf tem `len` bytes.
-        let n = unsafe { pread(fd, buf.as_mut_ptr().add(done).cast(), len - done, done as i64) };
+        let n = unsafe { pread(fd, buf.as_mut_ptr().add(done).cast(), len - done, (offset + done) as i64) };
         if n <= 0 {
             return Err(format!("leitura da ROM parou em {done} de {len} bytes"));
         }
@@ -140,7 +175,13 @@ fn with_options<R>(f: impl FnOnce(&mut Options) -> R) -> R {
 
 // ---- API usada pelo JNI ----
 
-pub fn load(lib_name: &CStr, system_dir: &CStr, save_dir: &CStr, rom_fd: c_int) -> Result<(), String> {
+pub fn load(
+    lib_name: &CStr,
+    system_dir: &CStr,
+    save_dir: &CStr,
+    cache_dir: &CStr,
+    rom_fd: c_int,
+) -> Result<(), String> {
     // Troca de jogo: encerra a sessão anterior mas fica com a Surface e o
     // canal de input, que o shell pode ter entregue antes do loadGame.
     stop_session();
@@ -171,7 +212,8 @@ pub fn load(lib_name: &CStr, system_dir: &CStr, save_dir: &CStr, rom_fd: c_int) 
         let name = cstr_or(info.library_name, "core");
         let version = cstr_or(info.library_version, "?");
 
-        let rom = match Rom::open(rom_fd, info.need_fullpath) {
+        let extensions = cstr_or(info.valid_extensions, "");
+        let rom = match Rom::open(rom_fd, info.need_fullpath, &extensions, cache_dir) {
             Ok(rom) => rom,
             Err(e) => {
                 (lib.deinit)();
@@ -180,7 +222,7 @@ pub fn load(lib_name: &CStr, system_dir: &CStr, save_dir: &CStr, rom_fd: c_int) 
         };
         let game = GameInfo {
             path: rom.path.as_ptr(),
-            data: if info.need_fullpath { core::ptr::null() } else { rom.data.as_ptr().cast() },
+            data: if rom.data.is_empty() { core::ptr::null() } else { rom.data.as_ptr().cast() },
             size: rom.size,
             meta: core::ptr::null(),
         };

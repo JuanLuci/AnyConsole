@@ -27,6 +27,7 @@ interface ICore {
     const String OPTION_AUDIO = "anyconsole.audio";
     const String OPTION_THROTTLE = "anyconsole.throttle";
     const String OPTION_CAPTURE = "anyconsole.capture";
+    const String OPTION_ROM_NAME = "anyconsole.rom_name";
 
     // Bitmask de botões do canal de input (InputChannel / anyconsole_ipc.h).
     const int BUTTON_UP     = 1;
@@ -78,5 +79,7 @@ interface ICore {
     //   anyconsole.throttle "on" (padrão) | "off": roda o mais rápido possível
     //   anyconsole.capture  "off" (padrão) | "on": a Surface é de captura
     //                       (ImageReader RGBX_8888): frame sem tarjas, sempre RGBX
+    //   anyconsole.rom_name nome do arquivo do jogo (ex.: "Jogo.nes"). O fd
+    //                       não diz a extensão, e alguns cores precisam dela.
     void setOption(String key, String value);
 }
