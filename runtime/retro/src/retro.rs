@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: MIT
+//! Pedaço da API libretro (libretro.h, API_VERSION 1) que o adaptador usa, e
+//! o carregamento de um core por dlopen.
+
+#[cfg(target_os = "android")]
+use core::ffi::CStr;
+use core::ffi::{c_char, c_uint, c_void};
+
+pub const API_VERSION: c_uint = 1;
+
+pub const DEVICE_JOYPAD: c_uint = 1;
+pub const DEVICE_ANALOG: c_uint = 5;
+pub const DEVICE_INDEX_ANALOG_LEFT: c_uint = 0;
+pub const DEVICE_INDEX_ANALOG_RIGHT: c_uint = 1;
+pub const DEVICE_ID_ANALOG_X: c_uint = 0;
+pub const DEVICE_ID_ANALOG_Y: c_uint = 1;
+pub const DEVICE_ID_JOYPAD_MASK: c_uint = 256;
+
+pub const MEMORY_SAVE_RAM: c_uint = 0;
+
+pub const ENV_SHUTDOWN: c_uint = 7;
+pub const ENV_GET_CAN_DUPE: c_uint = 3;
+pub const ENV_GET_SYSTEM_DIRECTORY: c_uint = 9;
+pub const ENV_SET_PIXEL_FORMAT: c_uint = 10;
+pub const ENV_GET_VARIABLE_UPDATE: c_uint = 17;
+pub const ENV_GET_SAVE_DIRECTORY: c_uint = 31;
+pub const ENV_SET_SYSTEM_AV_INFO: c_uint = 32;
+pub const ENV_SET_GEOMETRY: c_uint = 37;
+
+pub const PIXEL_FORMAT_0RGB1555: u32 = 0;
+pub const PIXEL_FORMAT_XRGB8888: u32 = 1;
+pub const PIXEL_FORMAT_RGB565: u32 = 2;
+
+pub type EnvironmentFn = unsafe extern "C" fn(cmd: c_uint, data: *mut c_void) -> bool;
+pub type VideoRefreshFn = unsafe extern "C" fn(data: *const c_void, width: c_uint, height: c_uint, pitch: usize);
+pub type AudioSampleFn = unsafe extern "C" fn(left: i16, right: i16);
+pub type AudioSampleBatchFn = unsafe extern "C" fn(data: *const i16, frames: usize) -> usize;
+pub type InputPollFn = unsafe extern "C" fn();
+pub type InputStateFn = unsafe extern "C" fn(port: c_uint, device: c_uint, index: c_uint, id: c_uint) -> i16;
+
+#[repr(C)]
+pub struct SystemInfo {
+    pub library_name: *const c_char,
+    pub library_version: *const c_char,
+    pub valid_extensions: *const c_char,
+    pub need_fullpath: bool,
+    pub block_extract: bool,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct GameGeometry {
+    pub base_width: c_uint,
+    pub base_height: c_uint,
+    pub max_width: c_uint,
+    pub max_height: c_uint,
+    pub aspect_ratio: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SystemTiming {
+    pub fps: f64,
+    pub sample_rate: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SystemAvInfo {
+    pub geometry: GameGeometry,
+    pub timing: SystemTiming,
+}
+
+#[repr(C)]
+pub struct GameInfo {
+    pub path: *const c_char,
+    pub data: *const c_void,
+    pub size: usize,
+    pub meta: *const c_char,
+}
+
+/// Funções exportadas por um core libretro.
+pub struct CoreLib {
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    handle: *mut c_void,
+    pub init: unsafe extern "C" fn(),
+    pub deinit: unsafe extern "C" fn(),
+    pub api_version: unsafe extern "C" fn() -> c_uint,
+    pub get_system_info: unsafe extern "C" fn(*mut SystemInfo),
+    pub get_system_av_info: unsafe extern "C" fn(*mut SystemAvInfo),
+    pub set_environment: unsafe extern "C" fn(EnvironmentFn),
+    pub set_video_refresh: unsafe extern "C" fn(VideoRefreshFn),
+    pub set_audio_sample: unsafe extern "C" fn(AudioSampleFn),
+    pub set_audio_sample_batch: unsafe extern "C" fn(AudioSampleBatchFn),
+    pub set_input_poll: unsafe extern "C" fn(InputPollFn),
+    pub set_input_state: unsafe extern "C" fn(InputStateFn),
+    pub set_controller_port_device: unsafe extern "C" fn(c_uint, c_uint),
+    pub run: unsafe extern "C" fn(),
+    pub serialize_size: unsafe extern "C" fn() -> usize,
+    pub serialize: unsafe extern "C" fn(*mut c_void, usize) -> bool,
+    pub unserialize: unsafe extern "C" fn(*const c_void, usize) -> bool,
+    pub load_game: unsafe extern "C" fn(*const GameInfo) -> bool,
+    pub unload_game: unsafe extern "C" fn(),
+    pub get_memory_data: unsafe extern "C" fn(c_uint) -> *mut c_void,
+    pub get_memory_size: unsafe extern "C" fn(c_uint) -> usize,
+}
+
+// SAFETY: as funções do core só são chamadas com o lock da sessão.
+unsafe impl Send for CoreLib {}
+
+#[cfg(target_os = "android")]
+impl CoreLib {
+    /// dlopen pelo nome (ex.: "libmgba_libretro.so"). O linker procura no
+    /// namespace do app, que inclui as libs do próprio APK.
+    pub fn open(name: &CStr) -> Result<CoreLib, String> {
+        use crate::android::{RTLD_NOW, dlerror, dlopen, dlsym};
+
+        // SAFETY: nome válido terminado em zero.
+        let handle = unsafe { dlopen(name.as_ptr(), RTLD_NOW) };
+        if handle.is_null() {
+            return Err(format!("dlopen({name:?}): {}", last_dl_error(unsafe { dlerror() })));
+        }
+
+        macro_rules! sym {
+            ($name:literal) => {{
+                // SAFETY: handle válido; o símbolo tem a assinatura de libretro.h.
+                let p = unsafe { dlsym(handle, concat!($name, "\0").as_ptr().cast()) };
+                if p.is_null() {
+                    return Err(format!("símbolo ausente: {}", $name));
+                }
+                unsafe { core::mem::transmute::<*mut c_void, _>(p) }
+            }};
+        }
+
+        Ok(CoreLib {
+            handle,
+            init: sym!("retro_init"),
+            deinit: sym!("retro_deinit"),
+            api_version: sym!("retro_api_version"),
+            get_system_info: sym!("retro_get_system_info"),
+            get_system_av_info: sym!("retro_get_system_av_info"),
+            set_environment: sym!("retro_set_environment"),
+            set_video_refresh: sym!("retro_set_video_refresh"),
+            set_audio_sample: sym!("retro_set_audio_sample"),
+            set_audio_sample_batch: sym!("retro_set_audio_sample_batch"),
+            set_input_poll: sym!("retro_set_input_poll"),
+            set_input_state: sym!("retro_set_input_state"),
+            set_controller_port_device: sym!("retro_set_controller_port_device"),
+            run: sym!("retro_run"),
+            serialize_size: sym!("retro_serialize_size"),
+            serialize: sym!("retro_serialize"),
+            unserialize: sym!("retro_unserialize"),
+            load_game: sym!("retro_load_game"),
+            unload_game: sym!("retro_unload_game"),
+            get_memory_data: sym!("retro_get_memory_data"),
+            get_memory_size: sym!("retro_get_memory_size"),
+        })
+    }
+
+    pub fn handle(&self) -> *mut c_void {
+        self.handle
+    }
+}
+
+#[cfg(target_os = "android")]
+fn last_dl_error(msg: *const c_char) -> String {
+    if msg.is_null() {
+        "erro desconhecido".into()
+    } else {
+        // SAFETY: dlerror devolve uma string C válida.
+        unsafe { CStr::from_ptr(msg) }.to_string_lossy().into_owned()
+    }
+}
+
+/// Converte um botão do RetroPad (RETRO_DEVICE_ID_JOYPAD_*) pro bit do
+/// AnyConsole (ICore.BUTTON_*).
+///
+/// O RetroPad segue o layout do SNES (B embaixo, A na direita, Y na esquerda,
+/// X em cima). O AnyConsole segue o Android (A embaixo, B na direita, X na
+/// esquerda, Y em cima). A conversão é por posição física, não por letra.
+pub fn joypad_bit(id: c_uint) -> u32 {
+    match id {
+        0 => 16,     // B (embaixo)   -> BUTTON_A
+        1 => 64,     // Y (esquerda)  -> BUTTON_X
+        2 => 32768,  // SELECT
+        3 => 16384,  // START
+        4 => 1,      // UP
+        5 => 2,      // DOWN
+        6 => 4,      // LEFT
+        7 => 8,      // RIGHT
+        8 => 32,     // A (direita)   -> BUTTON_B
+        9 => 128,    // X (em cima)   -> BUTTON_Y
+        10 => 256,   // L
+        11 => 512,   // R
+        12 => 1024,  // L2
+        13 => 2048,  // R2
+        14 => 4096,  // L3
+        15 => 8192,  // R3
+        _ => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn joypad_mapping_is_a_bijection_over_16_buttons() {
+        let mut seen = 0u32;
+        for id in 0..16 {
+            let bit = joypad_bit(id);
+            assert_eq!(bit.count_ones(), 1, "id {id}");
+            assert_eq!(seen & bit, 0, "bit repetido no id {id}");
+            seen |= bit;
+        }
+        assert_eq!(seen, 0xFFFF);
+        assert_eq!(joypad_bit(99), 0);
+    }
+}

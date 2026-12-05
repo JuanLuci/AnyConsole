@@ -12,9 +12,12 @@ Shell que junta emuladores open source (cada um num processo/APK separado) em An
 | `shell` | App Android (`com.anyconsole`; flavor `github` vira `com.anyconsole.github`) | PolyForm Shield |
 | `core-api` | Contrato AIDL, `InputChannel` (Kotlin) e `include/anyconsole_ipc.h` (C) | MIT |
 | `runtime/ipc` | Crate Rust do canal de input por shared memory; vira `libanyconsole_ipc.so` dentro do `core-api` | MIT |
+| `runtime/retro` | Adaptador libretro em Rust; vira `libanyconsole_retro.so` dentro do `libretro-host` | MIT |
+| `libretro-host` | Biblioteca Android que transforma um core libretro em plugin (`LibretroCoreService`) | MIT |
 | `cores/testpattern` | Core de referência que não emula nada (`com.anyconsole.core.testpattern`) | MIT |
+| `cores/mgba` | Plugin GBA/GB/GBC com o core libretro do mGBA (`com.anyconsole.core.mgba`); o `.so` é compilado por `build-core.ps1` | MIT (o mGBA é MPL 2.0) |
 
-Os cores de verdade (GPL) não vão neste repositório: cada um fica no próprio fork, que depende do `core-api`.
+O código dos emuladores não vai neste repositório: cores GPL ficam no próprio fork, que depende do `core-api`; cores libretro são compilados do repositório deles por um script (ex.: `cores/mgba/build-core.ps1`) e não são versionados.
 
 ## Compilar e testar
 
@@ -48,6 +51,20 @@ Instalar no aparelho (depuração USB ligada):
 
 Abra o AnyConsole, toque em "AnyConsole Test Pattern" e escolha qualquer arquivo como ROM.
 
+Plugin mGBA (precisa de CMake e Ninja no PATH pro `build-core.ps1`) e a ROM de teste, um homebrew nosso em `cores/mgba/testrom`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File cores\mgba\build-core.ps1
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File cores\mgba\testrom\build.ps1
+```
+
+```powershell
+.\gradlew.bat :cores:mgba:installDebug
+```
+
 Sem o seletor de arquivo (só em debug), com uma ROM no armazenamento interno do app:
 
 ```powershell
@@ -60,4 +77,4 @@ adb shell am start -n com.anyconsole/com.anyconsole.shell.GameActivity -d file:/
 
 ## Licenças
 
-O shell usa a PolyForm Shield (arquivo LICENSE da raiz ainda a adicionar). `core-api`, `runtime/ipc` e `cores/testpattern` são MIT.
+O shell usa a PolyForm Shield (arquivo LICENSE da raiz ainda a adicionar). `core-api`, `runtime/*`, `libretro-host` e os módulos em `cores/` são MIT. Os emuladores mantêm a licença deles (o mGBA é MPL 2.0, ver `cores/mgba/README.md`).

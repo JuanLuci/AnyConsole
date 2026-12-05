@@ -18,4 +18,6 @@ rootProject.name = "AnyConsole"
 
 include(":core-api")
 include(":shell")
+include(":libretro-host")
 include(":cores:testpattern")
+include(":cores:mgba")

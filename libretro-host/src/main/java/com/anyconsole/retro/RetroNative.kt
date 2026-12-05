@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: MIT
+package com.anyconsole.retro
+
+import android.view.Surface
+
+/** Ponte JNI pro adaptador em Rust (runtime/retro). Uma sessão por processo. */
+internal object RetroNative {
+    init {
+        System.loadLibrary("anyconsole_retro")
+    }
+
+    /** Carrega o core (`lib`, nome do .so no APK) e a ROM. O fd é duplicado. */
+    @JvmStatic external fun load(lib: String, systemDir: String, saveDir: String, romFd: Int): Boolean
+
+    /** null pausa a emulação e o áudio (e grava o save de bateria). */
+    @JvmStatic external fun setSurface(surface: Surface?)
+
+    /** fd da região de input do shell. O fd é duplicado. */
+    @JvmStatic external fun setInputChannel(fd: Int): Boolean
+
+    @JvmStatic external fun saveState(): ByteArray?
+
+    @JvmStatic external fun loadState(state: ByteArray): Boolean
+
+    @JvmStatic external fun unload()
+}

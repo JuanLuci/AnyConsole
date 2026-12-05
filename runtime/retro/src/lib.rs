@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: MIT
+//! Adaptador libretro -> AnyConsole.
+//!
+//! Roda qualquer core libretro (mGBA, Nestopia, PCSX-ReARMed...) dentro de um
+//! plugin APK do AnyConsole: o Kotlin (`LibretroCoreService`, módulo
+//! libretro-host) recebe as chamadas do `ICore` e repassa pra cá por JNI.
+//!
+//! - vídeo: direto na Surface do shell (ANativeWindow), com tarjas na proporção;
+//! - áudio: AAudio (callback) no processo do core, ditando o ritmo da emulação;
+//! - input: canal de shared memory do `anyconsole-ipc`, lido em retro_input_poll;
+//! - saves: save state pelo ICore e SRAM em arquivo na pasta de saves.
+
+#![allow(clippy::missing_safety_doc)]
+
+pub mod resample;
+pub mod retro;
+pub mod ring;
+pub mod video;
+
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(target_os = "android")]
+mod audio;
+#[cfg(target_os = "android")]
+mod host;
+#[cfg(target_os = "android")]
+mod jni;

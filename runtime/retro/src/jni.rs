@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: MIT
+//! JNI de `com.anyconsole.retro.RetroNative` (módulo libretro-host).
+
+use core::ffi::CStr;
+use std::ffi::CString;
+
+use jni_sys::{JNIEnv, jboolean, jbyteArray, jclass, jint, jobject, jstring};
+
+use crate::android::{LOG_ERROR, log};
+use crate::host;
+use crate::video::Window;
+
+unsafe fn to_cstring(env: *mut JNIEnv, s: jstring) -> Option<CString> {
+    if s.is_null() {
+        return None;
+    }
+    // SAFETY: env válido durante a chamada JNI; string liberada em seguida.
+    unsafe {
+        let get = (**env).GetStringUTFChars?;
+        let release = (**env).ReleaseStringUTFChars?;
+        let chars = get(env, s, core::ptr::null_mut());
+        if chars.is_null() {
+            return None;
+        }
+        let owned = CStr::from_ptr(chars).to_owned();
+        release(env, s, chars);
+        Some(owned)
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_load(
+    env: *mut JNIEnv,
+    _: jclass,
+    lib_name: jstring,
+    system_dir: jstring,
+    save_dir: jstring,
+    rom_fd: jint,
+) -> jboolean {
+    // SAFETY: argumentos da chamada JNI.
+    let args = unsafe { (to_cstring(env, lib_name), to_cstring(env, system_dir), to_cstring(env, save_dir)) };
+    let (Some(lib), Some(system), Some(save)) = args else { return 0 };
+    match host::load(&lib, &system, &save, rom_fd) {
+        Ok(()) => 1,
+        Err(e) => {
+            log(LOG_ERROR, &format!("falha ao carregar: {e}"));
+            0
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_setSurface(
+    env: *mut JNIEnv,
+    _: jclass,
+    surface: jobject,
+) {
+    // SAFETY: surface é um android.view.Surface (ou null) vindo do Kotlin.
+    let window = if surface.is_null() { None } else { unsafe { Window::from_surface(env, surface) } };
+    host::set_window(window);
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_anyconsole_retro_RetroNative_setInputChannel(
+    _: *mut JNIEnv,
+    _: jclass,
+    fd: jint,
+) -> jboolean {
+    let channel = anyconsole_ipc::Channel::open(fd);
+    let ok = channel.is_some();
+    host::set_input(channel);
+    ok as jboolean
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_saveState(
+    env: *mut JNIEnv,
+    _: jclass,
+) -> jbyteArray {
+    let Some(state) = host::save_state() else { return core::ptr::null_mut() };
+    // SAFETY: env válido; array criado com o tamanho exato do estado.
+    unsafe {
+        let (Some(new), Some(set)) = ((**env).NewByteArray, (**env).SetByteArrayRegion) else {
+            return core::ptr::null_mut();
+        };
+        let array = new(env, state.len() as i32);
+        if !array.is_null() {
+            set(env, array, 0, state.len() as i32, state.as_ptr().cast());
+        }
+        array
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_loadState(
+    env: *mut JNIEnv,
+    _: jclass,
+    state: jbyteArray,
+) -> jboolean {
+    if state.is_null() {
+        return 0;
+    }
+    // SAFETY: env válido; cópia do array Java pra um Vec do mesmo tamanho.
+    let bytes = unsafe {
+        let (Some(len), Some(get)) = ((**env).GetArrayLength, (**env).GetByteArrayRegion) else { return 0 };
+        let n = len(env, state);
+        let mut buf = vec![0u8; n.max(0) as usize];
+        get(env, state, 0, n, buf.as_mut_ptr().cast());
+        buf
+    };
+    host::load_state(&bytes) as jboolean
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_anyconsole_retro_RetroNative_unload(_: *mut JNIEnv, _: jclass) {
+    host::unload();
+}

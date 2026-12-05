@@ -18,9 +18,9 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering::*, fence};
 
 #[cfg(target_os = "android")]
 mod channel;
-#[cfg(target_os = "android")]
+#[cfg(all(target_os = "android", feature = "exports"))]
 mod ffi;
-#[cfg(target_os = "android")]
+#[cfg(all(target_os = "android", feature = "exports"))]
 mod jni;
 mod sys;
 

@@ -12,3 +12,9 @@ crate-type = ["cdylib", "rlib"]
 
 # Sem dependências de propósito: vai dentro de todo core (inclusive GPL).
 [dependencies]
+
+[features]
+default = ["exports"]
+# Funções JNI (InputNative) e C ABI (aci_*). Quem usa a crate como biblioteca
+# Rust (ex.: anyconsole-retro) desliga, pra não exportar símbolos repetidos.
+exports = []

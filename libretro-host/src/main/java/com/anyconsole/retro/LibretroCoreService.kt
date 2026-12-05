@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: MIT
+package com.anyconsole.retro
+
+import android.app.Service
+import android.content.Intent
+import android.os.IBinder
+import android.os.ParcelFileDescriptor
+import android.os.Process
+import android.view.Surface
+import com.anyconsole.core.ICore
+import java.io.File
+
+/**
+ * Base de um plugin que roda um core libretro. O plugin só precisa dizer qual
+ * .so carregar e declarar o serviço no manifesto (ver cores/mgba):
+ *
+ * ```
+ * class MgbaCoreService : LibretroCoreService() {
+ *     override val coreLibrary = "libmgba_libretro.so"
+ * }
+ * ```
+ *
+ * Vídeo, áudio, input e saves ficam no adaptador nativo (runtime/retro). Cada
+ * plugin roda no próprio processo, que é encerrado no fim da sessão: cores
+ * libretro não são confiáveis pra reiniciar dentro do mesmo processo.
+ */
+abstract class LibretroCoreService : Service() {
+
+    /** Nome do arquivo do core dentro do APK, ex.: "libmgba_libretro.so". */
+    protected abstract val coreLibrary: String
+
+    /** BIOS e arquivos de sistema que o usuário fornecer. */
+    protected open val systemDir: File get() = File(filesDir, "system")
+
+    /** Saves de bateria (.srm). */
+    protected open val saveDir: File get() = File(filesDir, "saves")
+
+    private val binder = object : ICore.Stub() {
+        override fun getApiVersion(): Int = ICore.API_VERSION
+
+        override fun loadGame(rom: ParcelFileDescriptor?) {
+            requireNotNull(rom) { "ROM ausente" }
+            val ok = rom.use {
+                RetroNative.load(coreLibrary, systemDir.path, saveDir.path, it.fd)
+            }
+            check(ok) { "o core não conseguiu abrir o jogo" }
+        }
+
+        override fun setSurface(surface: Surface?) {
+            RetroNative.setSurface(surface)
+        }
+
+        override fun setInputChannel(channel: ParcelFileDescriptor?) {
+            channel?.use { RetroNative.setInputChannel(it.fd) }
+        }
+
+        override fun saveState(): ByteArray? = RetroNative.saveState()
+
+        override fun loadState(state: ByteArray?) {
+            if (state != null) RetroNative.loadState(state)
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder = binder
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        RetroNative.setSurface(null)
+        return false
+    }
+
+    override fun onDestroy() {
+        RetroNative.unload()
+        super.onDestroy()
+        Process.killProcess(Process.myPid())
+    }
+}

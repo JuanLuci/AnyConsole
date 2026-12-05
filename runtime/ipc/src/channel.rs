@@ -15,6 +15,10 @@ pub struct Channel {
     last: PadState,
 }
 
+// SAFETY: o Channel é dono do mapeamento e do fd; pode mudar de thread, desde
+// que uma thread por vez o use (o que &mut / Mutex já garantem).
+unsafe impl Send for Channel {}
+
 impl Channel {
     /// Lado do shell: cria a região, preenche o cabeçalho e trava o fd em
     /// somente leitura. O mapeamento do shell continua gravável, mas qualquer
