@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="no_cores_title">Nenhum core instalado</string>
-    <string name="no_cores_body">Cada emulador é um app separado (um core) gerenciado pelo AnyConsole. Instale um core pra começar a jogar.</string>
-    <string name="core_details">%1$s · v%2$s</string>
     <string name="error_bind">Não foi possível conectar ao core.</string>
     <string name="error_api_version">Este core usa a API v%1$d, mas este AnyConsole suporta até a v%2$d. Atualize o AnyConsole.</string>
     <string name="error_rom">Não foi possível abrir o arquivo do jogo.</string>

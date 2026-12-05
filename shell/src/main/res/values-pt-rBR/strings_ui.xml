@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_library">Jogos</string>
+    <string name="nav_cores">Cores</string>
+    <string name="nav_add">Adicionar</string>
+
+    <string name="action_play">Jogar</string>
+    <string name="action_continue">Continuar</string>
+    <string name="action_details">Detalhes</string>
+    <string name="action_add_game">Adicionar jogo</string>
+    <string name="action_remove">Remover da biblioteca</string>
+    <string name="action_close">Fechar</string>
+    <string name="action_rescan">Procurar de novo</string>
+    <string name="action_app_info">Informações do app</string>
+
+    <string name="row_recent">Jogados recentemente</string>
+    <string name="hero_never_played">Ainda não jogado</string>
+    <string name="hero_played">Jogado %1$s</string>
+    <string name="hero_played_now">Jogado agora</string>
+    <string name="hero_core_missing">Core não instalado</string>
+
+    <string name="details_file">Arquivo</string>
+    <string name="details_console">Console</string>
+    <string name="details_core">Core</string>
+    <string name="details_added">Adicionado</string>
+
+    <string name="choose_core_title">Qual core vai abrir?</string>
+    <string name="choose_core_body">Mais de um core instalado abre o %1$s.</string>
+
+    <string name="toast_no_core_for_ext">Nenhum core instalado abre arquivos .%1$s.</string>
+    <string name="toast_no_core_for_file">Nenhum core instalado abre este arquivo.</string>
+    <string name="toast_added">%1$s adicionado</string>
+    <string name="toast_removed">%1$s removido</string>
+    <string name="toast_core_missing">O core deste jogo não está mais instalado.</string>
+
+    <string name="empty_no_cores_title">Instale seu primeiro core</string>
+    <string name="empty_no_cores_body">Cada emulador é um app separado, chamado core. O AnyConsole encontra os cores instalados neste aparelho e roda eles pra você.</string>
+    <string name="empty_no_games_title">Adicione seu primeiro jogo</string>
+    <string name="empty_no_games_body">Escolha um arquivo de jogo seu. Seus cores abrem: %1$s.</string>
+    <string name="empty_any_file">qualquer arquivo</string>
+
+    <string name="cores_title">Cores</string>
+    <string name="cores_subtitle">Cada emulador é um app separado. O AnyConsole encontra os que estão instalados neste aparelho.</string>
+    <string name="core_ready">Pronto</string>
+    <string name="core_version">Versão %1$s</string>
+    <string name="core_any_extension">Qualquer arquivo</string>
+    <string name="cores_about_title">O que é um core?</string>
+    <string name="cores_about_body">Um core é um emulador empacotado como app próprio. Separados, cada um mantém a própria licença, atualiza no seu ritmo e pode travar sem derrubar o AnyConsole.</string>
+
+    <plurals name="games_count">
+        <item quantity="one">%d jogo</item>
+        <item quantity="other">%d jogos</item>
+    </plurals>
+    <plurals name="cores_installed">
+        <item quantity="one">%d core instalado</item>
+        <item quantity="other">%d cores instalados</item>
+    </plurals>
+</resources>
