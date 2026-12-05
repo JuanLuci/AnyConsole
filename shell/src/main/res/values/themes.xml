@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.AnyConsole" parent="android:Theme.Material.NoActionBar" />
+    <style name="Theme.AnyConsole" parent="android:Theme.Material.NoActionBar">
+        <!-- Mesmo fundo da biblioteca, pra não piscar branco ao abrir. -->
+        <item name="android:windowBackground">@color/ac_background</item>
+    </style>
 
     <style name="Theme.AnyConsole.Game">
         <item name="android:windowBackground">@android:color/black</item>
