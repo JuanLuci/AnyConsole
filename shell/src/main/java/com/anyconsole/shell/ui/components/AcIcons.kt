@@ -99,6 +99,27 @@ object AcIcons {
         }
     }
 
+    /** Paleta de pintor: o destino "Tema". */
+    val Palette: ImageVector by lazy {
+        icon("palette") {
+            moveTo(12f, 3.5f)
+            arcTo(8.5f, 8.5f, 0f, isMoreThanHalf = false, isPositiveArc = false, 12f, 20.5f)
+            arcTo(1.8f, 1.8f, 0f, isMoreThanHalf = false, isPositiveArc = false, 13.4f, 17.6f)
+            arcTo(2.2f, 2.2f, 0f, isMoreThanHalf = false, isPositiveArc = true, 15.6f, 14.5f)
+            lineTo(17.5f, 14.5f)
+            arcTo(3f, 3f, 0f, isMoreThanHalf = false, isPositiveArc = false, 20.5f, 11.5f)
+            arcTo(8.5f, 8f, 0f, isMoreThanHalf = false, isPositiveArc = false, 12f, 3.5f)
+            close()
+            circle(7.8f, 11f, 1.1f)
+            circle(10.2f, 7.4f, 1.1f)
+            circle(14.6f, 7.6f, 1.1f)
+        }
+    }
+
+    val Check: ImageVector by lazy {
+        icon("check") { moveTo(5f, 12.5f); lineTo(9.8f, 17f); lineTo(19f, 7.5f) }
+    }
+
     private fun icon(name: String, block: PathBuilder.() -> Unit): ImageVector =
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
             path(

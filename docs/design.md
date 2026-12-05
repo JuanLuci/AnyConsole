@@ -17,21 +17,25 @@ Os tokens ficam em `shell/src/main/java/com/anyconsole/shell/ui/theme/`. Nenhuma
 
 ### Cor
 
-| Token | Valor | Uso |
-|---|---|---|
-| `background` | `#101216` | fundo da tela |
-| `surface` | `#171A20` | cartões, trilho, diálogos |
-| `surfaceRaised` | `#1E222A` | cartão em foco, campos |
-| `line` | `#2A2F39` | divisórias de 1 dp |
-| `text` | `#EEF0F4` | texto principal |
-| `textSecondary` | `#A4AAB7` | texto de apoio |
-| `textMuted` | `#6E7483` | metadados, ícones inativos |
-| `accent` | `#EEF0F4` (**provisório**) | botão principal, contorno de foco, item ativo do trilho |
-| `onAccent` | `#101216` | texto sobre `accent` |
-| `danger` | `#FF6B6B` | remover, erro |
-| `success` | `#4FD18B` | core pronto |
+As cores vêm de uma **paleta** (`ui/theme/Palette.kt`). O usuário escolhe só quatro cores; o resto sai delas, pra que qualquer paleta continue coerente:
 
-A cor de destaque **ainda não foi escolhida**. O Juan vai buscar referências de paleta. Até lá o destaque é o próprio branco da interface (monocromático), e trocar é mudar só `accent`/`onAccent` em `ui/theme/Theme.kt`.
+| Token | De onde vem | Grafite (padrão) | Uso |
+|---|---|---|---|
+| `background` | escolhida | `#101216` | fundo da tela |
+| `surface` | escolhida ("Cartões") | `#171A20` | cartões, diálogos |
+| `accent` | escolhida ("Destaque") | `#EEF0F4` | botão principal, contorno de foco, item ativo do trilho |
+| `text` | escolhida | `#EEF0F4` | texto principal |
+| `surfaceRaised` | `surface` + 3,5% de `text` | `#1F2127` | cartão em foco, campos |
+| `line` | `surface` + 9% de `text` | `#2A2D33` | divisórias de 1 dp |
+| `textSecondary` | `text` + 33% de `background` | `#A5A7AB` | texto de apoio |
+| `textMuted` | `text` + 58% de `background` | `#6D6F73` | metadados, ícones inativos |
+| `onAccent` | `background` ou `text`, o que tiver mais contraste com `accent`; preto/branco se nenhum chegar a 4,5:1 | `#101216` | texto sobre `accent` |
+| `ghost` | `text` a 12% (20% pressionado) | | botão secundário |
+| `danger` / `success` | fixos, mais escuros em paleta clara | `#FF6B6B` / `#4FD18B` | remover, erro / core pronto |
+
+Os cinzas da Grafite eram levemente azulados à mão; derivados, ficam neutros (até 16 tons a menos de azul). A diferença é pequena e o ganho é que toda paleta segue a mesma regra.
+
+A cor de destaque do produto **ainda não foi escolhida** (o Juan vai buscar referências). Enquanto isso a Grafite usa o próprio branco da interface. Trocar o padrão é mudar `Presets.Graphite`.
 
 As capas que ainda não existem são geradas a partir do título: uma cor de uma paleta fixa de 8 tons escuros e dessaturados (escolhida pelo hash do título), com formas geométricas simples e o nome do console. Quando houver arte real, ela entra no mesmo lugar.
 
@@ -87,7 +91,7 @@ Curto, direto e em segunda pessoa ("Seus jogos", "Adicione seu primeiro jogo"). 
 └────┴──────────────────────────────────────────────────────────┘
 ```
 
-- **Trilho** (72 dp): Jogos, Cores, e "Adicionar jogo" separado embaixo. O item ativo tem uma barra de 3 dp em `accent`.
+- **Trilho** (72 dp): Jogos, Cores, Tema, e "Adicionar jogo" separado embaixo. O item ativo tem uma barra de 3 dp em `accent`.
 - **Destaque**: mostra o jogo em foco (D-pad) ou o último tocado. Por padrão, o último jogado. Overline com console e "jogado há X", título grande, nome do core, botões **Jogar** e **Detalhes**.
 - **Fileiras**: "Jogados recentemente" (se houver) e depois uma fileira por console, em ordem alfabética. Tiles em 16:9, de 176 × 99 dp.
 - **Detalhes** (botão, ou Y no controle): diálogo com arquivo, console, core e **Remover da biblioteca**.
@@ -97,6 +101,25 @@ Curto, direto e em segunda pessoa ("Seus jogos", "Adicione seu primeiro jogo"). 
 ### Cores
 
 Lista dos cores instalados em cartões largos: sigla do console, nome do core, versão, extensões aceitas e o estado ("Pronto"). Cada cartão tem **Informações do app**, que abre a tela do sistema, onde dá pra desinstalar. No fim, um cartão explicando o que é um core e por que ele é um app separado.
+
+### Tema
+
+Terceiro destino do trilho ("Tema", ícone de paleta de pintor). Uma lista vertical:
+
+1. **Em uso**: cartão com a miniatura e o nome da paleta atual e as ações que valem pra ela: **Personalizar** (pronta: abre o editor com uma cópia), **Editar** e **Excluir** (do usuário) e **Voltar ao padrão** (quando não é a Grafite). Personalizar/Editar é o botão principal, que recebe o foco na primeira tecla do controle.
+2. **Prontas**: Grafite, Meia-noite, Brasa, Musgo, Fliperama e Papel (a única clara). Cada cartão é uma miniatura da biblioteca pintada com a paleta: trilho, destaque com botões, um cartão em `surface` e a fileira de tiles com o primeiro em foco.
+3. **Suas paletas**: "Nova paleta" (parte da paleta em uso) e as criadas pelo usuário.
+
+Tocar num cartão (ou A) **aplica na hora**, no app inteiro: o resultado é a própria tela. Y num cartão abre o editor dele direto. Excluir pede confirmação; se a paleta excluída estava em uso, volta pra Grafite.
+
+**Editor de paleta** (ocupa a área de conteúdo; voltar cancela):
+
+- À esquerda: nome (vazio vira "Minha paleta N"), as quatro cores como bolinhas (Fundo, Cartões, Destaque, Texto; começa no Destaque) e, pra cor escolhida, barras de **matiz, saturação e brilho** e um campo **hex**. As barras funcionam com toque (tocar ou arrastar) e controle (esquerda/direita, segurar repete).
+- À direita: **prévia** com texto de verdade (biblioteca em miniatura e um cartão de detalhes), aviso de leitura e **Salvar** / **Cancelar**.
+- Os controles do editor ficam no tema em uso; só a prévia usa o rascunho. Assim uma paleta ruim nunca deixa o editor ilegível.
+- **Leitura** (contraste WCAG): texto contra fundo e cartões abaixo de 3:1 **impede salvar** ("O texto não dá pra ler..."); entre 3 e 4,5:1 só avisa; destaque contra o fundo abaixo de 2:1 avisa que o contorno de foco vai sumir.
+
+Guardado em `SharedPreferences` "theme" (id da paleta em uso + paletas do usuário em JSON, cores em hex). O fundo da janela acompanha a paleta, pra não piscar a Grafite atrás do recorte da câmera.
 
 ### Estados vazios
 
@@ -153,6 +176,9 @@ Pensado para 20:9 em paisagem, com margem de 24 dp das bordas e fora da área do
 | Arquivo | O quê |
 |---|---|
 | `ui/theme/Theme.kt` | `AcColors`, `AcType`, `AcShapes`, `AcMotion` e `AnyConsoleTheme` |
+| `ui/theme/Palette.kt` | paletas prontas, derivação dos tokens, contraste, hex e HSV (Kotlin puro, testado em `PaletteTest`) |
+| `ui/theme/ThemeStore.kt` | paleta em uso e paletas do usuário |
+| `ui/appearance/` | tela Tema, editor de paleta, barras de cor, miniaturas e prévia |
 | `ui/components/` | trilho, tile, botões, capa gerada, ícones, modificador de foco |
 | `ui/library/` | biblioteca, destaque, diálogos de detalhes e escolha de core |
 | `ui/cores/` | tela de cores |
