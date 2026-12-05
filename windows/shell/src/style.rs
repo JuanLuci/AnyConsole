@@ -3,7 +3,7 @@
 //! (painéis), contorno de foco de 2 px no destaque, nada de sombra.
 
 use iced::font::{Family, Weight};
-use iced::widget::{button, container};
+use iced::widget::{button, container, slider, text_input};
 use iced::{Background, Border, Color, Font, Shadow, Theme};
 
 use crate::theme::Colors;
@@ -185,5 +185,111 @@ pub fn toast(c: Colors) -> impl Fn(&Theme) -> container::Style {
         text_color: Some(c.text),
         border: border(c.line, 1.0, RADIUS_BUTTON),
         ..container::Style::default()
+    }
+}
+
+/// Contorno de foco: 2 px no destaque, afastado 3 px do alvo. O espaço do
+/// contorno existe sempre (transparente sem foco), pra nada pular de lugar.
+pub fn focus_ring(c: Colors, focused: bool, radius: f32) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        border: border(if focused { c.accent } else { Color::TRANSPARENT }, 2.0, radius + 4.0),
+        ..container::Style::default()
+    }
+}
+
+/// Botão de perigo (excluir): fundo `danger`.
+pub fn danger(c: Colors) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| button::Style {
+        background: Some(Background::Color(match status {
+            button::Status::Pressed | button::Status::Hovered => Color { a: 0.85, ..c.danger },
+            _ => c.danger,
+        })),
+        text_color: if c.is_dark { Color::from_rgb8(0x10, 0x12, 0x16) } else { Color::WHITE },
+        border: border(Color::TRANSPARENT, 0.0, RADIUS_BUTTON),
+        shadow: Shadow::default(),
+        snap: true,
+    }
+}
+
+/// Chip (cor do editor, core no diálogo): contorno quando escolhido.
+pub fn chip(c: Colors, selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| button::Style {
+        background: Some(Background::Color(if matches!(status, button::Status::Hovered | button::Status::Pressed) {
+            c.ghost_pressed
+        } else {
+            c.ghost
+        })),
+        text_color: if selected { c.text } else { c.text_secondary },
+        border: border(if selected { c.text } else { Color::TRANSPARENT }, 1.5, RADIUS_BUTTON),
+        shadow: Shadow::default(),
+        snap: true,
+    }
+}
+
+/// Cartão clicável (paleta, core): `surface` com linha.
+pub fn card_button(c: Colors) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| button::Style {
+        background: Some(Background::Color(if matches!(status, button::Status::Hovered) { c.surface_raised } else { c.surface })),
+        text_color: c.text,
+        border: border(c.line, 1.0, RADIUS_TILE),
+        shadow: Shadow::default(),
+        snap: true,
+    }
+}
+
+pub fn text_field(c: Colors) -> impl Fn(&Theme, text_input::Status) -> text_input::Style {
+    move |_, status| text_input::Style {
+        background: Background::Color(c.surface_raised),
+        border: border(if matches!(status, text_input::Status::Focused { .. }) { c.text_secondary } else { c.line }, 1.0, RADIUS_BUTTON),
+        icon: c.text_muted,
+        placeholder: c.text_muted,
+        value: c.text,
+        selection: Color { a: 0.35, ..c.accent },
+    }
+}
+
+/// Barra de cor: o trilho é desenhado atrás (gradiente); aqui só a alça.
+pub fn color_slider(c: Colors, thumb: Color) -> impl Fn(&Theme, slider::Status) -> slider::Style {
+    move |_, _| slider::Style {
+        rail: slider::Rail {
+            backgrounds: (Background::Color(Color::TRANSPARENT), Background::Color(Color::TRANSPARENT)),
+            width: 12.0,
+            border: border(Color::TRANSPARENT, 0.0, 6.0),
+        },
+        handle: slider::Handle {
+            shape: slider::HandleShape::Circle { radius: 9.0 },
+            background: Background::Color(thumb),
+            border_width: 2.5,
+            border_color: if c.is_dark { Color::WHITE } else { c.text },
+        },
+    }
+}
+
+/// Fundo escurecido atrás de um diálogo.
+pub fn backdrop(_: &Theme) -> container::Style {
+    container::Style { background: Some(Background::Color(Color { a: 0.6, ..Color::BLACK })), ..container::Style::default() }
+}
+
+/// Cor sólida qualquer (miniaturas, trilhos de cor).
+pub fn fill(color: Color, radius: f32) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(Background::Color(color)),
+        border: border(Color::TRANSPARENT, 0.0, radius),
+        ..container::Style::default()
+    }
+}
+
+/// Gradiente horizontal, da esquerda pra direita.
+pub fn gradient(stops: Vec<Color>, radius: f32) -> impl Fn(&Theme) -> container::Style {
+    move |_| {
+        let n = stops.len().max(2) - 1;
+        let lin = stops.iter().enumerate().fold(iced::gradient::Linear::new(iced::Radians(std::f32::consts::FRAC_PI_2)), |g, (i, c)| {
+            g.add_stop(i as f32 / n as f32, *c)
+        });
+        container::Style {
+            background: Some(Background::Gradient(iced::Gradient::Linear(lin))),
+            border: border(Color::TRANSPARENT, 0.0, radius),
+            ..container::Style::default()
+        }
     }
 }

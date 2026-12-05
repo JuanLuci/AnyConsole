@@ -1,11 +1,18 @@
-//! Estado, mensagens e lógica do shell (o `view` fica em `view.rs`).
+//! Estado, mensagens e lógica do shell (o desenho fica em `view/`).
+//!
+//! Foco: tudo que dá pra escolher na tela é um [`Target`]. Teclado e
+//! controle andam por uma grade de targets ([`App::grid`], uma por contexto:
+//! diálogo, menu do jogo, editor de paleta ou a tela do trilho) e o mouse
+//! manda o mesmo target num clique. Assim cada ação existe num lugar só
+//! ([`App::activate`]). Sem foco (`cursor` vazio) nada aparece contornado: é
+//! o modo mouse, e a primeira direção leva o foco pro alvo padrão da tela.
 
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use iced::futures::channel::{mpsc, oneshot};
 use iced::futures::{SinkExt, Stream};
@@ -15,29 +22,94 @@ use iced::{Element, Event, Subscription, Task, Theme, event, keyboard, window};
 
 use crate::catalog::{self, Core};
 use crate::input::{self, Repeat, button};
-use crate::library::{self, Added, Game, Library};
+use crate::library::{Added, Game, Library};
 use crate::session::{self, Feed, Session};
-use crate::theme::{self, Colors, Palette};
+use crate::states;
+use crate::theme::{self, Colors, Palette, Slot};
 use crate::{cover, paths, style, view};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Screen {
     Library,
     Cores,
     Theme,
 }
 
+pub const SCREENS: [Screen; 3] = [Screen::Library, Screen::Cores, Screen::Theme];
+
 /// Itens do menu do jogo, na ordem da tela.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MenuItem {
     Continue,
     SaveState,
     LoadState,
+    SwitchCore,
     Reset,
     Exit,
 }
 
-pub const MENU: [MenuItem; 5] = [MenuItem::Continue, MenuItem::SaveState, MenuItem::LoadState, MenuItem::Reset, MenuItem::Exit];
+pub const MENU: [MenuItem; 6] =
+    [MenuItem::Continue, MenuItem::SaveState, MenuItem::LoadState, MenuItem::SwitchCore, MenuItem::Reset, MenuItem::Exit];
+
+impl MenuItem {
+    pub fn label(self) -> &'static str {
+        match self {
+            MenuItem::Continue => "Continuar",
+            MenuItem::SaveState => "Salvar estado",
+            MenuItem::LoadState => "Carregar estado",
+            MenuItem::SwitchCore => "Trocar core",
+            MenuItem::Reset => "Reiniciar",
+            MenuItem::Exit => "Sair do jogo",
+        }
+    }
+
+    /// Itens que abrem uma fileira à direita (slots ou cores).
+    fn expands(self) -> bool {
+        matches!(self, MenuItem::SaveState | MenuItem::LoadState | MenuItem::SwitchCore)
+    }
+}
+
+/// Tudo que pode receber foco ou clique.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Target {
+    Rail(Screen),
+    RailAdd,
+    // Biblioteca
+    Play,
+    Details,
+    Tile(PathBuf),
+    AddGame,
+    // Cores
+    Rescan,
+    OpenCoresFolder,
+    ShowCore(&'static str),
+    // Tema
+    ThemeMain,
+    ThemeDelete,
+    ThemeReset,
+    Palette(String),
+    NewPalette,
+    // Editor de paleta
+    EditorName,
+    EditorSlot(Slot),
+    Hue,
+    Saturation,
+    Brightness,
+    Hex,
+    EditorSave,
+    EditorCancel,
+    // Menu do jogo
+    Menu(MenuItem),
+    StateSlot(usize),
+    SwitchCore(&'static str),
+    // Diálogos
+    DialogCore(&'static str),
+    DialogPlay,
+    DialogRemove,
+    DialogClose,
+    DeleteYes,
+    DeleteNo,
+}
 
 /// Um jogo rodando.
 pub struct Running {
@@ -45,47 +117,125 @@ pub struct Running {
     pub game: Game,
     pub frame: Option<image::Handle>,
     pub feed: FeedKey,
-    /// Menu do jogo aberto, com o item em foco.
-    pub menu: Option<usize>,
+    /// Menu aberto desde quando (pra animação).
+    pub menu: Option<Instant>,
+    /// Item do menu com a fileira aberta à direita.
+    pub expanded: Option<MenuItem>,
+    pub slots: Vec<states::Slot>,
+    /// Slot ocupado esperando o segundo A pra ser substituído.
+    pub confirm_slot: Option<usize>,
     pub notice: Option<String>,
 }
 
+/// Editor de paleta. Os controles usam o tema em uso; só a prévia usa o
+/// rascunho, então uma paleta ruim nunca deixa o editor ilegível.
+pub struct Editor {
+    /// Vazio: paleta nova.
+    pub id: String,
+    pub draft: Palette,
+    pub name: String,
+    pub default_name: String,
+    pub slot: Slot,
+    /// Matiz/saturação guardados à parte: num cinza a cor sozinha não diz
+    /// qual era o matiz, e ele pularia pro vermelho ao mexer no brilho.
+    pub hsv: [f32; 3],
+    pub hex: String,
+}
+
+impl Editor {
+    fn new(id: String, draft: Palette, name: String, default_name: String) -> Editor {
+        let slot = Slot::Accent;
+        let c = draft.get(slot);
+        Editor { id, hsv: theme::to_hsv(c), hex: hex6(c), draft, name, default_name, slot }
+    }
+
+    fn select(&mut self, slot: Slot) {
+        self.slot = slot;
+        let c = self.draft.get(slot);
+        self.hsv = theme::to_hsv(c);
+        self.hex = hex6(c);
+    }
+
+    fn set_hsv(&mut self, hsv: [f32; 3]) {
+        self.hsv = [hsv[0].clamp(0.0, 360.0), hsv[1].clamp(0.0, 1.0), hsv[2].clamp(0.0, 1.0)];
+        let c = theme::from_hsv(self.hsv[0], self.hsv[1], self.hsv[2]);
+        self.draft = self.draft.clone().with(self.slot, c);
+        self.hex = hex6(c);
+    }
+
+    fn set_hex(&mut self, input: &str) {
+        let clean: String = input.chars().filter(char::is_ascii_hexdigit).take(6).collect::<String>().to_uppercase();
+        if clean.len() == 6
+            && let Some(c) = theme::parse_hex(&clean)
+        {
+            self.hsv = theme::to_hsv(c);
+            self.draft = self.draft.clone().with(self.slot, c);
+        }
+        self.hex = clean;
+    }
+
+    pub fn can_save(&self) -> bool {
+        !theme::issues(&self.draft).iter().any(|i| i.blocks_save())
+    }
+}
+
+fn hex6(c: theme::Rgb) -> String {
+    theme::to_hex(c)[1..].to_string()
+}
+
+pub enum Dialog {
+    Details(PathBuf),
+    DeletePalette(String),
+}
+
 pub struct App {
-    pub palette: Palette,
+    pub store: theme::Store,
     pub colors: Colors,
     pub cores: Vec<Core>,
     pub corehost: Option<PathBuf>,
     pub library: Library,
     pub covers: HashMap<String, image::Handle>,
     pub screen: Screen,
-    /// Jogo em foco na biblioteca (mouse, setas ou controle).
-    pub focus: Option<PathBuf>,
+    pub screen_at: Instant,
+    /// Jogo do destaque (o último em foco, ou o último jogado).
+    pub selected: Option<PathBuf>,
+    /// Jogo que estava no destaque antes da troca (cross-fade).
+    pub hero_prev: Option<PathBuf>,
+    pub hero_at: Instant,
+    /// Alvo em foco pelo teclado/controle. `None`: modo mouse.
+    pub cursor: Option<Target>,
     pub running: Option<Running>,
     /// Abrindo um jogo (o corehost carregando).
     pub starting: Option<PathBuf>,
     pub toast: Option<String>,
-    toast_ticks: u32,
+    toast_until: Instant,
+    pub editor: Option<Editor>,
+    pub dialog: Option<Dialog>,
+    pub fullscreen: bool,
+    /// Hora do último update; o `view` anima a partir dela.
+    pub now: Instant,
     pub input: Arc<input::Shared>,
     next_feed: u64,
 }
 
 #[derive(Clone)]
 pub enum Message {
-    Nav(Screen),
-    /// Clique num tile: foca; clique no que já está em foco: joga.
-    Tile(PathBuf),
-    Play(PathBuf),
+    /// Clique do mouse num alvo.
+    Click(Target),
     Started(PathBuf, Once<Result<Session, String>>),
     Frame(image::Handle),
     FeedEnded,
-    Event(Event),
-    /// A cada ~16 ms, da thread dos controles: botões apertados agora.
+    Event(Event, event::Status),
+    /// Da thread dos controles: botões apertados agora (também é o relógio).
     Pad(u32),
-    AddGames,
     Picked(Vec<PathBuf>),
-    Remove(PathBuf),
-    Menu(MenuItem),
-    SetPalette(String),
+    EditorName(String),
+    EditorHex(String),
+    Hue(f32),
+    Saturation(f32),
+    Brightness(f32),
+    /// Clique fora do diálogo.
+    CloseDialog,
 }
 
 /// Valor que não é `Clone` (a sessão) dentro de uma mensagem, que o iced
@@ -126,36 +276,72 @@ impl Hash for FeedKey {
 /// Lado de 16:9 das capas geradas, em pixels (2x o tile, pra ficar nítido).
 const COVER_PX: (u32, u32) = (352, 198);
 
-fn load_palette() -> Palette {
-    let id = std::fs::read_to_string(paths::theme_file()).unwrap_or_default();
-    theme::presets().into_iter().find(|p| p.id == id.trim()).unwrap_or_else(|| theme::presets().remove(0))
+/// Durações das animações (docs/design.md, "Movimento").
+pub const HERO_FADE: Duration = Duration::from_millis(220);
+pub const SCREEN_FADE: Duration = Duration::from_millis(180);
+pub const MENU_OPEN: Duration = Duration::from_millis(200);
+const TOAST_FOR: Duration = Duration::from_secs(4);
+/// Passo do controle nas barras de cor (1/120 da matiz, 1% de S e V).
+const HUE_STEP: f32 = 3.0;
+const SV_STEP: f32 = 0.01;
+
+/// Progresso de 0 a 1 de uma animação que começou em `at`.
+pub fn progress(now: Instant, at: Instant, d: Duration) -> f32 {
+    (now.saturating_duration_since(at).as_secs_f32() / d.as_secs_f32()).clamp(0.0, 1.0)
+}
+
+pub fn text_input_id(t: &Target) -> &'static str {
+    match t {
+        Target::Hex => "editor-hex",
+        _ => "editor-name",
+    }
 }
 
 impl App {
     pub fn new() -> (App, Task<Message>) {
-        let palette = load_palette();
         let input = Arc::new(input::Shared::default());
         let shared = input.clone();
         let _ = std::thread::Builder::new().name("controles".into()).spawn(move || input::run(shared));
+        let app = App::with(
+            theme::Store::load(&paths::theme_file()),
+            catalog::scan(&paths::core_dirs()),
+            paths::corehost(),
+            Library::load(&paths::library_file()),
+            input,
+        );
+        (app, Task::none())
+    }
+
+    pub fn with(store: theme::Store, cores: Vec<Core>, corehost: Option<PathBuf>, library: Library, input: Arc<input::Shared>) -> App {
+        let now = Instant::now();
+        let long_ago = now.checked_sub(Duration::from_secs(10)).unwrap_or(now);
         let mut app = App {
-            colors: theme::derive(&palette),
-            palette,
-            cores: catalog::scan(&paths::core_dirs()),
-            corehost: paths::corehost(),
-            library: Library::load(&paths::library_file()),
+            colors: theme::derive(&store.active),
+            store,
+            cores,
+            corehost,
+            library,
             covers: HashMap::new(),
             screen: Screen::Library,
-            focus: None,
+            screen_at: long_ago,
+            selected: None,
+            hero_prev: None,
+            hero_at: long_ago,
+            cursor: None,
             running: None,
             starting: None,
             toast: None,
-            toast_ticks: 0,
+            toast_until: now,
+            editor: None,
+            dialog: None,
+            fullscreen: false,
+            now,
             input,
             next_feed: 0,
         };
         app.refresh_covers();
-        app.focus = app.library.featured().map(|g| g.path.clone());
-        (app, Task::none())
+        app.selected = app.library.featured().map(|g| g.path.clone());
+        app
     }
 
     pub fn title(&self) -> String {
@@ -183,9 +369,24 @@ impl App {
         }
     }
 
-    fn show(&mut self, msg: impl Into<String>) {
+    fn save_theme(&mut self) {
+        self.colors = theme::derive(&self.store.active);
+        if let Err(e) = self.store.save(&paths::theme_file()) {
+            self.show(format!("Não consegui salvar o tema: {e}"));
+        }
+    }
+
+    pub fn show(&mut self, msg: impl Into<String>) {
         self.toast = Some(msg.into());
-        self.toast_ticks = 0;
+        self.toast_until = self.now + TOAST_FOR;
+    }
+
+    pub fn game(&self, path: &PathBuf) -> Option<&Game> {
+        self.library.games.iter().find(|g| &g.path == path)
+    }
+
+    pub fn core_name<'a>(&'a self, file: &'a str) -> &'a str {
+        self.cores.iter().find(|k| k.file == file).map(|k| k.name).or_else(|| catalog::CORES.iter().find(|s| s.file == file).map(|s| s.name)).unwrap_or(file)
     }
 
     /// Jogos na ordem da tela (fileiras de cima pra baixo), pra navegar.
@@ -201,25 +402,423 @@ impl App {
         rows
     }
 
-    /// O jogo do destaque: o em foco, ou o último jogado.
+    /// O jogo do destaque.
     pub fn featured(&self) -> Option<&Game> {
-        self.focus.as_ref().and_then(|p| self.library.games.iter().find(|g| &g.path == p)).or_else(|| self.library.featured())
+        self.selected.as_ref().and_then(|p| self.game(p)).or_else(|| self.library.featured())
     }
 
-    fn move_focus(&mut self, dr: i32, dc: i32) {
-        let rows: Vec<Vec<PathBuf>> = self.rows().into_iter().map(|(_, g)| g.into_iter().map(|g| g.path.clone()).collect()).collect();
-        if rows.is_empty() {
-            return;
+    pub fn focused(&self, t: &Target) -> bool {
+        self.cursor.as_ref() == Some(t)
+    }
+
+    fn select(&mut self, path: PathBuf) {
+        if self.selected.as_ref() != Some(&path) {
+            self.hero_prev = self.selected.take();
+            self.hero_at = self.now;
+            self.selected = Some(path);
         }
-        // Posição atual: a primeira ocorrência do jogo em foco.
-        let (r, c) = self
-            .focus
-            .as_ref()
-            .and_then(|f| rows.iter().enumerate().find_map(|(r, row)| row.iter().position(|p| p == f).map(|c| (r, c))))
-            .unwrap_or((0, 0));
-        let r = (r as i32 + dr).clamp(0, rows.len() as i32 - 1) as usize;
-        let c = (c as i32 + dc).clamp(0, rows[r].len() as i32 - 1) as usize;
-        self.focus = Some(rows[r][c].clone());
+    }
+
+    fn set_screen(&mut self, s: Screen) {
+        if self.screen != s {
+            self.screen = s;
+            self.screen_at = self.now;
+        }
+        self.editor = None;
+    }
+
+    // ---- foco ----
+
+    /// Grade de alvos do contexto atual, em linhas como aparecem na tela.
+    pub fn grid(&self) -> Vec<Vec<Target>> {
+        if let Some(d) = &self.dialog {
+            return match d {
+                Dialog::Details(p) => {
+                    let mut g = Vec::new();
+                    if let Some(game) = self.game(p) {
+                        let cands = catalog::candidates(&self.cores, &game.path);
+                        if cands.len() > 1 {
+                            g.push(cands.iter().map(|c| Target::DialogCore(c.file)).collect());
+                        }
+                    }
+                    g.push(vec![Target::DialogPlay, Target::DialogRemove, Target::DialogClose]);
+                    g
+                }
+                Dialog::DeletePalette(_) => vec![vec![Target::DeleteYes, Target::DeleteNo]],
+            };
+        }
+        if let Some(r) = &self.running {
+            if r.menu.is_none() {
+                return Vec::new();
+            }
+            return MENU
+                .iter()
+                .map(|&m| {
+                    let mut row = vec![Target::Menu(m)];
+                    if r.expanded == Some(m) {
+                        match m {
+                            MenuItem::SwitchCore => {
+                                row.extend(catalog::candidates(&self.cores, &r.game.path).iter().map(|c| Target::SwitchCore(c.file)))
+                            }
+                            _ => row.extend((0..states::SLOTS).map(Target::StateSlot)),
+                        }
+                    }
+                    row
+                })
+                .collect();
+        }
+        if self.editor.is_some() {
+            return vec![
+                vec![Target::EditorName],
+                Slot::ALL.iter().map(|&s| Target::EditorSlot(s)).collect(),
+                vec![Target::Hue],
+                vec![Target::Saturation],
+                vec![Target::Brightness],
+                vec![Target::Hex],
+                vec![Target::EditorSave, Target::EditorCancel],
+            ];
+        }
+        match self.screen {
+            Screen::Library => {
+                if self.cores.is_empty() {
+                    return vec![vec![Target::Rescan]];
+                }
+                if self.library.games.is_empty() {
+                    return vec![vec![Target::AddGame]];
+                }
+                let mut g = vec![vec![Target::Play, Target::Details]];
+                g.extend(self.rows().into_iter().map(|(_, games)| games.into_iter().map(|g| Target::Tile(g.path.clone())).collect()));
+                g
+            }
+            Screen::Cores => {
+                let mut g = vec![vec![Target::Rescan, Target::OpenCoresFolder]];
+                g.extend(self.cores.iter().map(|c| vec![Target::ShowCore(c.file)]));
+                g
+            }
+            Screen::Theme => {
+                let mut actions = vec![Target::ThemeMain];
+                if !self.store.active.is_preset() {
+                    actions.push(Target::ThemeDelete);
+                }
+                if self.store.active.id != theme::presets()[0].id {
+                    actions.push(Target::ThemeReset);
+                }
+                let mut yours = vec![Target::NewPalette];
+                yours.extend(self.store.custom.iter().map(|p| Target::Palette(p.id.clone())));
+                vec![actions, theme::presets().into_iter().map(|p| Target::Palette(p.id)).collect(), yours]
+            }
+        }
+    }
+
+    fn rail_mode(&self) -> bool {
+        self.dialog.is_none() && self.running.is_none() && self.editor.is_none()
+    }
+
+    fn set_cursor(&mut self, t: Target) -> Task<Message> {
+        if let Target::Tile(p) = &t {
+            self.select(p.clone());
+        }
+        if let Some(r) = &mut self.running {
+            match &t {
+                Target::Menu(m) if m.expands() => {
+                    if r.expanded != Some(*m) {
+                        r.expanded = Some(*m);
+                        r.confirm_slot = None;
+                        r.slots = states::slots(&r.game);
+                    }
+                }
+                Target::Menu(_) => {
+                    r.expanded = None;
+                    r.confirm_slot = None;
+                }
+                Target::StateSlot(i) if r.confirm_slot != Some(*i) => r.confirm_slot = None,
+                _ => {}
+            }
+        }
+        let task = match &t {
+            Target::EditorName | Target::Hex => iced::widget::operation::focus(text_input_id(&t)),
+            _ => Task::none(),
+        };
+        self.cursor = Some(t);
+        Task::batch([task, self.scroll_to_focus()])
+    }
+
+    /// Direção do teclado ou controle.
+    fn nav(&mut self, dx: i32, dy: i32) -> Task<Message> {
+        // Trilho: sobe e desce entre as telas; direita volta pro conteúdo.
+        if self.rail_mode()
+            && let Some(Target::Rail(_) | Target::RailAdd) = &self.cursor
+        {
+            let items: Vec<Target> = SCREENS.iter().map(|&s| Target::Rail(s)).chain([Target::RailAdd]).collect();
+            let i = items.iter().position(|t| Some(t) == self.cursor.as_ref()).unwrap_or(0);
+            if dx > 0 {
+                let first = self.grid().first().and_then(|r| r.first().cloned());
+                return first.map_or(Task::none(), |t| self.set_cursor(t));
+            }
+            if dy != 0 {
+                let j = (i as i32 + dy).clamp(0, items.len() as i32 - 1) as usize;
+                return self.set_cursor(items[j].clone());
+            }
+            return Task::none();
+        }
+        let grid = self.grid();
+        if grid.is_empty() {
+            return Task::none();
+        }
+        let pos = self.cursor.as_ref().and_then(|t| grid.iter().enumerate().find_map(|(r, row)| row.iter().position(|x| x == t).map(|c| (r, c))));
+        let Some((r, c)) = pos else {
+            // Primeira direção: o alvo padrão (o botão principal).
+            let first = match (&self.running, self.editor.is_some()) {
+                (None, true) => Target::EditorSlot(Slot::Accent),
+                _ => grid[0][0].clone(),
+            };
+            return self.set_cursor(first);
+        };
+        // Barras de cor: esquerda/direita mexem no valor.
+        if dx != 0
+            && let (Some(ed), Some(t)) = (&mut self.editor, &self.cursor)
+        {
+            let [h, s, v] = ed.hsv;
+            let d = dx as f32;
+            match t {
+                Target::Hue => return self.edit(|e| e.set_hsv([(h + d * HUE_STEP).rem_euclid(360.0), s, v])),
+                Target::Saturation => return self.edit(|e| e.set_hsv([h, s + d * SV_STEP, v])),
+                Target::Brightness => return self.edit(|e| e.set_hsv([h, s, v + d * SV_STEP])),
+                _ => {}
+            }
+        }
+        if dx != 0 {
+            let nc = c as i32 + dx;
+            if nc < 0 {
+                if self.rail_mode() {
+                    return self.set_cursor(Target::Rail(self.screen));
+                }
+                return Task::none();
+            }
+            let nc = (nc as usize).min(grid[r].len() - 1);
+            return self.set_cursor(grid[r][nc].clone());
+        }
+        let nr = (r as i32 + dy).clamp(0, grid.len() as i32 - 1) as usize;
+        if nr == r {
+            return Task::none();
+        }
+        // Do meio das fileiras pro destaque: cai no botão principal.
+        let nc = if self.screen == Screen::Library && self.running.is_none() && self.dialog.is_none() && nr == 0 { 0 } else { c.min(grid[nr].len() - 1) };
+        self.set_cursor(grid[nr][nc].clone())
+    }
+
+    fn edit(&mut self, f: impl FnOnce(&mut Editor)) -> Task<Message> {
+        if let Some(e) = &mut self.editor {
+            f(e);
+        }
+        Task::none()
+    }
+
+    /// A fileira em foco encosta no topo da lista, e o tile em foco fica no
+    /// máximo na terceira posição da fileira. No destaque, volta pro topo.
+    fn scroll_to_focus(&self) -> Task<Message> {
+        use iced::widget::operation::{AbsoluteOffset, scroll_to};
+        if self.screen != Screen::Library || self.running.is_some() || self.dialog.is_some() {
+            return Task::none();
+        }
+        match &self.cursor {
+            Some(Target::Tile(f)) => {
+                let Some((r, c)) = self.rows().iter().enumerate().find_map(|(r, (_, g))| g.iter().position(|g| &g.path == f).map(|c| (r, c)))
+                else {
+                    return Task::none();
+                };
+                Task::batch([
+                    scroll_to(view::ROWS_ID, AbsoluteOffset { x: None, y: Some(r as f32 * view::ROW_HEIGHT) }),
+                    scroll_to(view::row_id(r), AbsoluteOffset { x: Some(c.saturating_sub(2) as f32 * view::TILE_PITCH), y: None }),
+                ])
+            }
+            Some(Target::Play | Target::Details) => scroll_to(view::ROWS_ID, AbsoluteOffset { x: None, y: Some(0.0) }),
+            _ => Task::none(),
+        }
+    }
+
+    // ---- ações ----
+
+    /// O que um alvo faz. `kb`: veio do teclado/controle (o foco acompanha).
+    fn activate(&mut self, t: Target, kb: bool) -> Task<Message> {
+        match t {
+            Target::Rail(s) => {
+                self.set_screen(s);
+                self.cursor = kb.then_some(Target::Rail(s));
+            }
+            Target::RailAdd | Target::AddGame => return self.pick_files(),
+            Target::Play => {
+                if let Some(p) = self.featured().map(|g| g.path.clone()) {
+                    return self.play(p);
+                }
+            }
+            Target::Details => {
+                if let Some(p) = self.featured().map(|g| g.path.clone()) {
+                    return self.open_details(p, kb);
+                }
+            }
+            Target::Tile(p) => {
+                // Mouse: o primeiro clique foca, o segundo joga.
+                if kb || self.selected.as_ref() == Some(&p) {
+                    return self.play(p);
+                }
+                self.select(p);
+            }
+            Target::Rescan => {
+                self.cores = catalog::scan(&paths::core_dirs());
+                self.corehost = paths::corehost();
+                self.show(match self.cores.len() {
+                    0 => "Nenhum core encontrado".to_string(),
+                    1 => "1 core encontrado".to_string(),
+                    n => format!("{n} cores encontrados"),
+                });
+            }
+            Target::OpenCoresFolder => {
+                let dir = paths::user_cores_dir();
+                let _ = std::fs::create_dir_all(&dir);
+                let _ = std::process::Command::new("explorer").arg(&dir).spawn();
+            }
+            Target::ShowCore(file) => {
+                if let Some(c) = self.cores.iter().find(|c| c.file == file) {
+                    let _ = std::process::Command::new("explorer").arg(format!("/select,{}", c.path.display())).spawn();
+                }
+            }
+            Target::ThemeMain => {
+                let p = self.store.active.clone();
+                if p.is_preset() {
+                    return self.open_editor(String::new(), p, kb);
+                }
+                return self.open_editor(p.id.clone(), p, kb);
+            }
+            Target::ThemeDelete => {
+                if !self.store.active.is_preset() {
+                    self.dialog = Some(Dialog::DeletePalette(self.store.active.id.clone()));
+                    self.cursor = kb.then_some(Target::DeleteNo);
+                }
+            }
+            Target::ThemeReset => {
+                self.store.apply(&theme::presets()[0].id);
+                self.save_theme();
+                if kb {
+                    self.cursor = Some(Target::ThemeMain);
+                }
+            }
+            Target::Palette(id) => {
+                if self.store.apply(&id) {
+                    self.save_theme();
+                }
+            }
+            Target::NewPalette => {
+                let p = self.store.active.clone();
+                return self.open_editor(String::new(), p, kb);
+            }
+            Target::EditorSlot(s) => return self.edit(|e| e.select(s)),
+            Target::EditorName | Target::Hex => return iced::widget::operation::focus(text_input_id(&t)),
+            Target::Hue | Target::Saturation | Target::Brightness => {}
+            Target::EditorSave => return self.save_editor(),
+            Target::EditorCancel => self.close_editor(),
+            Target::Menu(m) => return self.menu_action(m, kb),
+            Target::StateSlot(i) => self.slot_action(i),
+            Target::SwitchCore(file) => return self.switch_core(file),
+            Target::DialogCore(file) => {
+                if let Some(Dialog::Details(p)) = &self.dialog {
+                    let p = p.clone();
+                    if let Some(g) = self.library.games.iter_mut().find(|g| g.path == p) {
+                        g.core = file.to_string();
+                    }
+                    self.save_library();
+                }
+            }
+            Target::DialogPlay => {
+                if let Some(Dialog::Details(p)) = self.dialog.take() {
+                    self.cursor = None;
+                    return self.play(p);
+                }
+            }
+            Target::DialogRemove => {
+                if let Some(Dialog::Details(p)) = self.dialog.take() {
+                    let title = self.game(&p).map(|g| g.title.clone()).unwrap_or_default();
+                    self.library.remove(&p);
+                    self.save_library();
+                    if self.selected.as_ref() == Some(&p) {
+                        self.selected = self.library.featured().map(|g| g.path.clone());
+                    }
+                    self.cursor = (kb && !self.library.games.is_empty()).then_some(Target::Play);
+                    self.show(format!("{title} removido"));
+                }
+            }
+            Target::DialogClose => self.close_dialog(),
+            Target::DeleteYes => {
+                if let Some(Dialog::DeletePalette(id)) = self.dialog.take() {
+                    let name = self.store.custom.iter().find(|p| p.id == id).map(|p| p.name.clone()).unwrap_or_default();
+                    self.store.delete(&id);
+                    self.save_theme();
+                    self.cursor = kb.then_some(Target::ThemeMain);
+                    self.show(format!("{name} excluída"));
+                }
+            }
+            Target::DeleteNo => self.close_dialog(),
+        }
+        Task::none()
+    }
+
+    fn pick_files(&self) -> Task<Message> {
+        let exts = catalog::extensions(&self.cores);
+        Task::perform(
+            async move {
+                let mut dialog = rfd::AsyncFileDialog::new().set_title("Adicionar jogos");
+                if !exts.is_empty() {
+                    dialog = dialog.add_filter("Jogos", &exts);
+                }
+                dialog.pick_files().await.unwrap_or_default().into_iter().map(|f| f.path().to_path_buf()).collect()
+            },
+            Message::Picked,
+        )
+    }
+
+    fn open_details(&mut self, p: PathBuf, kb: bool) -> Task<Message> {
+        self.dialog = Some(Dialog::Details(p));
+        self.cursor = kb.then_some(Target::DialogPlay);
+        Task::none()
+    }
+
+    fn close_dialog(&mut self) {
+        let back = match self.dialog.take() {
+            Some(Dialog::Details(_)) => Target::Details,
+            Some(Dialog::DeletePalette(_)) => Target::ThemeMain,
+            None => return,
+        };
+        if self.cursor.is_some() {
+            self.cursor = Some(back);
+        }
+    }
+
+    fn open_editor(&mut self, id: String, from: Palette, kb: bool) -> Task<Message> {
+        let default_name = self.store.default_name();
+        let name = if id.is_empty() { String::new() } else { from.name.clone() };
+        self.editor = Some(Editor::new(id, from, name, default_name));
+        self.cursor = kb.then_some(Target::EditorSlot(Slot::Accent));
+        Task::none()
+    }
+
+    fn close_editor(&mut self) {
+        if self.editor.take().is_some() && self.cursor.is_some() {
+            self.cursor = Some(Target::ThemeMain);
+        }
+    }
+
+    fn save_editor(&mut self) -> Task<Message> {
+        let Some(e) = &self.editor else { return Task::none() };
+        if !e.can_save() {
+            return Task::none();
+        }
+        let name = if e.name.trim().is_empty() { e.default_name.clone() } else { e.name.trim().to_string() };
+        let p = Palette { id: e.id.clone(), name: name.clone(), ..e.draft.clone() };
+        self.store.put(p);
+        self.save_theme();
+        self.close_editor();
+        self.show(format!("{name} salva"));
+        Task::none()
     }
 
     fn core_for(&self, game: &Game) -> Option<Core> {
@@ -235,7 +834,7 @@ impl App {
         if self.running.is_some() || self.starting.is_some() {
             return Task::none();
         }
-        let Some(game) = self.library.games.iter().find(|g| g.path == path).cloned() else { return Task::none() };
+        let Some(game) = self.game(&path).cloned() else { return Task::none() };
         if !game.path.is_file() {
             self.show(format!("Não achei o arquivo: {}", game.path.display()));
             return Task::none();
@@ -277,7 +876,7 @@ impl App {
                 return;
             }
         };
-        let Some(game) = self.library.games.iter().find(|g| g.path == path).cloned() else { return };
+        let Some(game) = self.game(&path).cloned() else { return };
         self.library.played(&path);
         self.save_library();
         self.next_feed += 1;
@@ -286,7 +885,19 @@ impl App {
         self.input.paused.store(false, Ordering::Relaxed);
         self.input.menu.store(false, Ordering::Relaxed);
         *self.input.channel.lock().unwrap_or_else(|e| e.into_inner()) = Some(session.channel());
-        self.running = Some(Running { session: Some(session), game, frame: None, feed, menu: None, notice: None });
+        self.dialog = None;
+        self.cursor = None;
+        self.running = Some(Running {
+            session: Some(session),
+            game,
+            frame: None,
+            feed,
+            menu: None,
+            expanded: None,
+            slots: Vec::new(),
+            confirm_slot: None,
+            notice: None,
+        });
     }
 
     fn stop_game(&mut self) {
@@ -298,16 +909,13 @@ impl App {
                 // `quit` grava o SRAM; numa thread pra não travar a janela.
                 std::thread::spawn(move || s.quit());
             }
-            self.focus = Some(r.game.path);
+            self.selected = Some(r.game.path);
         }
-    }
-
-    fn state_file(game: &Game) -> PathBuf {
-        let name: String = game.title.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
-        paths::states_dir().join(format!("{name}-{}.state", library::path_id(&game.path)))
+        self.cursor = None;
     }
 
     fn open_menu(&mut self) {
+        let now = self.now;
         if let Some(r) = &mut self.running
             && r.menu.is_none()
         {
@@ -315,8 +923,11 @@ impl App {
                 let _ = s.pause();
             }
             self.input.paused.store(true, Ordering::Relaxed);
-            r.menu = Some(0);
+            r.menu = Some(now);
+            r.expanded = None;
+            r.confirm_slot = None;
             r.notice = None;
+            self.cursor = Some(Target::Menu(MenuItem::Continue));
         }
     }
 
@@ -325,39 +936,102 @@ impl App {
             && r.menu.is_some()
         {
             r.menu = None;
+            r.expanded = None;
             self.input.paused.store(false, Ordering::Relaxed);
             if let Some(s) = &mut r.session {
                 let _ = s.resume();
             }
         }
+        self.cursor = None;
     }
 
-    fn menu_action(&mut self, item: MenuItem) {
-        let Some(r) = &mut self.running else { return };
-        let file = Self::state_file(&r.game);
-        let result = match (item, r.session.as_mut()) {
-            (MenuItem::Continue, _) => return self.close_menu(),
-            (MenuItem::Exit, _) => return self.stop_game(),
-            (_, None) => return,
-            (MenuItem::SaveState, Some(s)) => {
-                let _ = std::fs::create_dir_all(paths::states_dir());
-                s.save_state(&file).map(|_| "Estado salvo")
+    fn menu_action(&mut self, item: MenuItem, kb: bool) -> Task<Message> {
+        match item {
+            MenuItem::Continue => self.close_menu(),
+            MenuItem::Exit => self.stop_game(),
+            MenuItem::SaveState | MenuItem::LoadState | MenuItem::SwitchCore => {
+                let task = self.set_cursor(Target::Menu(item));
+                // A entra na fileira; o mouse só abre (o clique vai direto no slot).
+                if kb && let Some(first) = self.grid().iter().find(|r| r[0] == Target::Menu(item)).and_then(|r| r.get(1).cloned()) {
+                    return Task::batch([task, self.set_cursor(first)]);
+                }
+                if !kb {
+                    self.cursor = None;
+                }
+                return task;
             }
-            (MenuItem::LoadState, Some(s)) => {
-                if !file.is_file() {
-                    Err("Nenhum estado salvo deste jogo ainda".to_string())
-                } else {
-                    s.load_state(&file).map(|_| "Estado carregado")
+            MenuItem::Reset => {
+                if let Some(s) = self.running.as_mut().and_then(|r| r.session.as_mut()) {
+                    match s.reset() {
+                        Ok(()) => {
+                            self.close_menu();
+                            self.show("Jogo reiniciado");
+                        }
+                        Err(e) => self.running.as_mut().unwrap().notice = Some(e),
+                    }
                 }
             }
-            (MenuItem::Reset, Some(s)) => s.reset().map(|_| "Jogo reiniciado"),
-        };
-        match result {
-            // Salvar fica no menu (dá pra conferir); carregar e reiniciar voltam pro jogo.
-            Ok(msg) if item == MenuItem::SaveState => r.notice = Some(msg.into()),
-            Ok(_) => self.close_menu(),
-            Err(e) => r.notice = Some(e),
         }
+        Task::none()
+    }
+
+    fn slot_action(&mut self, i: usize) {
+        let Some(r) = &mut self.running else { return };
+        let Some(slot) = r.slots.get(i).cloned() else { return };
+        let Some(s) = r.session.as_mut() else { return };
+        match r.expanded {
+            Some(MenuItem::SaveState) => {
+                // Slot ocupado: o primeiro A pergunta, o segundo substitui.
+                if !slot.is_empty() && r.confirm_slot != Some(i) {
+                    r.confirm_slot = Some(i);
+                    return;
+                }
+                r.confirm_slot = None;
+                if let Some(d) = slot.state.parent() {
+                    let _ = std::fs::create_dir_all(d);
+                }
+                match s.save_state(&slot.state) {
+                    Ok(()) => {
+                        if let Some(f) = &r.frame {
+                            let _ = states::write_thumb(&slot.thumb, f);
+                        }
+                        r.slots = states::slots(&r.game);
+                        r.notice = Some(format!("Salvo no slot {}", i + 1));
+                    }
+                    Err(e) => r.notice = Some(e),
+                }
+            }
+            Some(MenuItem::LoadState) => {
+                if slot.is_empty() {
+                    r.notice = Some(format!("O slot {} está vazio", i + 1));
+                    return;
+                }
+                match s.load_state(&slot.state) {
+                    Ok(()) => {
+                        self.close_menu();
+                        self.show(format!("Slot {} carregado", i + 1));
+                    }
+                    Err(e) => r.notice = Some(e),
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Trocar de core reinicia o jogo (save state não migra entre cores).
+    fn switch_core(&mut self, file: &'static str) -> Task<Message> {
+        let Some(r) = &self.running else { return Task::none() };
+        if r.game.core == file {
+            return Task::none();
+        }
+        let path = r.game.path.clone();
+        if let Some(g) = self.library.games.iter_mut().find(|g| g.path == path) {
+            g.core = file.to_string();
+        }
+        self.save_library();
+        self.stop_game();
+        self.show(format!("Abrindo com o {}", self.core_name(file)));
+        self.play(path)
     }
 
     fn add_files(&mut self, files: Vec<PathBuf>) {
@@ -377,9 +1051,9 @@ impl App {
             self.save_library();
             self.refresh_covers();
         }
-        if last.is_some() {
-            self.focus = last;
-            self.screen = Screen::Library;
+        if let Some(p) = last {
+            self.select(p);
+            self.set_screen(Screen::Library);
         }
         missing.sort();
         missing.dedup();
@@ -391,75 +1065,138 @@ impl App {
         }
     }
 
-    pub fn update(&mut self, message: Message) -> Task<Message> {
-        match message {
-            Message::Nav(s) => self.screen = s,
-            Message::Tile(p) => {
-                if self.focus.as_ref() == Some(&p) {
-                    return self.play(p);
+    fn back(&mut self) {
+        if self.dialog.is_some() {
+            return self.close_dialog();
+        }
+        if let Some(r) = &self.running {
+            if r.menu.is_some() {
+                // Dentro da fileira de slots/cores: volta pro item do menu.
+                if let (Some(m), Some(Target::StateSlot(_) | Target::SwitchCore(_))) = (r.expanded, &self.cursor) {
+                    self.cursor = Some(Target::Menu(m));
+                    return;
                 }
-                self.focus = Some(p);
+                self.close_menu();
             }
-            Message::Play(p) => return self.play(p),
-            Message::Started(p, r) => match r.take() {
-                Some(r) => self.started(p, r),
-                None => {}
-            },
+            return;
+        }
+        if self.editor.is_some() {
+            return self.close_editor();
+        }
+    }
+
+    /// Y no controle (S no teclado): detalhes do tile, editor da paleta.
+    fn secondary(&mut self) -> Task<Message> {
+        match self.cursor.clone() {
+            Some(Target::Tile(p)) if self.rail_mode() => self.open_details(p, true),
+            Some(Target::Play) if self.rail_mode() => self.activate(Target::Details, true),
+            Some(Target::Palette(id)) if self.rail_mode() => {
+                if let Some(p) = self.store.custom.iter().find(|p| p.id == id).cloned() {
+                    return self.open_editor(p.id.clone(), p, true);
+                }
+                let p = theme::presets().into_iter().find(|p| p.id == id).unwrap_or_else(|| self.store.active.clone());
+                self.open_editor(String::new(), p, true)
+            }
+            _ => Task::none(),
+        }
+    }
+
+    /// L/R no controle (Q/W): tela anterior/seguinte do trilho.
+    fn cycle_screen(&mut self, d: i32) {
+        if !self.rail_mode() {
+            return;
+        }
+        let i = SCREENS.iter().position(|&s| s == self.screen).unwrap_or(0) as i32;
+        let s = SCREENS[(i + d).rem_euclid(SCREENS.len() as i32) as usize];
+        self.set_screen(s);
+        if self.cursor.is_some() {
+            self.cursor = Some(Target::Rail(s));
+        }
+    }
+
+    fn confirm(&mut self) -> Task<Message> {
+        match self.cursor.clone() {
+            Some(t) => self.activate(t, true),
+            // Sem foco, A age como a primeira direção: mostra onde está.
+            None => self.nav(0, 0),
+        }
+    }
+
+    fn toggle_fullscreen(&mut self) -> Task<Message> {
+        self.fullscreen = !self.fullscreen;
+        let mode = if self.fullscreen { window::Mode::Fullscreen } else { window::Mode::Windowed };
+        window::oldest().and_then(move |id| window::set_mode(id, mode))
+    }
+
+    pub fn update(&mut self, message: Message) -> Task<Message> {
+        self.now = Instant::now();
+        let task = match message {
+            Message::Click(t) => {
+                if self.dialog.is_none() || matches!(t, Target::DialogCore(_) | Target::DialogPlay | Target::DialogRemove | Target::DialogClose | Target::DeleteYes | Target::DeleteNo) {
+                    // O mouse esconde o contorno do teclado, menos dentro do
+                    // menu do jogo e dos diálogos (onde sempre há um item ativo).
+                    if self.running.as_ref().is_none_or(|r| r.menu.is_none()) && self.dialog.is_none() {
+                        self.cursor = None;
+                    }
+                    self.activate(t, false)
+                } else {
+                    Task::none()
+                }
+            }
+            Message::Started(p, r) => {
+                if let Some(r) = r.take() {
+                    self.started(p, r);
+                }
+                Task::none()
+            }
             Message::Frame(h) => {
                 if let Some(r) = &mut self.running {
                     r.frame = Some(h);
                 }
+                Task::none()
             }
             Message::FeedEnded => {
                 // A thread dos frames só para quando o core morre ou o jogo fecha.
-                if let Some(r) = &self.running
-                    && r.session.as_ref().is_some_and(Session::exited)
-                {
+                if self.running.as_ref().is_some_and(|r| r.session.as_ref().is_some_and(Session::exited)) {
                     self.stop_game();
                     self.show("O core fechou sozinho");
                 }
+                Task::none()
             }
-            Message::Pad(pressed) => return self.pad(pressed),
-            Message::Event(e) => return self.event(e),
-            Message::AddGames => {
-                let exts = catalog::extensions(&self.cores);
-                return Task::perform(
-                    async move {
-                        let mut dialog = rfd::AsyncFileDialog::new().set_title("Adicionar jogos");
-                        if !exts.is_empty() {
-                            dialog = dialog.add_filter("Jogos", &exts);
-                        }
-                        dialog.pick_files().await.unwrap_or_default().into_iter().map(|f| f.path().to_path_buf()).collect()
-                    },
-                    Message::Picked,
-                );
+            Message::Pad(pressed) => self.pad(pressed),
+            Message::Event(e, status) => self.event(e, status),
+            Message::Picked(files) => {
+                self.add_files(files);
+                Task::none()
             }
-            Message::Picked(files) => self.add_files(files),
-            Message::Remove(p) => {
-                self.library.remove(&p);
-                self.save_library();
-                if self.focus.as_ref() == Some(&p) {
-                    self.focus = self.library.featured().map(|g| g.path.clone());
-                }
+            Message::EditorName(s) => self.edit(|e| e.name = s.chars().take(32).collect()),
+            Message::EditorHex(s) => self.edit(|e| e.set_hex(&s)),
+            Message::Hue(h) => self.edit(|e| e.set_hsv([h, e.hsv[1], e.hsv[2]])),
+            Message::Saturation(v) => self.edit(|e| e.set_hsv([e.hsv[0], v, e.hsv[2]])),
+            Message::Brightness(v) => self.edit(|e| e.set_hsv([e.hsv[0], e.hsv[1], v])),
+            Message::CloseDialog => {
+                self.close_dialog();
+                Task::none()
             }
-            Message::Menu(item) => self.menu_action(item),
-            Message::SetPalette(id) => {
-                if let Some(p) = theme::presets().into_iter().find(|p| p.id == id) {
-                    self.colors = theme::derive(&p);
-                    self.palette = p;
-                    let _ = std::fs::create_dir_all(paths::data_dir());
-                    let _ = std::fs::write(paths::theme_file(), &self.palette.id);
-                }
-            }
-        }
-        Task::none()
+        };
+        self.input.tick.store(self.animating(), Ordering::Relaxed);
+        task
     }
 
-    /// Controle: navega na biblioteca e no menu do jogo; abre o menu com
-    /// Select + Start. Também é o relógio do toast.
+    /// Alguma animação ou aviso em andamento (a thread dos controles manda
+    /// ticks a 60 Hz enquanto isso; parada, só a cada 250 ms).
+    fn animating(&self) -> bool {
+        let busy = |at: Instant, d: Duration| self.now.saturating_duration_since(at) < d;
+        busy(self.hero_at, HERO_FADE)
+            || busy(self.screen_at, SCREEN_FADE)
+            || self.toast.is_some()
+            || self.starting.is_some()
+            || self.running.as_ref().and_then(|r| r.menu).is_some_and(|at| busy(at, MENU_OPEN))
+    }
+
+    /// Controle: navega fora do jogo e no menu; Select + Start abre o menu.
     fn pad(&mut self, pressed: u32) -> Task<Message> {
-        self.toast_ticks += 1;
-        if self.toast.is_some() && self.toast_ticks > 240 {
+        if self.toast.is_some() && self.now >= self.toast_until {
             self.toast = None;
         }
         if let Some(r) = &self.running {
@@ -475,6 +1212,9 @@ impl App {
                 return Task::none();
             }
         }
+        if pressed == 0 {
+            return Task::none();
+        }
         let has = |b: &str| pressed & button(b) != 0;
         let mut tasks = Vec::new();
         for (name, dx, dy) in [("UP", 0, -1), ("DOWN", 0, 1), ("LEFT", -1, 0), ("RIGHT", 1, 0)] {
@@ -482,8 +1222,17 @@ impl App {
                 tasks.push(self.nav(dx, dy));
             }
         }
+        if has("L") {
+            self.cycle_screen(-1);
+        }
+        if has("R") {
+            self.cycle_screen(1);
+        }
         if has("A") {
             tasks.push(self.confirm());
+        }
+        if has("Y") {
+            tasks.push(self.secondary());
         }
         if has("B") {
             self.back();
@@ -491,89 +1240,52 @@ impl App {
         Task::batch(tasks)
     }
 
-    /// Direção na tela atual: (dx, dy).
-    fn nav(&mut self, dx: i32, dy: i32) -> Task<Message> {
-        if let Some(r) = &mut self.running {
-            if let Some(i) = &mut r.menu {
-                *i = (*i as i32 + dy).clamp(0, MENU.len() as i32 - 1) as usize;
-            }
-            return Task::none();
-        }
-        if self.screen == Screen::Library {
-            self.move_focus(dy, dx);
-            return self.scroll_to_focus();
-        }
-        Task::none()
-    }
-
-    /// A fileira em foco encosta no topo da lista, e o tile em foco fica no
-    /// máximo na terceira posição da fileira.
-    fn scroll_to_focus(&self) -> Task<Message> {
-        use iced::widget::operation::{AbsoluteOffset, scroll_to};
-        let Some(f) = &self.focus else { return Task::none() };
-        let Some((r, c)) = self.rows().iter().enumerate().find_map(|(r, (_, g))| g.iter().position(|g| &g.path == f).map(|c| (r, c)))
-        else {
-            return Task::none();
-        };
-        Task::batch([
-            scroll_to(view::ROWS_ID, AbsoluteOffset { x: None, y: Some(r as f32 * view::ROW_HEIGHT) }),
-            scroll_to(view::row_id(r), AbsoluteOffset { x: Some(c.saturating_sub(2) as f32 * view::TILE_PITCH), y: None }),
-        ])
-    }
-
-    fn confirm(&mut self) -> Task<Message> {
-        if let Some(r) = &self.running {
-            if let Some(i) = r.menu {
-                self.menu_action(MENU[i]);
-            }
-            return Task::none();
-        }
-        match (self.screen, self.focus.clone()) {
-            (Screen::Library, Some(p)) => self.play(p),
-            _ => Task::none(),
-        }
-    }
-
-    fn back(&mut self) {
-        if self.running.as_ref().is_some_and(|r| r.menu.is_some()) {
-            self.close_menu();
-        }
-    }
-
-    fn event(&mut self, e: Event) -> Task<Message> {
+    fn event(&mut self, e: Event, status: event::Status) -> Task<Message> {
         match e {
-            Event::Keyboard(keyboard::Event::KeyPressed { physical_key, repeat, .. }) => {
-                if let Some(r) = &self.running {
-                    if r.menu.is_some() {
-                        return match physical_key {
-                            Physical::Code(Code::ArrowUp) => self.nav(0, -1),
-                            Physical::Code(Code::ArrowDown) => self.nav(0, 1),
-                            Physical::Code(Code::Enter | Code::KeyZ | Code::NumpadEnter) if !repeat => self.confirm(),
-                            Physical::Code(Code::Escape | Code::KeyX) if !repeat => {
-                                self.close_menu();
-                                Task::none()
-                            }
-                            _ => Task::none(),
-                        };
-                    }
-                    if physical_key == Physical::Code(Code::Escape) {
+            Event::Keyboard(keyboard::Event::KeyPressed { physical_key, repeat, modifiers, .. }) => {
+                let Physical::Code(code) = physical_key else { return Task::none() };
+                if code == Code::F11 || (code == Code::Enter && modifiers.alt()) {
+                    return if repeat { Task::none() } else { self.toggle_fullscreen() };
+                }
+                if let Some(r) = &self.running
+                    && r.menu.is_none()
+                {
+                    if code == Code::Escape {
                         self.open_menu();
                     } else if let Some(b) = input::key_button(&physical_key) {
                         self.input.keyboard.fetch_or(b, Ordering::Relaxed);
                     }
                     return Task::none();
                 }
-                if repeat && !matches!(physical_key, Physical::Code(Code::ArrowUp | Code::ArrowDown | Code::ArrowLeft | Code::ArrowRight)) {
+                // Tecla que um campo de texto usou (letras, setas laterais) não navega.
+                if status == event::Status::Captured && !matches!(code, Code::Escape | Code::ArrowUp | Code::ArrowDown | Code::Enter) {
                     return Task::none();
                 }
-                match physical_key {
-                    Physical::Code(Code::ArrowUp) => return self.nav(0, -1),
-                    Physical::Code(Code::ArrowDown) => return self.nav(0, 1),
-                    Physical::Code(Code::ArrowLeft) => return self.nav(-1, 0),
-                    Physical::Code(Code::ArrowRight) => return self.nav(1, 0),
-                    Physical::Code(Code::Enter | Code::NumpadEnter) => return self.confirm(),
-                    _ => {}
+                let arrow = matches!(code, Code::ArrowUp | Code::ArrowDown | Code::ArrowLeft | Code::ArrowRight);
+                if repeat && !arrow {
+                    return Task::none();
                 }
+                return match code {
+                    Code::ArrowUp => self.nav(0, -1),
+                    Code::ArrowDown => self.nav(0, 1),
+                    Code::ArrowLeft => self.nav(-1, 0),
+                    Code::ArrowRight => self.nav(1, 0),
+                    Code::Enter | Code::NumpadEnter | Code::KeyZ | Code::Space => self.confirm(),
+                    Code::Escape | Code::KeyX | Code::Backspace => {
+                        self.back();
+                        Task::none()
+                    }
+                    Code::KeyS => self.secondary(),
+                    Code::KeyQ => {
+                        self.cycle_screen(-1);
+                        Task::none()
+                    }
+                    Code::KeyW => {
+                        self.cycle_screen(1);
+                        Task::none()
+                    }
+                    _ => Task::none(),
+                };
             }
             Event::Keyboard(keyboard::Event::KeyReleased { physical_key, .. }) => {
                 if let Some(b) = input::key_button(&physical_key) {
@@ -603,11 +1315,11 @@ impl App {
 
     pub fn subscription(&self) -> Subscription<Message> {
         let mut subs = vec![
-            event::listen_with(|e, _status, _window| match &e {
-                Event::Keyboard(_) => Some(Message::Event(e)),
-                Event::Window(
-                    window::Event::FileDropped(_) | window::Event::CloseRequested | window::Event::Unfocused,
-                ) => Some(Message::Event(e)),
+            event::listen_with(|e, status, _window| match &e {
+                Event::Keyboard(_) => Some(Message::Event(e, status)),
+                Event::Window(window::Event::FileDropped(_) | window::Event::CloseRequested | window::Event::Unfocused) => {
+                    Some(Message::Event(e, status))
+                }
                 _ => None,
             }),
             Subscription::run_with(PadKey(self.input.clone()), pad_stream),
@@ -632,9 +1344,10 @@ impl Hash for PadKey {
     }
 }
 
-/// A cada 16 ms, os botões do controle 1 que acabaram de ser apertados (com
-/// repetição no direcional). Manda também quando nada mudou: é o relógio da
-/// interface (toast, core que caiu, combo do menu).
+/// Botões do controle 1 que acabaram de ser apertados (com repetição no
+/// direcional). Manda a cada 16 ms enquanto há aperto ou animação
+/// ([`input::Shared::tick`]); parado, a cada 250 ms (o relógio do toast e de
+/// "o core caiu").
 fn pad_stream(key: &PadKey) -> impl Stream<Item = Message> + use<> {
     let shared = key.0.clone();
     iced::stream::channel(8, async move |mut out: mpsc::Sender<Message>| {
@@ -644,11 +1357,21 @@ fn pad_stream(key: &PadKey) -> impl Stream<Item = Message> + use<> {
             let mut repeat = Repeat::default();
             // Apertos que não couberam no canal (interface ocupada) vão no próximo.
             let mut pending = 0u32;
+            let mut idle_ms = 0u32;
             loop {
                 std::thread::sleep(Duration::from_millis(16));
                 pending |= repeat.step(shared.pad0.load(Ordering::Relaxed), 16);
+                idle_ms += 16;
+                // O menu (Select + Start) também precisa chegar logo.
+                let urgent = pending != 0 || shared.tick.load(Ordering::Relaxed) || shared.menu.load(Ordering::Relaxed);
+                if !urgent && idle_ms < 250 {
+                    continue;
+                }
                 match tx.try_send(Message::Pad(pending)) {
-                    Ok(()) => pending = 0,
+                    Ok(()) => {
+                        pending = 0;
+                        idle_ms = 0;
+                    }
                     Err(e) if e.is_disconnected() => break,
                     Err(_) => {}
                 }
@@ -682,27 +1405,25 @@ fn frame_stream(key: &FeedKey) -> impl Stream<Item = Message> + use<> {
     })
 }
 
-/// Telas renderizadas sem janela (iced_test), pra conferir o layout:
-/// `cargo test -- --ignored snapshots` grava PNGs em `target/snapshots`.
 #[cfg(test)]
-mod snapshots {
+pub mod testing {
+    //! App montado sem janela, threads ou disco, pros testes e snapshots.
     use super::*;
-    use crate::library::Game;
-    use crate::{MANROPE_BOLD, MANROPE_EXTRABOLD, MANROPE_MEDIUM};
 
-    fn game(title: &str, console: &str, core: &str, last_played: Option<u64>) -> Game {
+    pub fn game(title: &str, console: &str, core: &str, last_played: Option<u64>) -> Game {
         Game {
-            path: PathBuf::from(format!(r"C:\jogos\{title}.rom")),
+            path: PathBuf::from(format!(r"C:\jogos\{title}.{}", if console == "a2600" { "a26" } else { console })),
             title: title.into(),
             console: console.into(),
             core: core.into(),
-            added_at: 1,
+            added_at: crate::library::now() - 3 * 86_400,
             last_played,
         }
     }
 
-    fn fixture(palette: &str, with_games: bool) -> App {
-        let palette = theme::presets().into_iter().find(|p| p.id == format!("preset:{palette}")).unwrap();
+    pub fn app(palette: &str, with_games: bool) -> App {
+        let mut store = theme::Store { active: theme::presets()[0].clone(), custom: Vec::new() };
+        store.apply(&format!("preset:{palette}"));
         let now = crate::library::now();
         let cores = ["mgba_libretro", "stella_libretro", "fceumm_libretro", "blastem_libretro"]
             .iter()
@@ -723,72 +1444,154 @@ mod snapshots {
                 game("Star Garden", "gb", "mgba_libretro", None),
             ];
         }
-        let mut app = App {
-            colors: theme::derive(&palette),
-            palette,
-            cores,
-            corehost: Some(PathBuf::from("anyconsole-corehost.exe")),
-            library,
-            covers: HashMap::new(),
-            screen: Screen::Library,
-            focus: None,
-            running: None,
-            starting: None,
-            toast: None,
-            toast_ticks: 0,
-            input: Arc::new(input::Shared::default()),
-            next_feed: 0,
-        };
-        app.refresh_covers();
-        app.focus = app.library.featured().map(|g| g.path.clone());
-        app
+        App::with(store, cores, Some(PathBuf::from("anyconsole-corehost.exe")), library, Arc::new(input::Shared::default()))
     }
 
-    fn shoot(app: &App, name: &str) {
-        let settings = iced::Settings {
-            fonts: vec![MANROPE_MEDIUM.into(), MANROPE_BOLD.into(), MANROPE_EXTRABOLD.into()],
-            default_font: style::font(style::MEDIUM),
-            ..iced::Settings::default()
-        };
-        let mut ui = iced_test::Simulator::with_size(settings, (1280.0, 720.0), app.view());
-        let snap = ui.snapshot(&app.theme()).expect("snapshot");
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/snapshots");
-        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-            if e.file_name().to_string_lossy().starts_with(&format!("{name}-")) {
-                let _ = std::fs::remove_file(e.path());
-            }
-        }
-        assert!(snap.matches_image(dir.join(format!("{name}.png"))).expect("png"));
-    }
-
-    #[test]
-    #[ignore = "grava PNGs; rodar com --ignored"]
-    fn snapshots() {
-        let mut app = fixture("graphite", true);
-        shoot(&app, "library");
-        app.focus = Some(app.library.games[5].path.clone());
-        app.toast = Some("2 jogos adicionados".into());
-        shoot(&app, "library-focus");
-        app.toast = None;
-        app.screen = Screen::Cores;
-        shoot(&app, "cores");
-        app.screen = Screen::Theme;
-        shoot(&app, "theme");
-
-        let paper = fixture("paper", true);
-        shoot(&paper, "library-paper");
-        shoot(&fixture("midnight", false), "empty");
-
-        let g = app.library.games[0].clone();
+    /// Jogo "rodando" sem core, com um frame qualquer.
+    pub fn running(app: &mut App, menu: bool) {
+        let game = app.library.games[0].clone();
         let frame = image::Handle::from_rgba(240, 160, cover::render("frame", 240, 160));
         app.running = Some(Running {
             session: None,
-            game: g,
+            game,
             frame: Some(frame),
             feed: FeedKey { id: 0, slot: Arc::new(Mutex::new(None)), stop: Arc::new(AtomicBool::new(false)) },
-            menu: Some(1),
-            notice: Some("Estado salvo".into()),
+            menu: menu.then(|| app.now.checked_sub(Duration::from_secs(1)).unwrap_or(app.now)),
+            expanded: None,
+            slots: Vec::new(),
+            confirm_slot: None,
+            notice: None,
         });
-        shoot(&app, "game-menu");
+        if menu {
+            app.cursor = Some(Target::Menu(MenuItem::Continue));
+        }
+    }
+
+    pub fn press(app: &mut App, code: Code) {
+        let _ = app.event(
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: keyboard::Key::Unidentified,
+                modified_key: keyboard::Key::Unidentified,
+                physical_key: Physical::Code(code),
+                location: keyboard::Location::Standard,
+                modifiers: keyboard::Modifiers::empty(),
+                text: None,
+                repeat: false,
+            }),
+            event::Status::Ignored,
+        );
+    }
+
+    /// O editor de paleta, pra testes que mexem nele direto.
+    pub fn editor(app: &mut App) -> &mut Editor {
+        app.editor.as_mut().expect("editor aberto")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::*;
+    use super::*;
+
+    #[test]
+    fn first_direction_goes_to_play_then_rows_and_back() {
+        let mut app = app("graphite", true);
+        assert_eq!(app.cursor, None);
+        press(&mut app, Code::ArrowDown);
+        assert_eq!(app.cursor, Some(Target::Play), "primeira direção: botão principal");
+        press(&mut app, Code::ArrowRight);
+        assert_eq!(app.cursor, Some(Target::Details));
+        press(&mut app, Code::ArrowDown);
+        // Primeira fileira: jogados recentemente (Night Courier primeiro).
+        let first = app.rows()[0].1[0].path.clone();
+        assert_eq!(app.cursor, Some(Target::Tile(app.rows()[0].1[1].path.clone())), "mantém a coluna");
+        press(&mut app, Code::ArrowLeft);
+        assert_eq!(app.cursor, Some(Target::Tile(first.clone())));
+        assert_eq!(app.selected, Some(first), "o destaque acompanha o foco");
+        press(&mut app, Code::ArrowLeft);
+        assert_eq!(app.cursor, Some(Target::Rail(Screen::Library)), "da primeira coluna pro trilho");
+        press(&mut app, Code::ArrowDown);
+        press(&mut app, Code::Enter);
+        assert_eq!(app.screen, Screen::Cores);
+        press(&mut app, Code::ArrowRight);
+        assert_eq!(app.cursor, Some(Target::Rescan));
+        press(&mut app, Code::KeyW);
+        assert_eq!(app.screen, Screen::Theme);
+    }
+
+    #[test]
+    fn up_from_rows_lands_on_play() {
+        let mut app = app("graphite", true);
+        let t = Target::Tile(app.rows()[1].1[0].path.clone());
+        let _ = app.set_cursor(t);
+        press(&mut app, Code::ArrowUp);
+        press(&mut app, Code::ArrowUp);
+        assert_eq!(app.cursor, Some(Target::Play));
+    }
+
+    #[test]
+    fn details_dialog_and_remove() {
+        let mut app = app("graphite", true);
+        let n = app.library.games.len();
+        press(&mut app, Code::ArrowDown);
+        press(&mut app, Code::KeyS);
+        assert!(matches!(app.dialog, Some(Dialog::Details(_))));
+        assert_eq!(app.cursor, Some(Target::DialogPlay));
+        press(&mut app, Code::Escape);
+        assert!(app.dialog.is_none());
+        assert_eq!(app.cursor, Some(Target::Details));
+        // Remover grava a biblioteca no disco; aqui só a lógica do diálogo.
+        app.dialog = Some(Dialog::Details(app.library.games[0].path.clone()));
+        let grid = app.grid();
+        assert_eq!(grid.last().unwrap(), &vec![Target::DialogPlay, Target::DialogRemove, Target::DialogClose]);
+        assert_eq!(app.library.games.len(), n);
+    }
+
+    #[test]
+    fn editor_sliders_and_hex() {
+        let mut app = app("graphite", true);
+        app.screen = Screen::Theme;
+        let _ = app.activate(Target::NewPalette, true);
+        assert_eq!(app.cursor, Some(Target::EditorSlot(Slot::Accent)));
+        assert_eq!(editor(&mut app).default_name, "Minha paleta 1");
+        editor(&mut app).set_hex("#2d57c8");
+        assert_eq!(editor(&mut app).draft.accent, 0x2D57C8);
+        assert_eq!(editor(&mut app).hex, "2D57C8");
+        let _ = app.set_cursor(Target::Brightness);
+        let before = editor(&mut app).hsv[2];
+        press(&mut app, Code::ArrowRight);
+        assert!((editor(&mut app).hsv[2] - before - SV_STEP).abs() < 1e-4, "direita aumenta o brilho");
+        press(&mut app, Code::ArrowDown);
+        assert_eq!(app.cursor, Some(Target::Hex));
+        // Texto ilegível impede salvar.
+        let _ = app.activate(Target::EditorSlot(Slot::Text), true);
+        editor(&mut app).set_hex("15171B");
+        assert!(!editor(&mut app).can_save());
+        press(&mut app, Code::Escape);
+        assert!(app.editor.is_none(), "voltar cancela");
+        assert_eq!(app.cursor, Some(Target::ThemeMain));
+    }
+
+    #[test]
+    fn game_menu_slots_row() {
+        let mut app = app("graphite", true);
+        running(&mut app, true);
+        press(&mut app, Code::ArrowDown);
+        assert_eq!(app.cursor, Some(Target::Menu(MenuItem::SaveState)));
+        assert_eq!(app.running.as_ref().unwrap().expanded, Some(MenuItem::SaveState));
+        press(&mut app, Code::ArrowRight);
+        assert_eq!(app.cursor, Some(Target::StateSlot(0)));
+        press(&mut app, Code::ArrowRight);
+        assert_eq!(app.cursor, Some(Target::StateSlot(1)));
+        press(&mut app, Code::Escape);
+        assert_eq!(app.cursor, Some(Target::Menu(MenuItem::SaveState)), "B sai da fileira");
+        press(&mut app, Code::ArrowDown);
+        press(&mut app, Code::ArrowDown);
+        assert_eq!(app.cursor, Some(Target::Menu(MenuItem::SwitchCore)));
+        press(&mut app, Code::ArrowRight);
+        assert_eq!(app.cursor, Some(Target::SwitchCore("mgba_libretro")));
+        press(&mut app, Code::Escape);
+        press(&mut app, Code::Escape);
+        assert!(app.running.as_ref().unwrap().menu.is_none(), "B fecha o menu");
     }
 }

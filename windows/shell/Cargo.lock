@@ -120,6 +120,7 @@ dependencies = [
  "anyconsole-winhost",
  "iced",
  "iced_test",
+ "png 0.17.16",
  "rfd",
  "serde",
  "serde_json",

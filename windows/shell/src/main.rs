@@ -15,6 +15,9 @@ mod input;
 mod library;
 mod paths;
 mod session;
+#[cfg(test)]
+mod snapshots;
+mod states;
 mod style;
 mod theme;
 mod view;

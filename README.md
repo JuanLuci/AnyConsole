@@ -81,7 +81,15 @@ adb shell am start -n com.anyconsole/com.anyconsole.shell.GameActivity -d file:/
 
 ## Windows
 
-O shell (`windows/shell`, `anyconsole.exe`) é Rust + iced e segue o mesmo design do Android: trilho com Jogos, Cores e Tema, o jogo em destaque em cima e as fileiras por console embaixo. Cada jogo roda num `anyconsole-corehost.exe` à parte, dentro de um Job Object (nenhum core sobrevive ao shell); o frame chega por shared memory com um evento de frame novo e é desenhado na própria janela. Teclado (setas, Z/X/A/S, Q/W, Enter, Backspace; Esc abre o menu) e controles XInput, com Select + Start abrindo o menu do jogo (salvar e carregar estado, reiniciar, sair). Jogos entram pelo botão Adicionar ou arrastando o arquivo pra janela; a biblioteca fica em `%APPDATA%\AnyConsole\library.json`. As DLLs de core vão numa pasta `cores` ao lado do `anyconsole.exe` (ou em `%APPDATA%\AnyConsole\cores`).
+O shell (`windows/shell`, `anyconsole.exe`) é Rust + iced e segue o mesmo design do Android: trilho com Jogos, Cores e Tema, o jogo em destaque em cima e as fileiras por console embaixo. Cada jogo roda num `anyconsole-corehost.exe` à parte, dentro de um Job Object (nenhum core sobrevive ao shell); o frame chega por shared memory com um evento de frame novo e é desenhado na própria janela. Teclado e controles XInput: setas navegam (a primeira direção depois do mouse cai no botão principal), Enter/Z confirma, Esc/X/Backspace volta, S abre os detalhes do jogo ou edita a paleta, Q/W trocam de tela e F11 (ou Alt+Enter) põe em tela cheia. No jogo, Esc ou Select + Start abre o menu: salvar e carregar estado em 4 slots com miniatura (`%APPDATA%\AnyConsole\states`), trocar de core (quando mais de um abre o jogo), reiniciar e sair. Os detalhes do jogo mostram arquivo, console, core e quando entrou, e deixam escolher o core e remover da biblioteca. Na tela Tema dá pra montar paletas próprias (fundo, cartões, destaque e texto por matiz, saturação, brilho ou hex), com a mesma checagem de leitura do Android e o mesmo formato de arquivo (`theme.json`). Jogos entram pelo botão Adicionar ou arrastando o arquivo pra janela; a biblioteca fica em `%APPDATA%\AnyConsole\library.json`. As DLLs de core vão numa pasta `cores` ao lado do `anyconsole.exe` (ou em `%APPDATA%\AnyConsole\cores`).
+
+Pra montar a pasta pronta pra rodar (`anyconsole.exe`, `anyconsole-corehost.exe`, `cores\` com as DLLs achadas nesta máquina e um `LEIAME.txt`) e o zip em `windows\shell\target\dist`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows\package.ps1
+```
+
+Só o shell:
 
 ```powershell
 cargo build --release -j 2 --manifest-path windows\shell\Cargo.toml

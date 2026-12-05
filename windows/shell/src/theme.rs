@@ -18,6 +18,134 @@ pub struct Palette {
 }
 
 pub const PRESET_PREFIX: &str = "preset:";
+pub const CUSTOM_PREFIX: &str = "custom:";
+
+/// As quatro cores que o usuário escolhe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Slot {
+    Background,
+    Surface,
+    Accent,
+    Text,
+}
+
+impl Slot {
+    pub const ALL: [Slot; 4] = [Slot::Background, Slot::Surface, Slot::Accent, Slot::Text];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Slot::Background => "Fundo",
+            Slot::Surface => "Cartões",
+            Slot::Accent => "Destaque",
+            Slot::Text => "Texto",
+        }
+    }
+}
+
+impl Palette {
+    pub fn is_preset(&self) -> bool {
+        self.id.starts_with(PRESET_PREFIX)
+    }
+
+    /// Nome pra tela: o das prontas vem de [`preset_name`].
+    pub fn display_name(&self) -> String {
+        if self.is_preset() { preset_name(&self.id).to_string() } else { self.name.clone() }
+    }
+
+    pub fn get(&self, slot: Slot) -> Rgb {
+        match slot {
+            Slot::Background => self.background,
+            Slot::Surface => self.surface,
+            Slot::Accent => self.accent,
+            Slot::Text => self.text,
+        }
+    }
+
+    pub fn with(mut self, slot: Slot, c: Rgb) -> Palette {
+        let c = c & 0xFFFFFF;
+        match slot {
+            Slot::Background => self.background = c,
+            Slot::Surface => self.surface = c,
+            Slot::Accent => self.accent = c,
+            Slot::Text => self.text = c,
+        }
+        self
+    }
+}
+
+/// Problemas de leitura de uma paleta. Os que [`Issue::blocks_save`]
+/// impedem salvar: a interface ficaria inutilizável.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Issue {
+    /// Texto quase invisível sobre o fundo ou os cartões (< 3:1).
+    TextUnreadable,
+    /// Legível, mas abaixo de 4,5:1.
+    TextLowContrast,
+    /// Contorno de foco (destaque) quase some no fundo (< 2:1).
+    FocusHardToSee,
+}
+
+impl Issue {
+    pub fn blocks_save(self) -> bool {
+        self == Issue::TextUnreadable
+    }
+
+    pub fn message(self) -> &'static str {
+        match self {
+            Issue::TextUnreadable => "O texto não dá pra ler sobre esse fundo. Mude a cor do texto ou do fundo pra salvar.",
+            Issue::TextLowContrast => "O texto fica difícil de ler sobre esse fundo.",
+            Issue::FocusHardToSee => "O contorno de foco quase não aparece nesse fundo. Tente um destaque que chame mais atenção.",
+        }
+    }
+}
+
+pub fn issues(p: &Palette) -> Vec<Issue> {
+    let text = contrast(p.text, p.background).min(contrast(p.text, p.surface));
+    let mut v = Vec::new();
+    if text < 3.0 {
+        v.push(Issue::TextUnreadable);
+    } else if text < 4.5 {
+        v.push(Issue::TextLowContrast);
+    }
+    if contrast(p.accent, p.background) < 2.0 {
+        v.push(Issue::FocusHardToSee);
+    }
+    v
+}
+
+/// Matiz 0..360, saturação e brilho 0..1.
+pub fn to_hsv(c: Rgb) -> [f32; 3] {
+    let [r, g, b] = channels(c).map(|v| v as f32 / 255.0);
+    let (mx, mn) = (r.max(g).max(b), r.min(g).min(b));
+    let d = mx - mn;
+    let h = if d == 0.0 {
+        0.0
+    } else if mx == r {
+        60.0 * (((g - b) / d) % 6.0)
+    } else if mx == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    [if h < 0.0 { h + 360.0 } else { h }, if mx == 0.0 { 0.0 } else { d / mx }, mx]
+}
+
+pub fn from_hsv(h: f32, s: f32, v: f32) -> Rgb {
+    let hh = ((h % 360.0) + 360.0) % 360.0;
+    let c = v * s;
+    let x = c * (1.0 - ((hh / 60.0) % 2.0 - 1.0).abs());
+    let m = v - c;
+    let (r, g, b) = match hh {
+        h if h < 60.0 => (c, x, 0.0),
+        h if h < 120.0 => (x, c, 0.0),
+        h if h < 180.0 => (0.0, c, x),
+        h if h < 240.0 => (0.0, x, c),
+        h if h < 300.0 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let ch = |v: f32| (((v + m) * 255.0).round() as i32).clamp(0, 255) as u32;
+    (ch(r) << 16) | (ch(g) << 8) | ch(b)
+}
 
 fn preset(key: &str, background: Rgb, surface: Rgb, accent: Rgb, text: Rgb) -> Palette {
     Palette { id: format!("{PRESET_PREFIX}{key}"), name: String::new(), background, surface, accent, text }
@@ -63,7 +191,6 @@ pub struct Colors {
     pub success: Color,
     pub ghost: Color,
     pub ghost_pressed: Color,
-    #[allow(dead_code)]
     pub is_dark: bool,
 }
 
@@ -137,13 +264,11 @@ pub fn derive(p: &Palette) -> Colors {
 }
 
 /// "#RRGGBB".
-#[allow(dead_code)] // editor de paleta (próximo passo)
 pub fn to_hex(c: Rgb) -> String {
     format!("#{:06X}", c & 0xFFFFFF)
 }
 
 /// Aceita "RGB" ou "RRGGBB", com ou sem "#".
-#[allow(dead_code)] // editor de paleta (próximo passo)
 pub fn parse_hex(input: &str) -> Option<Rgb> {
     let s = input.trim().trim_start_matches('#');
     if s.is_empty() || !s.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -170,9 +295,164 @@ pub fn cover_color(seed: &str) -> Rgb {
     COVERS[(java_hash(seed).unsigned_abs() % COVERS.len() as u32) as usize]
 }
 
+/// Paleta em uso e as do usuário, em `theme.json` (mesmo formato do
+/// `ThemeStore` do Android: id da em uso e as do usuário com cores em hex).
+#[derive(Clone, Debug)]
+pub struct Store {
+    pub active: Palette,
+    pub custom: Vec<Palette>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct StoreFile {
+    active: String,
+    #[serde(default)]
+    custom: Vec<PaletteFile>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct PaletteFile {
+    id: String,
+    name: String,
+    background: String,
+    surface: String,
+    accent: String,
+    text: String,
+}
+
+impl Store {
+    pub fn load(path: &std::path::Path) -> Store {
+        let raw = std::fs::read_to_string(path).unwrap_or_default();
+        let (active, custom) = match serde_json::from_str::<StoreFile>(&raw) {
+            Ok(f) => {
+                let custom: Vec<Palette> = f
+                    .custom
+                    .into_iter()
+                    .filter_map(|p| {
+                        Some(Palette {
+                            id: p.id.starts_with(CUSTOM_PREFIX).then_some(p.id)?,
+                            name: p.name,
+                            background: parse_hex(&p.background)?,
+                            surface: parse_hex(&p.surface)?,
+                            accent: parse_hex(&p.accent)?,
+                            text: parse_hex(&p.text)?,
+                        })
+                    })
+                    .collect();
+                (f.active, custom)
+            }
+            // Versão antiga: só o id da pronta, em texto.
+            Err(_) => (raw.trim().to_string(), Vec::new()),
+        };
+        let active = Self::find(&custom, &active).unwrap_or_else(|| presets().remove(0));
+        Store { active, custom }
+    }
+
+    fn find(custom: &[Palette], id: &str) -> Option<Palette> {
+        presets().into_iter().chain(custom.iter().cloned()).find(|p| p.id == id)
+    }
+
+    pub fn save(&self, path: &std::path::Path) -> std::io::Result<()> {
+        let file = StoreFile {
+            active: self.active.id.clone(),
+            custom: self
+                .custom
+                .iter()
+                .map(|p| PaletteFile {
+                    id: p.id.clone(),
+                    name: p.name.clone(),
+                    background: to_hex(p.background),
+                    surface: to_hex(p.surface),
+                    accent: to_hex(p.accent),
+                    text: to_hex(p.text),
+                })
+                .collect(),
+        };
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(&file).map_err(std::io::Error::other)?)?;
+        std::fs::rename(&tmp, path)
+    }
+
+    pub fn apply(&mut self, id: &str) -> bool {
+        match Self::find(&self.custom, id) {
+            Some(p) => {
+                self.active = p;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Cria (id vazio) ou atualiza uma paleta do usuário e passa a usá-la.
+    pub fn put(&mut self, mut p: Palette) -> Palette {
+        if p.id.is_empty() {
+            let mut n = crate::library::now();
+            while self.custom.iter().any(|c| c.id == format!("{CUSTOM_PREFIX}{n:x}")) {
+                n += 1;
+            }
+            p.id = format!("{CUSTOM_PREFIX}{n:x}");
+        }
+        match self.custom.iter_mut().find(|c| c.id == p.id) {
+            Some(c) => *c = p.clone(),
+            None => self.custom.push(p.clone()),
+        }
+        self.active = p.clone();
+        p
+    }
+
+    /// Apaga uma do usuário; se estava em uso, volta pra Grafite.
+    pub fn delete(&mut self, id: &str) {
+        self.custom.retain(|p| p.id != id);
+        if self.active.id == id {
+            self.active = presets().remove(0);
+        }
+    }
+
+    /// "Minha paleta N" com o menor N livre.
+    pub fn default_name(&self) -> String {
+        (1..).map(|n| format!("Minha paleta {n}")).find(|name| self.custom.iter().all(|p| &p.name != name)).unwrap()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hsv_round_trip_and_issues() {
+        for c in [0x2D57C8, 0x101216, 0xFF8F57, 0xFFFFFF, 0x000000, 0x62D6A0] {
+            let [h, s, v] = to_hsv(c);
+            assert_eq!(from_hsv(h, s, v), c, "{c:06X}");
+        }
+        assert!(presets().iter().all(|p| !issues(p).iter().any(|i| i.blocks_save())));
+        let bad = presets()[0].clone().with(Slot::Text, 0x15171B);
+        assert_eq!(issues(&bad)[0], Issue::TextUnreadable);
+        let dim = presets()[0].clone().with(Slot::Accent, 0x202228);
+        assert!(issues(&dim).contains(&Issue::FocusHardToSee));
+    }
+
+    #[test]
+    fn store_round_trip() {
+        let file = std::env::temp_dir().join(format!("anyconsole-theme-{}.json", std::process::id()));
+        std::fs::write(&file, "preset:ember").unwrap();
+        let mut st = Store::load(&file);
+        assert_eq!(st.active.id, "preset:ember", "formato antigo");
+        assert_eq!(st.default_name(), "Minha paleta 1");
+        let mine = st.put(Palette { id: String::new(), name: st.default_name(), ..presets()[1].clone() });
+        assert!(mine.id.starts_with(CUSTOM_PREFIX));
+        st.save(&file).unwrap();
+        let back = Store::load(&file);
+        assert_eq!(back.active, mine);
+        assert_eq!(back.custom, vec![mine.clone()]);
+        assert_eq!(back.default_name(), "Minha paleta 2");
+        let mut back = back;
+        back.delete(&mine.id);
+        assert_eq!(back.active.id, "preset:graphite");
+        std::fs::remove_file(&file).unwrap();
+    }
 
     fn rgb(c: Color) -> Rgb {
         let [r, g, b, _] = c.into_rgba8();

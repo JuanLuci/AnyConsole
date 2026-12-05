@@ -1,0 +1,150 @@
+//! Biblioteca: o jogo em destaque parado em cima e as fileiras rolando
+//! embaixo (a em foco encosta no topo, ver `App::scroll_to_focus`).
+
+use iced::widget::{Space, button, column, container, image, row, scrollable, stack};
+use iced::{Alignment, Color, Length, Padding};
+
+use super::{El, Kind, action, alpha, label};
+use crate::app::{self, App, Target};
+use crate::catalog;
+use crate::icons::Icon;
+use crate::library::{self, Game};
+use crate::style::{self, BOLD, EXTRA_BOLD, MEDIUM, size};
+
+/// Altura de uma fileira (título, tile com contorno, nome) e passo de um
+/// tile na horizontal, pra rolar até o foco sem medir o layout.
+pub const ROW_HEIGHT: f32 = 180.0;
+const TILE_GAP: f32 = 16.0;
+pub const TILE_PITCH: f32 = style::TILE.0 + 6.0 + TILE_GAP;
+pub const ROWS_ID: &str = "rows";
+const ART: (f32, f32) = (352.0, 198.0);
+
+pub fn row_id(i: usize) -> iced::widget::Id {
+    iced::widget::Id::from(format!("row-{i}"))
+}
+
+pub fn view(app: &App) -> El<'_> {
+    let c = app.colors;
+    if app.cores.is_empty() {
+        return empty_state(
+            app,
+            "Instale seu primeiro core",
+            "Cada emulador é uma DLL libretro à parte, que roda no próprio processo. Coloque uma (ex.: mgba_libretro.dll) na pasta \"cores\" ao lado do AnyConsole ou em %APPDATA%\\AnyConsole\\cores.".into(),
+            action(app, Target::Rescan, Some(Icon::Refresh), "Procurar de novo", Kind::Primary),
+        );
+    }
+    if app.library.games.is_empty() {
+        let exts: Vec<String> = catalog::extensions(&app.cores).iter().map(|e| format!(".{e}")).collect();
+        return empty_state(
+            app,
+            "Adicione seu primeiro jogo",
+            format!("Escolha um arquivo ou arraste pra janela. Os cores instalados abrem {}.", exts.join(" ")),
+            action(app, Target::AddGame, Some(Icon::Add), "Adicionar jogo", Kind::Primary),
+        );
+    }
+
+    let header: El = match app.featured() {
+        Some(g) => hero(app, g),
+        None => Space::new().into(),
+    };
+    let mut rows = column![];
+    for (i, (name, games)) in app.rows().into_iter().enumerate() {
+        let tiles = row(games.into_iter().map(|g| tile(app, g))).spacing(TILE_GAP);
+        rows = rows.push(
+            column![
+                label(name, size::HEADING, BOLD, c.text),
+                scrollable(tiles).id(row_id(i)).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new().width(0).scroller_width(0))),
+            ]
+            .spacing(10)
+            .height(ROW_HEIGHT),
+        );
+    }
+    let list = scrollable(rows.padding(Padding { bottom: 32.0, ..Padding::ZERO }))
+        .id(ROWS_ID)
+        .direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(0).scroller_width(0)))
+        .height(Length::Fill)
+        .width(Length::Fill);
+    column![header, list].spacing(24).padding(Padding { top: 28.0, right: style::MARGIN, bottom: 0.0, left: style::MARGIN }).into()
+}
+
+fn empty_state<'a>(app: &App, title: &'a str, body: String, button: El<'a>) -> El<'a> {
+    let c = app.colors;
+    let col = column![
+        iced::widget::svg(crate::icons::handle(Icon::Illustration))
+            .width(240)
+            .height(140)
+            .style(move |_, _| iced::widget::svg::Style { color: Some(c.text_muted) }),
+        Space::new().height(12),
+        label(title, size::TITLE, EXTRA_BOLD, c.text),
+        label(body, size::BODY, MEDIUM, c.text_secondary).width(520).center(),
+        Space::new().height(8),
+        button,
+    ]
+    .spacing(10)
+    .align_x(Alignment::Center);
+    container(col).center(Length::Fill).into()
+}
+
+/// Texto do destaque (overline, título, core) com opacidade `a`.
+fn hero_text<'a>(app: &'a App, g: &'a Game, a: f32) -> El<'a> {
+    let c = app.colors;
+    let console = catalog::console(&g.console);
+    let overline = format!("{} · {}", console.short, library::played_ago(g.last_played, library::now())).to_uppercase();
+    column![
+        label(overline, size::OVERLINE, BOLD, alpha(c.text_secondary, a)),
+        label(g.title.as_str(), size::DISPLAY, EXTRA_BOLD, alpha(c.text, a)),
+        label(app.core_name(&g.core), size::BODY, MEDIUM, alpha(c.text_secondary, a)),
+    ]
+    .spacing(6)
+    .into()
+}
+
+fn hero_art<'a>(app: &'a App, g: &'a Game, a: f32) -> El<'a> {
+    match app.covers.get(&g.title) {
+        Some(h) => image(h.clone()).width(ART.0).height(ART.1).border_radius(style::RADIUS_PANEL).opacity(a).into(),
+        None => Space::new().width(ART.0).height(ART.1).into(),
+    }
+}
+
+fn hero<'a>(app: &'a App, g: &'a Game) -> El<'a> {
+    // Troca do destaque: cross-fade de 220 ms no texto e na arte.
+    let t = app::progress(app.now, app.hero_at, app::HERO_FADE);
+    let prev = app.hero_prev.as_ref().and_then(|p| app.game(p)).filter(|_| t < 1.0);
+    let (text, art): (El, El) = match prev {
+        Some(p) => (stack![hero_text(app, p, 1.0 - t), hero_text(app, g, t)].into(), stack![hero_art(app, p, 1.0 - t), hero_art(app, g, t)].into()),
+        None => (hero_text(app, g, 1.0), hero_art(app, g, 1.0)),
+    };
+    let play = if g.last_played.is_some() { "Continuar" } else { "Jogar" };
+    let buttons = row![
+        action(app, Target::Play, Some(Icon::Play), play, Kind::Primary),
+        action(app, Target::Details, Some(Icon::Info), "Detalhes", Kind::Ghost),
+    ]
+    .spacing(8);
+    let texts = column![text, Space::new().height(8), buttons].width(Length::Fill);
+    row![texts, art].spacing(24).align_y(Alignment::Center).into()
+}
+
+fn tile<'a>(app: &'a App, g: &'a Game) -> El<'a> {
+    let c = app.colors;
+    let t = Target::Tile(g.path.clone());
+    // Em foco: o tile do cursor, ou (sem teclado) o do destaque.
+    let focused = app.focused(&t) || (app.cursor.is_none() && app.selected.as_ref() == Some(&g.path));
+    let (w, h) = style::TILE;
+    let art: El = match app.covers.get(&g.title) {
+        Some(handle) => image(handle.clone()).width(w).height(h).border_radius(style::RADIUS_TILE).into(),
+        None => Space::new().width(w).height(h).into(),
+    };
+    let short = catalog::console(&g.console).short;
+    let cover = stack![
+        art,
+        container(label(short, size::OVERLINE, BOLD, Color { a: 0.75, ..Color::WHITE })).width(w).height(h).align_y(Alignment::End).padding(10),
+    ];
+    column![
+        button(cover).on_press(app::Message::Click(t)).padding(3).style(style::tile(c, focused)),
+        container(label(g.title.as_str(), size::LABEL, if focused { BOLD } else { MEDIUM }, if focused { c.text } else { c.text_secondary }))
+            .width(w)
+            .padding(Padding { left: 3.0, ..Padding::ZERO }),
+    ]
+    .spacing(6)
+    .into()
+}

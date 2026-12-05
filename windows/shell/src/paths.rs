@@ -29,6 +29,12 @@ pub fn states_dir() -> PathBuf {
     data_dir().join("states")
 }
 
+/// Pasta de cores do usuário (sempre gravável, ao contrário da do exe
+/// quando ele fica em Arquivos de Programas).
+pub fn user_cores_dir() -> PathBuf {
+    data_dir().join("cores")
+}
+
 fn exe_dir() -> PathBuf {
     std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_else(|| PathBuf::from("."))
 }

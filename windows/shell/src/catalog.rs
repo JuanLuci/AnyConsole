@@ -109,6 +109,12 @@ pub fn match_core<'a>(cores: &'a [Core], path: &Path) -> Option<(&'a Core, &'sta
     })
 }
 
+/// Todos os cores instalados que abrem `path` (pra escolher ou trocar).
+pub fn candidates<'a>(cores: &'a [Core], path: &Path) -> Vec<&'a Core> {
+    let ext = extension(path);
+    cores.iter().filter(|c| spec(c.file).is_some_and(|s| s.exts.iter().any(|(e, _)| *e == ext))).collect()
+}
+
 /// Extensões que os cores instalados abrem (pro estado vazio e o seletor).
 pub fn extensions(cores: &[Core]) -> Vec<&'static str> {
     let mut v: Vec<&str> = cores.iter().filter_map(|c| spec(c.file)).flat_map(|s| s.exts.iter().map(|(e, _)| *e)).collect();

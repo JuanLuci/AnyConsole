@@ -129,6 +129,8 @@ pub struct Shared {
     pub paused: AtomicBool,
     /// Select + Start no controle, ou Esc: abrir o menu do jogo.
     pub menu: AtomicBool,
+    /// A interface está animando: mandar ticks a 60 Hz.
+    pub tick: AtomicBool,
 }
 
 fn write(channel: &Channel, port: usize, buttons: u32) {
