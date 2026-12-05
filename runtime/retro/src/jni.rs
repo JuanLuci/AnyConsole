@@ -56,7 +56,7 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_setSurface(
     surface: jobject,
 ) {
     // SAFETY: surface é um android.view.Surface (ou null) vindo do Kotlin.
-    let window = if surface.is_null() { None } else { unsafe { Window::from_surface(env, surface) } };
+    let window = if surface.is_null() { None } else { unsafe { Window::from_surface(env, surface, host::capture()) } };
     host::set_window(window);
 }
 
@@ -109,6 +109,20 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_loadState(
         buf
     };
     host::load_state(&bytes) as jboolean
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_setOption(
+    env: *mut JNIEnv,
+    _: jclass,
+    key: jstring,
+    value: jstring,
+) {
+    // SAFETY: argumentos da chamada JNI.
+    let (Some(key), Some(value)) = (unsafe { to_cstring(env, key) }, unsafe { to_cstring(env, value) }) else {
+        return;
+    };
+    host::set_option(&key.to_string_lossy(), &value.to_string_lossy());
 }
 
 #[unsafe(no_mangle)]

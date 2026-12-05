@@ -21,6 +21,8 @@ pub struct Window {
     surface_h: u32,
     /// Geometria atual do buffer (largura, altura, formato da janela).
     geometry: (i32, i32, i32),
+    /// Surface de captura (ImageReader RGBX_8888): sem tarjas e sempre RGBX.
+    capture: bool,
 }
 
 // SAFETY: ANativeWindow é thread-safe; o acesso é serializado pelo Mutex do host.
@@ -30,13 +32,13 @@ unsafe impl Send for Window {}
 #[cfg(target_os = "android")]
 impl Window {
     /// SAFETY: `env` e `surface` vêm de uma chamada JNI em andamento.
-    pub unsafe fn from_surface(env: *mut jni_sys::JNIEnv, surface: jni_sys::jobject) -> Option<Window> {
+    pub unsafe fn from_surface(env: *mut jni_sys::JNIEnv, surface: jni_sys::jobject, capture: bool) -> Option<Window> {
         let ptr = unsafe { ANativeWindow_fromSurface(env, surface) };
         if ptr.is_null() {
             return None;
         }
         let (w, h) = unsafe { (ANativeWindow_getWidth(ptr), ANativeWindow_getHeight(ptr)) };
-        Some(Window { ptr, surface_w: w.max(1) as u32, surface_h: h.max(1) as u32, geometry: (0, 0, 0) })
+        Some(Window { ptr, surface_w: w.max(1) as u32, surface_h: h.max(1) as u32, geometry: (0, 0, 0), capture })
     }
 
     /// Desenha um frame. `pitch` é em bytes, como em libretro.
@@ -44,9 +46,13 @@ impl Window {
         if data.is_null() || width == 0 || height == 0 {
             return;
         }
-        let (buf_w, buf_h) = letterbox(width, height, self.surface_w, self.surface_h);
-        let window_format =
-            if pixel_format == PIXEL_FORMAT_XRGB8888 { WINDOW_FORMAT_RGBX_8888 } else { WINDOW_FORMAT_RGB_565 };
+        let (buf_w, buf_h) =
+            if self.capture { (width, height) } else { letterbox(width, height, self.surface_w, self.surface_h) };
+        let window_format = if self.capture || pixel_format == PIXEL_FORMAT_XRGB8888 {
+            WINDOW_FORMAT_RGBX_8888
+        } else {
+            WINDOW_FORMAT_RGB_565
+        };
         let geometry = (buf_w as i32, buf_h as i32, window_format);
 
         // SAFETY: ptr é uma janela válida até Drop; os acessos ao buffer
@@ -66,6 +72,7 @@ impl Window {
             }
 
             let bpp = if window_format == WINDOW_FORMAT_RGBX_8888 { 4 } else { 2 };
+            let wide = bpp == 4; // destino RGBX: formatos de 16 bits são expandidos
             let dst_stride = buffer.stride as usize * bpp;
             let dst = buffer.bits as *mut u8;
             // Tarjas: zera o buffer inteiro (é pequeno: tamanho do frame do core).
@@ -78,7 +85,17 @@ impl Window {
                 let s = src.add(y * pitch);
                 let d = dst.add((y0 + y) * dst_stride + x0 * bpp);
                 match pixel_format {
-                    PIXEL_FORMAT_RGB565 => core::ptr::copy_nonoverlapping(s, d, width as usize * 2),
+                    PIXEL_FORMAT_RGB565 if !wide => core::ptr::copy_nonoverlapping(s, d, width as usize * 2),
+                    PIXEL_FORMAT_RGB565 | PIXEL_FORMAT_0RGB1555 if wide => {
+                        let s = s as *const u16;
+                        let d = d as *mut u32;
+                        let is565 = pixel_format == PIXEL_FORMAT_RGB565;
+                        for x in 0..width as usize {
+                            let p = s.add(x).read_unaligned();
+                            let p = if is565 { p } else { rgb1555_to_565(p) };
+                            d.add(x).write_unaligned(rgb565_to_rgbx(p));
+                        }
+                    }
                     PIXEL_FORMAT_XRGB8888 => {
                         let s = s as *const u32;
                         let d = d as *mut u32;
@@ -126,6 +143,16 @@ pub fn xrgb8888_to_rgbx(p: u32) -> u32 {
     0xFF00_0000 | ((p & 0xFF) << 16) | (p & 0xFF00) | ((p >> 16) & 0xFF)
 }
 
+/// RGB565 pra RGBX_8888 (bytes R,G,B,X), replicando os bits altos nos baixos.
+#[inline]
+pub fn rgb565_to_rgbx(p: u16) -> u32 {
+    let r = ((p >> 11) & 0x1F) as u32;
+    let g = ((p >> 5) & 0x3F) as u32;
+    let b = (p & 0x1F) as u32;
+    let (r, g, b) = ((r << 3) | (r >> 2), (g << 2) | (g >> 4), (b << 3) | (b >> 2));
+    0xFF00_0000 | (b << 16) | (g << 8) | r
+}
+
 #[inline]
 pub fn rgb1555_to_565(p: u16) -> u16 {
     let r = (p >> 10) & 0x1F;
@@ -161,5 +188,8 @@ mod tests {
         assert_eq!(rgb1555_to_565(0x7FFF), 0xFFFF);
         assert_eq!(rgb1555_to_565(0x0000), 0x0000);
         assert_eq!(rgb1555_to_565(0x7C00), 0xF800); // vermelho puro
+        assert_eq!(rgb565_to_rgbx(0xF800), 0xFF0000FF); // vermelho: byte R primeiro
+        assert_eq!(rgb565_to_rgbx(0xFFFF), 0xFFFFFFFF);
+        assert_eq!(rgb565_to_rgbx(0x0000), 0xFF000000);
     }
 }

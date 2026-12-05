@@ -15,13 +15,18 @@ import android.view.Surface;
 interface ICore {
     // ---- Constantes compartilhadas (geradas pra Java, Kotlin e C++/NDK) ----
 
-    const int API_VERSION = 1;
+    const int API_VERSION = 2;
 
     const String ACTION = "com.anyconsole.CORE";
 
     // Chaves de <meta-data> dentro do <service> do core.
     const String META_CONSOLE = "com.anyconsole.core.CONSOLE";       // ex.: "ps2", "gba"
     const String META_EXTENSIONS = "com.anyconsole.core.EXTENSIONS"; // ex.: "iso,chd,bin" ou "*"
+
+    // Chaves de setOption (API_VERSION 2) definidas pelo contrato.
+    const String OPTION_AUDIO = "anyconsole.audio";
+    const String OPTION_THROTTLE = "anyconsole.throttle";
+    const String OPTION_CAPTURE = "anyconsole.capture";
 
     // Bitmask de botões do canal de input (InputChannel / anyconsole_ipc.h).
     const int BUTTON_UP     = 1;
@@ -63,4 +68,15 @@ interface ICore {
     // InputChannel.open() (Kotlin) ou aci_input_open() (C), lê uma vez por
     // frame, e fecha este descritor. Nenhuma chamada binder por evento.
     void setInputChannel(in ParcelFileDescriptor channel);
+
+    // ---- API_VERSION 2 ----
+
+    // Opção chave/valor, chamada antes de loadGame. Chaves "anyconsole.*" são
+    // do contrato (abaixo); as outras vão pro core (ex.: opções de core
+    // libretro, "mgba_skip_bios" = "ON"). Chave desconhecida é ignorada.
+    //   anyconsole.audio    "on" (padrão) | "off": sem saída de som
+    //   anyconsole.throttle "on" (padrão) | "off": roda o mais rápido possível
+    //   anyconsole.capture  "off" (padrão) | "on": a Surface é de captura
+    //                       (ImageReader RGBX_8888): frame sem tarjas, sempre RGBX
+    void setOption(String key, String value);
 }

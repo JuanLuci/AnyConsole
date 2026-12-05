@@ -13,6 +13,7 @@
 #![allow(clippy::missing_safety_doc)]
 
 pub mod resample;
+pub mod options;
 pub mod retro;
 pub mod ring;
 pub mod video;

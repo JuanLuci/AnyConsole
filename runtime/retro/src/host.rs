@@ -22,6 +22,7 @@ use anyconsole_ipc::{Channel, PORTS, PadState};
 
 use crate::android::*;
 use crate::audio::Audio;
+use crate::options::*;
 use crate::retro::*;
 use crate::video::Window;
 
@@ -121,6 +122,8 @@ static IO: Io = Io {
 };
 
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
+/// Opções do shell e variáveis do core. Ver options.rs.
+static OPTIONS: Mutex<Option<Options>> = Mutex::new(None);
 static THREAD: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 /// (pasta de sistema/BIOS, pasta de saves). Ponteiros entregues ao core
@@ -131,10 +134,16 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+fn with_options<R>(f: impl FnOnce(&mut Options) -> R) -> R {
+    f(lock(&OPTIONS).get_or_insert_with(Options::default))
+}
+
 // ---- API usada pelo JNI ----
 
 pub fn load(lib_name: &CStr, system_dir: &CStr, save_dir: &CStr, rom_fd: c_int) -> Result<(), String> {
-    unload();
+    // Troca de jogo: encerra a sessão anterior mas fica com a Surface e o
+    // canal de input, que o shell pode ter entregue antes do loadGame.
+    stop_session();
     let (system_dir, save_dir) = DIRS.get_or_init(|| (system_dir.to_owned(), save_dir.to_owned()));
     for dir in [system_dir, save_dir] {
         let _ = std::fs::create_dir_all(dir.to_string_lossy().as_ref());
@@ -148,6 +157,7 @@ pub fn load(lib_name: &CStr, system_dir: &CStr, save_dir: &CStr, rom_fd: c_int) 
             return Err(format!("core usa a API libretro {api}, esperado {API_VERSION}"));
         }
         IO.pixel_format.store(PIXEL_FORMAT_0RGB1555, Relaxed);
+        with_options(Options::reset_core);
         (lib.set_environment)(environment);
         (lib.set_video_refresh)(video_refresh);
         (lib.set_audio_sample)(audio_sample);
@@ -215,6 +225,12 @@ pub fn load(lib_name: &CStr, system_dir: &CStr, save_dir: &CStr, rom_fd: c_int) 
 }
 
 pub fn unload() {
+    stop_session();
+    lock(&IO.window).take();
+    lock(&IO.input).take();
+}
+
+fn stop_session() {
     RUNNING.store(false, Release);
     if let Some(t) = lock(&THREAD).take() {
         let _ = t.join();
@@ -230,8 +246,6 @@ pub fn unload() {
         // core no fim da sessão, que é o jeito confiável de zerar um core libretro.
     }
     lock(&IO.audio).take();
-    lock(&IO.window).take();
-    lock(&IO.input).take();
 }
 
 pub fn set_window(window: Option<Window>) {
@@ -246,6 +260,15 @@ pub fn set_window(window: Option<Window>) {
             flush_sram(s);
         }
     }
+}
+
+pub fn set_option(key: &str, value: &str) {
+    with_options(|o| o.set(key, value));
+}
+
+/// A Surface atual é de captura (ImageReader)? Ver options.rs.
+pub fn capture() -> bool {
+    with_options(|o| o.capture)
 }
 
 pub fn set_input(channel: Option<Box<Channel>>) {
@@ -279,8 +302,9 @@ fn emu_loop() {
     // O áudio abre aqui e não em load(): load() roda numa thread do binder,
     // atendendo o shell, e o AAudio aberto nela se identifica com o pacote do
     // shell e o uid do plugin. O audioserver recusa essa mistura.
+    let (audio_on, throttle) = with_options(|o| (o.audio, o.throttle));
     let timing = lock(&SESSION).as_ref().map(|s| (s.av.timing.sample_rate, s.av.timing.fps));
-    if let Some((rate, fps)) = timing {
+    if let (Some((rate, fps)), true, true) = (timing, audio_on, throttle) {
         *lock(&IO.audio) = Audio::open(rate, fps);
     }
 
@@ -301,8 +325,9 @@ fn emu_loop() {
         };
         flush_pending_audio();
 
-        // Com áudio, a escrita bloqueante já dita o ritmo. Sem áudio, dorme.
-        if lock(&IO.audio).is_none() {
+        // Com áudio, a espera pela fila já dita o ritmo. Sem áudio, dorme
+        // (a não ser que o shell tenha pedido velocidade máxima).
+        if throttle && lock(&IO.audio).is_none() {
             next += Duration::from_secs_f64(1.0 / if fps > 1.0 { fps } else { 60.0 });
             let now = Instant::now();
             if next > now {
@@ -386,11 +411,65 @@ unsafe extern "C" fn environment(cmd: c_uint, data: *mut c_void) -> bool {
                 None => false,
             },
             ENV_GET_VARIABLE_UPDATE if !data.is_null() => {
-                *(data as *mut bool) = false;
+                *(data as *mut bool) = with_options(Options::take_updated);
                 true
             }
+            // Sem GET_CORE_OPTIONS_VERSION, o core declara as opções com
+            // SET_VARIABLES, que é o que implementamos.
+            ENV_GET_CORE_OPTIONS_VERSION => false,
+            ENV_SET_VARIABLES if !data.is_null() => {
+                let mut var = data as *const RetroVariable;
+                with_options(|o| {
+                    while !(*var).key.is_null() {
+                        if !(*var).value.is_null() {
+                            let key = CStr::from_ptr((*var).key).to_string_lossy();
+                            o.declare(&key, &CStr::from_ptr((*var).value).to_string_lossy());
+                        }
+                        var = var.add(1);
+                    }
+                });
+                true
+            }
+            ENV_GET_VARIABLE if !data.is_null() => {
+                let var = data as *mut RetroVariable;
+                if (*var).key.is_null() {
+                    return false;
+                }
+                let key = CStr::from_ptr((*var).key).to_string_lossy();
+                // O ponteiro aponta pra uma CString guardada nas opções.
+                let value = with_options(|o| o.get(&key).map(|v| v.as_ptr()));
+                (*var).value = value.unwrap_or(core::ptr::null());
+                value.is_some()
+            }
+            ENV_GET_LOG_INTERFACE if !data.is_null() => {
+                (*(data as *mut RetroLogCallback)).log = anyconsole_retro_log;
+                true
+            }
+            ENV_GET_CORE_ASSETS_DIRECTORY if !data.is_null() => match DIRS.get() {
+                Some((system, _)) => {
+                    *(data as *mut *const c_char) = system.as_ptr();
+                    true
+                }
+                None => false,
+            },
+            ENV_GET_LANGUAGE if !data.is_null() => {
+                *(data as *mut c_uint) = 0; // inglês
+                true
+            }
+            ENV_GET_INPUT_BITMASKS => true,
+            ENV_GET_AUDIO_VIDEO_ENABLE if !data.is_null() => {
+                let audio = with_options(|o| o.audio);
+                *(data as *mut c_int) = 1 | if audio { 2 } else { 0 };
+                true
+            }
+            // Aceitas sem fazer nada: informativas pro frontend.
+            ENV_SET_PERFORMANCE_LEVEL
+            | ENV_SET_INPUT_DESCRIPTORS
+            | ENV_SET_SUPPORT_NO_GAME
+            | ENV_SET_CONTROLLER_INFO
+            | ENV_SET_MEMORY_MAPS => true,
             ENV_SET_GEOMETRY | ENV_SET_SYSTEM_AV_INFO | ENV_SHUTDOWN => true,
-            // Opções de core, log, renderização por hardware etc.: ainda não.
+            // Renderização por hardware, rumble, câmera etc.: ainda não.
             _ => false,
         }
     }
@@ -459,4 +538,37 @@ fn cstr_or(p: *const c_char, fallback: &str) -> String {
 
 fn sanitize(name: &str) -> String {
     name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect()
+}
+
+// ---- Tipos e log ----
+
+#[repr(C)]
+struct RetroVariable {
+    key: *const c_char,
+    value: *const c_char,
+}
+
+#[repr(C)]
+struct RetroLogCallback {
+    log: unsafe extern "C" fn(level: c_int, fmt: *const c_char, ...),
+}
+
+unsafe extern "C" {
+    /// csrc/log.c: formata a mensagem (printf) e chama o sink abaixo.
+    fn anyconsole_retro_log(level: c_int, fmt: *const c_char, ...);
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn anyconsole_retro_log_sink(level: c_int, message: *const c_char) {
+    if message.is_null() || level < 1 {
+        return; // RETRO_LOG_DEBUG fica de fora: cores são verborrágicos
+    }
+    // SAFETY: string terminada em zero montada pelo shim.
+    let text = unsafe { CStr::from_ptr(message) }.to_string_lossy();
+    let prio = match level {
+        1 => LOG_INFO,
+        2 => LOG_WARN,
+        _ => LOG_ERROR,
+    };
+    log(prio, &format!("[core] {}", text.trim_end()));
 }

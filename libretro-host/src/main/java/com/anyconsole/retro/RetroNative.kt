@@ -22,5 +22,8 @@ internal object RetroNative {
 
     @JvmStatic external fun loadState(state: ByteArray): Boolean
 
+    /** Opção do shell ou variável do core; vale a partir do próximo load. */
+    @JvmStatic external fun setOption(key: String, value: String)
+
     @JvmStatic external fun unload()
 }

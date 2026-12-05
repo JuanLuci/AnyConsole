@@ -59,6 +59,10 @@ abstract class LibretroCoreService : Service() {
         override fun loadState(state: ByteArray?) {
             if (state != null) RetroNative.loadState(state)
         }
+
+        override fun setOption(key: String?, value: String?) {
+            if (key != null && value != null) RetroNative.setOption(key, value)
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder = binder

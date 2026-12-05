@@ -43,6 +43,9 @@ class TestPatternService : Service() {
                 renderer.frame = ByteBuffer.wrap(state).long
             }
         }
+
+        // Nada a configurar: o padrão de teste não tem som nem opções.
+        override fun setOption(key: String?, value: String?) = Unit
     }
 
     override fun onBind(intent: Intent?): IBinder = binder

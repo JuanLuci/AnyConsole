@@ -1,0 +1,70 @@
+﻿# SPDX-License-Identifier: MIT
+# Roda um jogo no celular sem tela e sem som (HeadlessRunner, build debug do
+# shell) e baixa os frames salvos. Nada aparece na tela do aparelho: dá pra
+# usar com o celular bloqueado.
+#
+#   powershell -ExecutionPolicy Bypass -File tools\headless\run-android.ps1 `
+#       -Rom C:\roms\jogo.gba -Frames 600 -Buttons "60:+B,120:-B" -Dump "59,119" -Out jogo
+#
+# Botões do roteiro com os nomes do ICore (layout Android/Xbox: A embaixo).
+# Num core libretro, A do ICore vira B do RetroPad (posicional).
+param(
+    [Parameter(Mandatory)] [string]$Rom,
+    [int]$Frames = 300,
+    [string]$Buttons = "",
+    [string]$Dump = "",
+    [string]$Out = "run",
+    [string]$Core = "",
+    [string]$Ref = "",
+    [string]$Options = "",
+    [switch]$Throttle,
+    [string]$Dest = "",
+    [string]$Device = ""
+)
+$ErrorActionPreference = "Stop"
+if (-not $Dest) { $Dest = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "out" }
+$adb = Join-Path $env:LOCALAPPDATA "Android\Sdk\platform-tools\adb.exe"
+$pkg = "com.anyconsole"
+$devArgs = if ($Device) { @("-s", $Device) } else { @() }
+
+function Invoke-Adb { & $adb @devArgs @args; if ($LASTEXITCODE) { throw "adb $args falhou" } }
+
+# Copia um arquivo do PC pra files/ do app (passando por /data/local/tmp).
+function Send-ToApp([string]$local, [string]$remote) {
+    $name = Split-Path $local -Leaf
+    Invoke-Adb push $local "/data/local/tmp/$name" | Out-Null
+    $dir = Split-Path $remote -Parent
+    Invoke-Adb shell "run-as $pkg mkdir -p files/$($dir -replace '\\','/') && run-as $pkg cp /data/local/tmp/$name files/$($remote -replace '\\','/') && rm /data/local/tmp/$name"
+}
+
+$romName = Split-Path $Rom -Leaf
+Send-ToApp $Rom "headless/roms/$romName"
+$extra = @("-e", "rom", "headless/roms/$romName", "-e", "frames", "$Frames", "-e", "out", $Out)
+if ($Buttons) { $extra += @("-e", "input", $Buttons) }
+if ($Dump) { $extra += @("-e", "dump", $Dump) }
+if ($Core) { $extra += @("-e", "core", $Core) }
+if ($Options) { $extra += @("-e", "options", "'$Options'") }
+if ($Throttle) { $extra += @("-e", "throttle", "on") }
+if ($Ref) {
+    $refName = Split-Path $Ref -Leaf
+    Send-ToApp $Ref "headless/refs/$refName"
+    $extra += @("-e", "ref", "headless/refs/$refName")
+}
+
+$result = & $adb @devArgs shell am instrument -w -r @extra "$pkg/$pkg.shell.debug.HeadlessRunner" 2>&1
+$result | Where-Object { $_ -match "INSTRUMENTATION_STATUS: stream=|^[a-z_]+=|INSTRUMENTATION_CODE|ERRO|TIMEOUT|core |tempo=|frames=|diferencas" } |
+    ForEach-Object { $_ -replace "^INSTRUMENTATION_(STATUS|RESULT): stream=", "" }
+
+# Baixa os PNGs e o resumo (cmd /c: o redirecionamento do PowerShell estraga binário).
+$localDir = Join-Path $Dest $Out
+New-Item -ItemType Directory -Force $localDir | Out-Null
+$files = & $adb @devArgs shell "run-as $pkg ls files/headless/$Out" 2>$null
+foreach ($f in $files) {
+    $f = $f.Trim()
+    if (-not $f) { continue }
+    $target = Join-Path $localDir $f
+    $serial = if ($Device) { "-s $Device " } else { "" }
+    cmd /c "`"$adb`" $serial exec-out run-as $pkg cat files/headless/$Out/$f > `"$target`""
+}
+"saída: $localDir"
+if (($result -join "`n") -match "INSTRUMENTATION_CODE: -1") { exit 0 } else { exit 1 }

@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: MIT
+//! Opções da sessão: as do contrato (`anyconsole.*`, vindas do shell por
+//! `ICore.setOption`) e as variáveis do core libretro (SET_VARIABLES /
+//! GET_VARIABLE).
+//!
+//! Cores modernos declaram opções com SET_CORE_OPTIONS(_V2), mas todos os que
+//! usam o `libretro_core_options.h` caem pra SET_VARIABLES quando o frontend
+//! responde que não conhece GET_CORE_OPTIONS_VERSION. É o que fazemos.
+
+use std::collections::HashMap;
+use std::ffi::{CStr, CString};
+
+pub const ENV_SET_PERFORMANCE_LEVEL: u32 = 8;
+pub const ENV_SET_INPUT_DESCRIPTORS: u32 = 11;
+pub const ENV_GET_VARIABLE: u32 = 15;
+pub const ENV_SET_VARIABLES: u32 = 16;
+pub const ENV_SET_SUPPORT_NO_GAME: u32 = 18;
+pub const ENV_GET_LOG_INTERFACE: u32 = 27;
+pub const ENV_GET_CORE_ASSETS_DIRECTORY: u32 = 30;
+pub const ENV_SET_CONTROLLER_INFO: u32 = 35;
+pub const ENV_SET_MEMORY_MAPS: u32 = 36 | 0x10000; // EXPERIMENTAL
+pub const ENV_GET_LANGUAGE: u32 = 39;
+pub const ENV_GET_AUDIO_VIDEO_ENABLE: u32 = 47 | 0x10000; // EXPERIMENTAL
+pub const ENV_GET_INPUT_BITMASKS: u32 = 51 | 0x10000; // EXPERIMENTAL
+pub const ENV_GET_CORE_OPTIONS_VERSION: u32 = 52;
+
+/// Variável declarada pelo core: "Descrição; valor1|valor2|...".
+struct Variable {
+    default: String,
+    values: Vec<String>,
+}
+
+pub struct Options {
+    /// Sem saída de som (testes, modo silencioso).
+    pub audio: bool,
+    /// Segura a emulação na velocidade real.
+    pub throttle: bool,
+    /// Surface de captura: sem tarjas e sempre RGBX_8888.
+    pub capture: bool,
+    /// Valores pedidos pelo shell pra variáveis do core.
+    overrides: HashMap<String, String>,
+    declared: HashMap<String, Variable>,
+    /// Valor entregue ao core por GET_VARIABLE. O ponteiro precisa
+    /// continuar válido depois da chamada, então a CString mora aqui.
+    answers: HashMap<String, CString>,
+    updated: bool,
+}
+
+impl Default for Options {
+    fn default() -> Options {
+        Options {
+            audio: true,
+            throttle: true,
+            capture: false,
+            overrides: HashMap::new(),
+            declared: HashMap::new(),
+            answers: HashMap::new(),
+            updated: false,
+        }
+    }
+}
+
+fn on(value: &str) -> bool {
+    matches!(value.trim().to_ascii_lowercase().as_str(), "on" | "true" | "1" | "yes")
+}
+
+impl Options {
+    /// Opção vinda do shell.
+    pub fn set(&mut self, key: &str, value: &str) {
+        match key {
+            "anyconsole.audio" => self.audio = on(value),
+            "anyconsole.throttle" => self.throttle = on(value),
+            "anyconsole.capture" => self.capture = on(value),
+            _ if key.starts_with("anyconsole.") => {} // chave futura do contrato
+            _ => {
+                self.overrides.insert(key.to_owned(), value.to_owned());
+                self.updated = true;
+            }
+        }
+    }
+
+    /// SET_VARIABLES: o core declara uma variável. Redeclarar substitui.
+    pub fn declare(&mut self, key: &str, spec: &str) {
+        let values_part = spec.split_once("; ").map(|(_, v)| v).unwrap_or(spec);
+        let values: Vec<String> = values_part.split('|').map(str::to_owned).collect();
+        let default = values.first().cloned().unwrap_or_default();
+        self.declared.insert(key.to_owned(), Variable { default, values });
+    }
+
+    /// GET_VARIABLE: o valor pedido pelo shell, se for um dos aceitos pelo
+    /// core; senão o padrão do core.
+    pub fn get(&mut self, key: &str) -> Option<&CStr> {
+        let value = match (self.overrides.get(key), self.declared.get(key)) {
+            (Some(v), Some(var)) if var.values.iter().any(|x| x == v) => v.clone(),
+            (Some(v), None) => v.clone(),
+            (_, Some(var)) => var.default.clone(),
+            (None, None) => return None,
+        };
+        let c = CString::new(value).ok()?;
+        self.answers.insert(key.to_owned(), c);
+        self.answers.get(key).map(|c| c.as_c_str())
+    }
+
+    /// GET_VARIABLE_UPDATE: mudou alguma variável desde a última consulta?
+    pub fn take_updated(&mut self) -> bool {
+        std::mem::take(&mut self.updated)
+    }
+
+    /// Nova sessão: esquece o que o core anterior declarou.
+    pub fn reset_core(&mut self) {
+        self.declared.clear();
+        self.answers.clear();
+        self.updated = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn contract_options_toggle_flags() {
+        let mut o = Options::default();
+        assert!(o.audio && o.throttle && !o.capture);
+        o.set("anyconsole.audio", "off");
+        o.set("anyconsole.throttle", "OFF");
+        o.set("anyconsole.capture", "on");
+        assert!(!o.audio && !o.throttle && o.capture);
+        o.set("anyconsole.futuro", "x");
+        assert!(!o.take_updated(), "chave do contrato não é variável do core");
+    }
+
+    #[test]
+    fn core_variables_use_default_until_overridden() {
+        let mut o = Options::default();
+        o.declare("mgba_skip_bios", "Pular a BIOS; OFF|ON");
+        assert_eq!(o.get("mgba_skip_bios").unwrap().to_str().unwrap(), "OFF");
+        o.set("mgba_skip_bios", "ON");
+        assert!(o.take_updated());
+        assert!(!o.take_updated());
+        assert_eq!(o.get("mgba_skip_bios").unwrap().to_str().unwrap(), "ON");
+    }
+
+    #[test]
+    fn invalid_override_falls_back_to_default() {
+        let mut o = Options::default();
+        o.declare("x", "X; a|b");
+        o.set("x", "c");
+        assert_eq!(o.get("x").unwrap().to_str().unwrap(), "a");
+        assert!(o.get("nao_declarada").is_none());
+    }
+}

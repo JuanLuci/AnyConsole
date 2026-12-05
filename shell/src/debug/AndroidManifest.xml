@@ -12,4 +12,13 @@
             android:exported="true"
             tools:replace="android:exported" />
     </application>
+
+    <!-- Testes sem tela nem som (shell/src/debug/.../HeadlessRunner.kt):
+         adb shell am instrument -w -r -e rom headless/roms/x.gba
+           com.anyconsole/com.anyconsole.shell.debug.HeadlessRunner
+         Ou pelo PC: tools/headless/run-android.ps1 -->
+    <instrumentation
+        android:name="com.anyconsole.shell.debug.HeadlessRunner"
+        android:label="AnyConsole headless"
+        android:targetPackage="com.anyconsole" />
 </manifest>
