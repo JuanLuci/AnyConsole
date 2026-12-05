@@ -24,18 +24,21 @@ O diferencial não está em juntar os cores (isso qualquer um faz). Está na **c
   - Só `arm64-v8a` (e `x86_64` opcional, pra ChromeOS). A Play entrega a ABI certa via App Bundle.
 - **Windows**: cada core é um executável separado, com IPC por named pipes e shared memory pro frame. No Windows usamos o emulador upstream (PCSX2, RPCS3, Xenia Canary) em vez dos forks de Android. Emulação de PC Windows sai do escopo, porque o jogo já roda nativo.
 
-Esboço do contrato AIDL:
+Contrato AIDL atual (fonte: [`core-api/.../ICore.aidl`](../core-api/src/main/aidl/com/anyconsole/core/ICore.aidl)):
 
-```kotlin
-// ICore.aidl
+```
 interface ICore {
+    int getApiVersion();
     void loadGame(in ParcelFileDescriptor rom);
     void setSurface(in Surface surface);
-    void sendInput(int port, int buttons, float lx, float ly);
     byte[] saveState();
     void loadState(in byte[] state);
+    void setInputChannel(in ParcelFileDescriptor channel);
 }
 ```
+
+- **Input por shared memory** ([`runtime/ipc`](../runtime/ipc), Rust, MIT): o shell cria uma região ashmem, escreve o estado do controle a cada evento (seqlock, sem syscall) e entrega o fd ao core em `setInputChannel`, travado em somente leitura. O core lê uma vez por frame com `InputChannel` (Kotlin) ou `anyconsole_ipc.h` (C/C++). Nenhuma chamada binder por evento.
+- **Por que Kotlin na interface e Rust embaixo**: a interface Android precisa das APIs Java do sistema (PackageManager, bindService, seletor de arquivo, Play Billing), e o shell não está no caminho do frame. Rust fica com o que roda a cada frame ou evento e com o que vai ser compartilhado com o Windows (IPC, perfis por aparelho).
 
 ### Distribuição
 - **Play Store**: o shell e cada core são apps da loja. Driver Turnip é **importado pelo usuário** pelo seletor de arquivos. O app recomenda qual driver usar e linka a release, mas não baixa sozinho (política da Play contra baixar código executável de fora da loja).
@@ -101,6 +104,8 @@ Licenças marcadas "conferir": abrir o arquivo LICENSE do repositório antes de 
 - Conferir as licenças de Mupen64Plus, shadPS4 e xemu.
 - Registrar a marca "AnyConsole" no INPI quando o projeto crescer (nome definido em 04/12/2026; registro adiado de propósito). Checar antes do primeiro upload na Play, porque o package ID não muda depois.
 - Proteger o bind dos cores: hoje o `Service` do core é exportado sem permissão, então qualquer app pode se conectar. Avaliar permissão `signature` (complica cores de terceiros) ou checagem do chamador com `Binder.getCallingUid()`.
-- Input por shared memory em vez de uma chamada binder por evento (`sendInput`), quando a latência importar.
+- Áudio por shared memory (ring buffer no `runtime/ipc`, mesmo esquema do input).
+- `libanyconsole_ipc.so` tem ~300 KB por causa da std do Rust; dá pra cair pra dezenas de KB com `no_std` se pesar.
+- Build Rust só pra `arm64-v8a`. Adicionar `x86_64` (ChromeOS e emulador do Android Studio) quando precisar: `rustup target add x86_64-linux-android`.
 - Desenhar o formato dos perfis por aparelho e o backend de sync.
 - Passar a combinação Shield + agregação de GPL por alguém de propriedade intelectual antes de lançar.

@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: MIT
+//! Canal de input por shared memory entre o shell e os cores do AnyConsole.
+//!
+//! O shell cria uma região ashmem de [`REGION_SIZE`] bytes, escreve o estado
+//! de cada controle com [`Slot::write`] e passa o fd ao core pelo AIDL
+//! (`ICore.setInputChannel`). O core mapeia a região só pra leitura e consulta
+//! com [`Slot::read`] uma vez por frame.
+//!
+//! Cada porta é protegida por um seqlock: o escritor nunca espera, e o leitor
+//! nunca vê um estado escrito pela metade. Há um escritor por porta (o shell).
+//!
+//! O layout é ABI estável: está espelhado em `core-api/include/anyconsole_ipc.h`.
+//! Mudou o layout, sobe [`VERSION`].
+
+#![allow(clippy::missing_safety_doc)]
+
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering::*, fence};
+
+#[cfg(target_os = "android")]
+mod channel;
+#[cfg(target_os = "android")]
+mod ffi;
+#[cfg(target_os = "android")]
+mod jni;
+mod sys;
+
+#[cfg(target_os = "android")]
+pub use channel::Channel;
+pub use sys::now_ns;
+
+/// "ACI1" em little-endian.
+pub const MAGIC: u32 = u32::from_le_bytes(*b"ACI1");
+pub const VERSION: u32 = 1;
+pub const PORTS: usize = 4;
+/// lx, ly, rx, ry, l2, r2.
+pub const AXES: usize = 6;
+pub const REGION_SIZE: usize = 4096;
+
+/// Quantas vezes o leitor tenta antes de desistir de um frame. Só esgota se o
+/// escritor morrer no meio de uma escrita (seq preso em ímpar).
+const MAX_READ_RETRIES: u32 = 64;
+
+#[repr(C, align(64))]
+#[derive(Default)]
+pub struct Header {
+    pub magic: AtomicU32,
+    pub version: AtomicU32,
+    pub ports: AtomicU32,
+    pub slot_size: AtomicU32,
+}
+
+/// Estado de uma porta. 64 bytes alinhados: cada porta na própria linha de
+/// cache, pra escrita numa não invalidar a leitura de outra.
+#[repr(C, align(64))]
+#[derive(Default)]
+pub struct Slot {
+    seq: AtomicU32,
+    buttons: AtomicU32,
+    time_ns: AtomicU64,
+    axes: [AtomicU32; AXES],
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct InputBlock {
+    pub header: Header,
+    pub slots: [Slot; PORTS],
+}
+
+const _: () = assert!(size_of::<Header>() == 64);
+const _: () = assert!(size_of::<Slot>() == 64);
+const _: () = assert!(size_of::<InputBlock>() <= REGION_SIZE);
+
+/// Estado de um controle. `time_ns` é CLOCK_MONOTONIC do momento da escrita,
+/// o mesmo relógio nos dois processos: o core calcula a latência com ele.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PadState {
+    pub time_ns: u64,
+    pub buttons: u32,
+    pub axes: [f32; AXES],
+}
+
+impl InputBlock {
+    /// Preenche o cabeçalho. A região do ashmem já nasce zerada.
+    pub fn init(&self) {
+        self.header.magic.store(MAGIC, Relaxed);
+        self.header.version.store(VERSION, Relaxed);
+        self.header.ports.store(PORTS as u32, Relaxed);
+        self.header.slot_size.store(size_of::<Slot>() as u32, Relaxed);
+        fence(Release);
+    }
+
+    /// Confere se a região foi criada por uma versão compatível do shell.
+    pub fn is_valid(&self) -> bool {
+        fence(Acquire);
+        self.header.magic.load(Relaxed) == MAGIC
+            && self.header.version.load(Relaxed) == VERSION
+            && self.header.ports.load(Relaxed) as usize == PORTS
+            && self.header.slot_size.load(Relaxed) as usize == size_of::<Slot>()
+    }
+}
+
+impl Slot {
+    /// Só um escritor por porta.
+    pub fn write(&self, state: &PadState) {
+        let seq = self.seq.load(Relaxed);
+        self.seq.store(seq.wrapping_add(1), Relaxed);
+        fence(Release);
+        self.time_ns.store(state.time_ns, Relaxed);
+        self.buttons.store(state.buttons, Relaxed);
+        for (slot, value) in self.axes.iter().zip(state.axes) {
+            slot.store(value.to_bits(), Relaxed);
+        }
+        self.seq.store(seq.wrapping_add(2), Release);
+    }
+
+    /// Lê um estado consistente, ou `None` se o escritor estiver travado no
+    /// meio de uma escrita.
+    pub fn read(&self) -> Option<PadState> {
+        for _ in 0..MAX_READ_RETRIES {
+            let before = self.seq.load(Acquire);
+            if before & 1 == 0 {
+                let mut state = PadState {
+                    time_ns: self.time_ns.load(Relaxed),
+                    buttons: self.buttons.load(Relaxed),
+                    axes: [0.0; AXES],
+                };
+                for (out, slot) in state.axes.iter_mut().zip(&self.axes) {
+                    *out = f32::from_bits(slot.load(Relaxed));
+                }
+                fence(Acquire);
+                if self.seq.load(Relaxed) == before {
+                    return Some(state);
+                }
+            }
+            core::hint::spin_loop();
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+
+    #[test]
+    fn header_roundtrip() {
+        let block = InputBlock::default();
+        assert!(!block.is_valid());
+        block.init();
+        assert!(block.is_valid());
+    }
+
+    #[test]
+    fn write_then_read() {
+        let block = InputBlock::default();
+        let state = PadState { time_ns: 42, buttons: 0b1010, axes: [0.5, -0.25, 1.0, -1.0, 0.0, 0.75] };
+        block.slots[2].write(&state);
+        assert_eq!(block.slots[2].read(), Some(state));
+        assert_eq!(block.slots[0].read(), Some(PadState::default()));
+    }
+
+    #[test]
+    fn stuck_writer_gives_none() {
+        let block = InputBlock::default();
+        block.slots[0].seq.store(1, Relaxed); // escritor "morreu" no meio
+        assert_eq!(block.slots[0].read(), None);
+    }
+
+    /// O escritor grava estados onde todos os campos derivam do mesmo número.
+    /// Se o leitor visse uma escrita pela metade, os campos discordariam.
+    #[test]
+    fn no_torn_reads_under_contention() {
+        let block = Arc::new(InputBlock::default());
+        let done = Arc::new(AtomicBool::new(false));
+
+        let writer = {
+            let block = Arc::clone(&block);
+            let done = Arc::clone(&done);
+            std::thread::spawn(move || {
+                let mut n: u32 = 0;
+                while !done.load(Relaxed) {
+                    n = n.wrapping_add(1);
+                    let f = n as f32;
+                    block.slots[0].write(&PadState { time_ns: n as u64, buttons: n, axes: [f; AXES] });
+                }
+            })
+        };
+
+        let mut consistent = 0u32;
+        for _ in 0..200_000 {
+            if let Some(s) = block.slots[0].read() {
+                assert_eq!(s.time_ns, s.buttons as u64, "leitura rasgada: {s:?}");
+                assert!(s.axes.iter().all(|&a| a == s.buttons as f32), "leitura rasgada: {s:?}");
+                consistent += 1;
+            }
+        }
+        done.store(true, Relaxed);
+        writer.join().unwrap();
+        assert!(consistent > 0);
+    }
+}

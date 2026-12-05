@@ -7,6 +7,7 @@ import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.view.Surface
 import com.anyconsole.core.ICore
+import com.anyconsole.core.InputChannel
 import java.nio.ByteBuffer
 
 /**
@@ -30,8 +31,8 @@ class TestPatternService : Service() {
             renderer.setSurface(surface)
         }
 
-        override fun sendInput(port: Int, buttons: Int, lx: Float, ly: Float) {
-            if (port == 0) renderer.setInput(buttons, lx, ly)
+        override fun setInputChannel(channel: ParcelFileDescriptor?) {
+            channel?.use { renderer.setInput(InputChannel.open(it)) }
         }
 
         override fun saveState(): ByteArray =

@@ -1,0 +1,14 @@
+[package]
+name = "anyconsole-ipc"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Canal de input por shared memory entre o shell do AnyConsole e os cores"
+publish = false
+
+[lib]
+name = "anyconsole_ipc"
+crate-type = ["cdylib", "rlib"]
+
+# Sem dependências de propósito: vai dentro de todo core (inclusive GPL).
+[dependencies]

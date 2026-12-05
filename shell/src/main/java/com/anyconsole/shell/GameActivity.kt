@@ -19,19 +19,24 @@ import androidx.activity.ComponentActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import android.util.Log
 import com.anyconsole.core.ICore
+import com.anyconsole.core.InputChannel
 import java.io.IOException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * Tela de jogo. Conecta no Service do core (outro processo), entrega a ROM
- * e a Surface, e repassa o input.
+ * Tela de jogo. Conecta no Service do core (outro processo), entrega a ROM,
+ * a Surface e o canal de input.
  *
  * Toda chamada ao core passa por [coreThread]: chamadas binder são síncronas
  * e loadGame() pode demorar, então nada disso pode rodar na main thread.
  * Uma thread só também garante a ordem das chamadas.
+ *
+ * O input não usa binder: cada evento é escrito direto na shared memory
+ * ([input]), na main thread, e o core lê uma vez por frame.
  */
 class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnection {
 
@@ -43,9 +48,15 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     private var bound = false
     private lateinit var surfaceView: SurfaceView
 
+    /** Escrito só na main thread. */
+    private var input: InputChannel? = null
     private var buttons = 0
     private var stickX = 0f
     private var stickY = 0f
+    private var rightX = 0f
+    private var rightY = 0f
+    private var l2 = 0f
+    private var r2 = 0f
 
     private val deathRecipient = IBinder.DeathRecipient { runOnUiThread { fail(getString(R.string.core_crashed)) } }
 
@@ -66,6 +77,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
         setContentView(surfaceView)
         surfaceView.requestFocus()
+
+        input = InputChannel.create()
+        if (input == null) Log.e(TAG, "Não foi possível criar o canal de input")
 
         val pkg = intent.getStringExtra(EXTRA_PACKAGE)
         val service = intent.getStringExtra(EXTRA_SERVICE)
@@ -89,6 +103,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             bound = false
         }
         coreThread.shutdown()
+        input?.close()
+        input = null
         super.onDestroy()
     }
 
@@ -105,6 +121,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         core = c
         val rom = intent.data!!
         val currentSurface = surface
+        val inputFd = input?.fileDescriptor()
 
         coreThread.execute {
             try {
@@ -120,13 +137,19 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 }
                 // O binder duplica o descritor pro processo do core; o nosso fecha aqui.
                 pfd.use { c.loadGame(it) }
+                inputFd?.use { c.setInputChannel(it) }
                 if (currentSurface != null) c.setSurface(currentSurface)
             } catch (e: IOException) {
+                Log.w(TAG, "Falha ao abrir a ROM $rom", e)
                 runOnUiThread { fail(getString(R.string.error_rom)) }
             } catch (e: SecurityException) {
+                Log.w(TAG, "Sem permissão pra ROM $rom", e)
                 runOnUiThread { fail(getString(R.string.error_rom)) }
             } catch (e: RemoteException) {
+                Log.w(TAG, "Core morreu durante a inicialização", e)
                 runOnUiThread { fail(getString(R.string.core_crashed)) }
+            } finally {
+                inputFd?.close()
             }
         }
     }
@@ -219,20 +242,24 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         if (event.isFromSource(InputDevice.SOURCE_JOYSTICK) && event.actionMasked == MotionEvent.ACTION_MOVE) {
             stickX = event.getAxisValue(MotionEvent.AXIS_X)
             stickY = event.getAxisValue(MotionEvent.AXIS_Y)
+            rightX = event.getAxisValue(MotionEvent.AXIS_Z)
+            rightY = event.getAxisValue(MotionEvent.AXIS_RZ)
+            // Cada fabricante usa um eixo pros gatilhos; fica com o maior.
+            l2 = maxOf(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE))
+            r2 = maxOf(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS))
             sendInput()
             return true
         }
         return super.onGenericMotionEvent(event)
     }
 
+    /** Escreve na shared memory; o core vê no próximo frame. Sem binder. */
     private fun sendInput() {
-        val b = buttons
-        val x = stickX
-        val y = stickY
-        onCore { it.sendInput(0, b, x, y) }
+        input?.write(0, buttons, stickX, stickY, rightX, rightY, l2, r2)
     }
 
     companion object {
+        private const val TAG = "AnyConsole"
         private const val EXTRA_PACKAGE = "com.anyconsole.extra.CORE_PACKAGE"
         private const val EXTRA_SERVICE = "com.anyconsole.extra.CORE_SERVICE"
 

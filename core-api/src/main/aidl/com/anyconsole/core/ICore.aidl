@@ -23,7 +23,7 @@ interface ICore {
     const String META_CONSOLE = "com.anyconsole.core.CONSOLE";       // ex.: "ps2", "gba"
     const String META_EXTENSIONS = "com.anyconsole.core.EXTENSIONS"; // ex.: "iso,chd,bin" ou "*"
 
-    // Bitmask de botões usado em sendInput(). Layout de controle genérico.
+    // Bitmask de botões do canal de input (InputChannel / anyconsole_ipc.h).
     const int BUTTON_UP     = 1;
     const int BUTTON_DOWN   = 2;
     const int BUTTON_LEFT   = 4;
@@ -55,10 +55,12 @@ interface ICore {
     // shell é destruída: o core deve parar de desenhar e soltar a anterior.
     void setSurface(in Surface surface);
 
-    // Estado do controle na porta `port` (0 = jogador 1). `buttons` é a
-    // máscara BUTTON_*; lx/ly vão de -1.0 a 1.0.
-    void sendInput(int port, int buttons, float lx, float ly);
-
     byte[] saveState();
     void loadState(in byte[] state);
+
+    // Região de shared memory com o estado dos controles, escrita pelo shell
+    // a cada evento e somente leitura pro core. O core abre com
+    // InputChannel.open() (Kotlin) ou aci_input_open() (C), lê uma vez por
+    // frame, e fecha este descritor. Nenhuma chamada binder por evento.
+    void setInputChannel(in ParcelFileDescriptor channel);
 }

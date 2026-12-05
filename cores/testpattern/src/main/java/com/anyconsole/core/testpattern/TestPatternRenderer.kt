@@ -5,24 +5,33 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.view.Surface
+import com.anyconsole.core.InputChannel
 
 /**
- * Desenha a ~60 fps numa Surface que pertence ao processo do shell.
- * A Surface só é trocada/solta com [lock] seguro, nunca no meio de um frame.
+ * Desenha a ~60 fps numa Surface que pertence ao processo do shell e lê o
+ * input da shared memory uma vez por frame, como um emulador faria.
+ *
+ * Surface e canal de input só são trocados com [lock] seguro, nunca no meio
+ * de um frame.
  */
 class TestPatternRenderer {
 
     @Volatile var romSize: Long = -1
     @Volatile var frame: Long = 0
 
-    @Volatile private var buttons = 0
-    @Volatile private var stickX = 0f
-    @Volatile private var stickY = 0f
     @Volatile private var running = true
 
     private val lock = Any()
     private var surface: Surface? = null // protegido por lock
+    private var input: InputChannel? = null // protegido por lock
     private var thread: Thread? = null // protegido por lock
+
+    // Só a thread de render mexe daqui pra baixo.
+    private var buttons = 0
+    private val axes = FloatArray(6)
+    private var lastInputTimeNs = 0L
+    private var lastLatencyUs = -1L
+    private var worstLatencyUs = 0L
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -42,10 +51,11 @@ class TestPatternRenderer {
         }
     }
 
-    fun setInput(buttons: Int, lx: Float, ly: Float) {
-        this.buttons = buttons
-        stickX = lx
-        stickY = ly
+    fun setInput(channel: InputChannel?) {
+        synchronized(lock) {
+            input?.close()
+            input = channel
+        }
     }
 
     fun quit() {
@@ -56,12 +66,17 @@ class TestPatternRenderer {
             thread
         }
         t?.join(500)
+        synchronized(lock) {
+            input?.close()
+            input = null
+        }
     }
 
     private fun loop() {
         while (running) {
             val start = System.nanoTime()
             val drew = synchronized(lock) {
+                pollInput()
                 val s = surface
                 if (s == null || !s.isValid) {
                     false
@@ -84,6 +99,21 @@ class TestPatternRenderer {
             val elapsedMs = (System.nanoTime() - start) / 1_000_000
             val target = if (drew) FRAME_MS else IDLE_MS
             if (elapsedMs < target) Thread.sleep(target - elapsedMs)
+        }
+    }
+
+    /** Chamado com lock seguro, uma vez por frame. */
+    private fun pollInput() {
+        val ch = input ?: return
+        if (!ch.poll(0)) return
+        buttons = ch.buttons
+        for (i in axes.indices) axes[i] = ch.axis(i)
+        val t = ch.timeNs
+        if (t != 0L && t != lastInputTimeNs) {
+            // Evento novo: quanto tempo entre o shell escrever e o core ver.
+            lastInputTimeNs = t
+            lastLatencyUs = (InputChannel.nowNs() - t) / 1000
+            if (lastLatencyUs > worstLatencyUs) worstLatencyUs = lastLatencyUs
         }
     }
 
@@ -115,14 +145,13 @@ class TestPatternRenderer {
         c.drawText("frame $f   ${w.toInt()}x${h.toInt()}", 32f, y, text)
         y += line
         c.drawText(if (romSize >= 0) "ROM: $romSize bytes" else "ROM: -", 32f, y, text)
+        y += line
+        c.drawText(inputLine(), 32f, y, text)
 
-        // Analógico.
+        // Analógicos.
         val r = h * 0.15f
-        val cx = w - r - 48f
-        val cy = h * 0.6f
-        c.drawCircle(cx, cy, r, stroke)
-        fill.color = Color.WHITE
-        c.drawCircle(cx + stickX * r, cy + stickY * r, r * 0.2f, fill)
+        drawStick(c, w - 3 * r - 96f, h * 0.6f, r, axes[InputChannel.AXIS_LX], axes[InputChannel.AXIS_LY])
+        drawStick(c, w - r - 48f, h * 0.6f, r, axes[InputChannel.AXIS_RX], axes[InputChannel.AXIS_RY])
 
         // 16 botões: aceso = pressionado (ordem dos bits BUTTON_*).
         val b = buttons
@@ -133,6 +162,19 @@ class TestPatternRenderer {
             val bx = 32f + i * (box + 8f)
             c.drawRect(bx, top, bx + box, top + box, fill)
         }
+    }
+
+    private fun inputLine(): String = when {
+        input == null -> "input: sem canal"
+        lastLatencyUs < 0 -> "input: shared memory, aguardando evento"
+        else -> "input: shared memory, latência %.2f ms (pior %.2f ms)"
+            .format(lastLatencyUs / 1000f, worstLatencyUs / 1000f)
+    }
+
+    private fun drawStick(c: Canvas, cx: Float, cy: Float, r: Float, sx: Float, sy: Float) {
+        c.drawCircle(cx, cy, r, stroke)
+        fill.color = Color.WHITE
+        c.drawCircle(cx + sx * r, cy + sy * r, r * 0.2f, fill)
     }
 
     private companion object {
