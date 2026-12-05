@@ -6,7 +6,8 @@
 //! Aqui fica só o que não depende de plataforma: opções do core
 //! (SET_VARIABLES / GET_VARIABLE, ver `options.rs`), log do core
 //! (GET_LOG_INTERFACE, pelo shim em `csrc/log.c`), pastas de sistema e de
-//! saves, e os comandos informativos. O que é da plataforma entra por fora:
+//! saves, a interface de arquivos (GET_VFS_INTERFACE, ver `vfs.rs`) e os
+//! comandos informativos. O que é da plataforma entra por fora:
 //! o formato de pixel fica no estado da sessão, que passa o atômico dela pra
 //! [`environment`], e o log vai pra função registrada com [`set_logger`].
 //!
@@ -20,6 +21,7 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::options::Options;
 use crate::retro::*;
+use crate::vfs;
 
 /// Opções do shell e variáveis do core. Ver `options.rs`.
 static OPTIONS: Mutex<Option<Options>> = Mutex::new(None);
@@ -61,7 +63,7 @@ pub fn set_logger(f: fn(Level, &str)) {
     let _ = LOGGER.set(f);
 }
 
-fn log(level: Level, msg: &str) {
+pub(crate) fn log(level: Level, msg: &str) {
     match LOGGER.get() {
         Some(f) => f(level, msg),
         None => eprintln!("{msg}"),
@@ -145,6 +147,8 @@ pub unsafe fn environment(cmd: c_uint, data: *mut c_void, pixel_format: &AtomicU
                 true
             }
             ENV_GET_INPUT_BITMASKS => true,
+            // Arquivos pela nossa VFS: no Android, a ROM sai do fd sem cópia (vfs.rs).
+            ENV_GET_VFS_INTERFACE if !data.is_null() => vfs::get_interface(data.cast()),
             ENV_GET_AUDIO_VIDEO_ENABLE if !data.is_null() => {
                 let audio = with_options(|o| o.audio);
                 *(data as *mut c_int) = 1 | if audio { 2 } else { 0 };
@@ -308,6 +312,19 @@ mod tests {
         assert!(env(ENV_GET_CAN_DUPE, (&raw mut dupe).cast()));
         assert!(dupe);
         assert!(!env(13, core::ptr::null_mut()), "SET_HW_RENDER não é suportado");
+    }
+
+    #[test]
+    fn vfs_interface_is_offered() {
+        let _g = vfs::test_serial();
+        vfs::reset();
+        let mut info = vfs::InterfaceInfo { required_interface_version: 3, iface: core::ptr::null() };
+        assert!(env(ENV_GET_VFS_INTERFACE, (&raw mut info).cast()));
+        assert_eq!(info.required_interface_version, vfs::VERSION);
+        assert!(core::ptr::eq(info.iface, &vfs::INTERFACE));
+        assert!(vfs::requested());
+        assert!(!env(ENV_GET_VFS_INTERFACE, core::ptr::null_mut()));
+        vfs::reset();
     }
 
     #[test]

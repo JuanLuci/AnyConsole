@@ -36,6 +36,7 @@ pub const ENV_GET_CORE_ASSETS_DIRECTORY: c_uint = 30;
 pub const ENV_SET_CONTROLLER_INFO: c_uint = 35;
 pub const ENV_SET_MEMORY_MAPS: c_uint = 36 | 0x10000; // EXPERIMENTAL
 pub const ENV_GET_LANGUAGE: c_uint = 39;
+pub const ENV_GET_VFS_INTERFACE: c_uint = 45 | 0x10000; // EXPERIMENTAL
 pub const ENV_GET_AUDIO_VIDEO_ENABLE: c_uint = 47 | 0x10000; // EXPERIMENTAL
 pub const ENV_GET_INPUT_BITMASKS: c_uint = 51 | 0x10000; // EXPERIMENTAL
 pub const ENV_GET_CORE_OPTIONS_VERSION: c_uint = 52;

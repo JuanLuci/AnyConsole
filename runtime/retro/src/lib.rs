@@ -10,8 +10,9 @@
 //! - input: canal de shared memory do `anyconsole-ipc`, lido em retro_input_poll;
 //! - saves: save state pelo ICore e SRAM em arquivo na pasta de saves.
 //!
-//! O `environment` (opções do core, log, pastas) fica em [`env`], compilado
-//! em todos os alvos: o corehost do Windows (`anyconsole-winhost`) usa o mesmo.
+//! O `environment` (opções do core, log, pastas) fica em [`env`], e a
+//! interface de arquivos do libretro em [`vfs`], compilados em todos os
+//! alvos: o corehost do Windows (`anyconsole-winhost`) usa os mesmos.
 
 #![allow(clippy::missing_safety_doc)]
 
@@ -20,6 +21,7 @@ pub mod options;
 pub mod resample;
 pub mod retro;
 pub mod ring;
+pub mod vfs;
 pub mod video;
 
 #[cfg(target_os = "android")]
