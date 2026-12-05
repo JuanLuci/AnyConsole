@@ -14,6 +14,7 @@ Shell que junta emuladores open source (cada um num processo/APK separado) em An
 | `runtime/ipc` | Crate Rust do canal de input por shared memory; vira `libanyconsole_ipc.so` dentro do `core-api` | MIT |
 | `runtime/retro` | Adaptador libretro em Rust; vira `libanyconsole_retro.so` dentro do `libretro-host` | MIT |
 | `runtime/winhost` | Windows: processo de core (`anyconsole-corehost.exe`) e harness sem tela (`anyconsole-headless.exe`) | MIT |
+| `runtime/testgl` | Core libretro de teste com OpenGL (GL 3.3 core / GLES 3), escrito por nós, pra testar a renderização por hardware | MIT |
 | `libretro-host` | Biblioteca Android que transforma um core libretro em plugin (`LibretroCoreService`) | MIT |
 | `cores/testpattern` | Core de referência que não emula nada (`com.anyconsole.core.testpattern`) | MIT |
 | `cores/mgba` | Plugin GBA/GB/GBC com o core libretro do mGBA (`com.anyconsole.core.mgba`); o `.so` é compilado por `build-core.ps1` | MIT (o mGBA é MPL 2.0) |
@@ -124,6 +125,22 @@ powershell -ExecutionPolicy Bypass -File tools\headless\pixel-check.ps1 -Dir hea
 ```
 
 Core que escreve no stdout (o Stella faz `printf`) não atrapalha: o corehost guarda o stdout original pro protocolo e manda o resto pro stderr.
+
+### Cores com OpenGL
+
+Core que pede renderização por hardware (`SET_HW_RENDER` com OpenGL ou OpenGL core profile) desenha num contexto WGL de uma janela escondida, que nunca aparece; o corehost lê o frame de volta pra mesma região de frames, então pro shell é igual a um core de software. O `load` responde `render=opengl`. Detalhes em `runtime/winhost/src/hw.rs`.
+
+O teste usa o nosso core de teste (`runtime/testgl`), que desenha faixas por botão, um quadrado de orientação e um triângulo que anda, e compara com as referências em `runtime/testgl/teste` (qualquer arquivo serve de jogo; o core ignora o conteúdo):
+
+```powershell
+cargo build --release -j 2 --manifest-path runtime\Cargo.toml -p anyconsole-winhost -p anyconsole-testgl
+```
+
+```powershell
+runtime\target\release\anyconsole-headless.exe --core runtime\target\release\anyconsole_testgl.dll --rom runtime\testgl\teste\jogo.testgl --script runtime\testgl\teste\roteiro-headless.txt --out headless-out\testgl
+```
+
+Os vértices do triângulo ficam em pixels inteiros e nenhuma aresta passa por centro de pixel, então as referências não devem depender da GPU (só foram conferidas numa Radeon integrada da AMD).
 
 O corehost também roda sozinho, falando o protocolo de linhas no stdin/stdout (`option`, `load`, `resume`, `pause`, `step`, `save-state`, `load-state`, `save-sram`, `reset`, `status`, `quit`). Com áudio, ele toca por WASAPI e o áudio dita o ritmo; com `--no-audio`, o ritmo vem de um timer no fps do core. `anyconsole-corehost.exe --audio-probe` testa a inicialização do WASAPI sem tocar nada.
 

@@ -9,7 +9,10 @@
 //! saves, a interface de arquivos (GET_VFS_INTERFACE, ver `vfs.rs`) e os
 //! comandos informativos. O que é da plataforma entra por fora:
 //! o formato de pixel fica no estado da sessão, que passa o atômico dela pra
-//! [`environment`], e o log vai pra função registrada com [`set_logger`].
+//! [`environment`], o log vai pra função registrada com [`set_logger`] e a
+//! renderização por hardware (SET_HW_RENDER / GET_PREFERRED_HW_RENDER) vai
+//! pro [`HwHook`] registrado com [`set_hw_hook`]: o contexto (WGL no Windows,
+//! EGL no Android) é de cada plataforma.
 //!
 //! Callbacks libretro não recebem ponteiro de contexto, então o estado vive em
 //! estáticos. Nas duas plataformas um processo roda um core por vez.
@@ -29,6 +32,28 @@ static OPTIONS: Mutex<Option<Options>> = Mutex::new(None);
 /// precisam viver pra sempre.
 static DIRS: OnceLock<(CString, CString)> = OnceLock::new();
 static LOGGER: OnceLock<fn(Level, &str)> = OnceLock::new();
+static HW_HOOK: Mutex<Option<HwHook>> = Mutex::new(None);
+
+/// Quem atende a renderização por hardware na plataforma.
+#[derive(Clone, Copy, Debug)]
+pub struct HwHook {
+    /// Resposta do GET_PREFERRED_HW_RENDER (um `HW_CONTEXT_*`).
+    pub preferred: u32,
+    /// SET_HW_RENDER: aceita ou recusa o pedido do core. Se aceitar, preenche
+    /// `get_current_framebuffer` e `get_proc_address` e guarda uma cópia; o
+    /// contexto é criado depois do retro_load_game, como libretro.h pede.
+    pub request: fn(&mut HwRenderCallback) -> bool,
+}
+
+/// Registra (ou tira, com None) quem atende a renderização por hardware. Sem
+/// registro, o core ouve "não" e fica no software.
+pub fn set_hw_hook(hook: Option<HwHook>) {
+    *HW_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = hook;
+}
+
+fn hw_hook() -> Option<HwHook> {
+    *HW_HOOK.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// Nível de uma mensagem de log do core (RETRO_LOG_DEBUG é descartado).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,7 +186,19 @@ pub unsafe fn environment(cmd: c_uint, data: *mut c_void, pixel_format: &AtomicU
             | ENV_SET_CONTROLLER_INFO
             | ENV_SET_MEMORY_MAPS => true,
             ENV_SET_GEOMETRY | ENV_SET_SYSTEM_AV_INFO | ENV_SHUTDOWN => true,
-            // Renderização por hardware, rumble, câmera etc.: ainda não.
+            // O hook é copiado pra fora do lock: o `request` pode logar etc.
+            ENV_SET_HW_RENDER if !data.is_null() => match hw_hook() {
+                Some(hook) => (hook.request)(&mut *(data as *mut HwRenderCallback)),
+                None => false,
+            },
+            ENV_GET_PREFERRED_HW_RENDER if !data.is_null() => match hw_hook() {
+                Some(hook) => {
+                    *(data as *mut c_uint) = hook.preferred;
+                    true
+                }
+                None => false,
+            },
+            // Vulkan, rumble, câmera etc.: ainda não.
             _ => false,
         }
     }
@@ -311,7 +348,51 @@ mod tests {
         let mut dupe = false;
         assert!(env(ENV_GET_CAN_DUPE, (&raw mut dupe).cast()));
         assert!(dupe);
-        assert!(!env(13, core::ptr::null_mut()), "SET_HW_RENDER não é suportado");
+        assert!(!env(13, core::ptr::null_mut()), "SET_DISK_CONTROL_INTERFACE não é suportado");
+    }
+
+    fn hw_request(cb: &mut HwRenderCallback) -> bool {
+        unsafe extern "C" fn fb() -> usize {
+            7
+        }
+        if cb.context_type != HW_CONTEXT_OPENGL_CORE {
+            return false;
+        }
+        cb.get_current_framebuffer = Some(fb);
+        true
+    }
+
+    #[test]
+    fn hw_render_goes_to_the_platform_hook() {
+        let _g = serial();
+        let mut cb = HwRenderCallback {
+            context_type: HW_CONTEXT_OPENGL_CORE,
+            context_reset: None,
+            get_current_framebuffer: None,
+            get_proc_address: None,
+            depth: true,
+            stencil: false,
+            bottom_left_origin: true,
+            version_major: 3,
+            version_minor: 3,
+            cache_context: false,
+            context_destroy: None,
+            debug_context: false,
+        };
+        let mut preferred: c_uint = 99;
+        set_hw_hook(None);
+        assert!(!env(ENV_SET_HW_RENDER, (&raw mut cb).cast()), "sem hook: só software");
+        assert!(!env(ENV_GET_PREFERRED_HW_RENDER, (&raw mut preferred).cast()));
+
+        set_hw_hook(Some(HwHook { preferred: HW_CONTEXT_OPENGL_CORE, request: hw_request }));
+        assert!(env(ENV_GET_PREFERRED_HW_RENDER, (&raw mut preferred).cast()));
+        assert_eq!(preferred, HW_CONTEXT_OPENGL_CORE);
+        assert!(env(ENV_SET_HW_RENDER, (&raw mut cb).cast()));
+        // SAFETY: preenchido pelo hook acima.
+        assert_eq!(unsafe { cb.get_current_framebuffer.unwrap()() }, 7);
+        cb.context_type = HW_CONTEXT_VULKAN;
+        assert!(!env(ENV_SET_HW_RENDER, (&raw mut cb).cast()), "o hook recusa o que não sabe criar");
+        set_hw_hook(None);
     }
 
     #[test]

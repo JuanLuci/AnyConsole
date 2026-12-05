@@ -40,6 +40,22 @@ pub const ENV_GET_VFS_INTERFACE: c_uint = 45 | 0x10000; // EXPERIMENTAL
 pub const ENV_GET_AUDIO_VIDEO_ENABLE: c_uint = 47 | 0x10000; // EXPERIMENTAL
 pub const ENV_GET_INPUT_BITMASKS: c_uint = 51 | 0x10000; // EXPERIMENTAL
 pub const ENV_GET_CORE_OPTIONS_VERSION: c_uint = 52;
+pub const ENV_SET_HW_RENDER: c_uint = 14;
+pub const ENV_GET_PREFERRED_HW_RENDER: c_uint = 56;
+
+/// `data` do video_refresh quando o frame está no framebuffer do core
+/// (renderização por hardware): `RETRO_HW_FRAME_BUFFER_VALID`, `(void*)-1`.
+pub const HW_FRAME_BUFFER_VALID: *const c_void = usize::MAX as *const c_void;
+
+// enum retro_hw_context_type
+pub const HW_CONTEXT_NONE: u32 = 0;
+pub const HW_CONTEXT_OPENGL: u32 = 1;
+pub const HW_CONTEXT_OPENGLES2: u32 = 2;
+pub const HW_CONTEXT_OPENGL_CORE: u32 = 3;
+pub const HW_CONTEXT_OPENGLES3: u32 = 4;
+/// GLES na versão de version_major/version_minor.
+pub const HW_CONTEXT_OPENGLES_VERSION: u32 = 5;
+pub const HW_CONTEXT_VULKAN: u32 = 6;
 
 pub const PIXEL_FORMAT_0RGB1555: u32 = 0;
 pub const PIXEL_FORMAT_XRGB8888: u32 = 1;
@@ -104,6 +120,36 @@ pub struct RetroVariable {
 #[repr(C)]
 pub struct RetroLogCallback {
     pub log: unsafe extern "C" fn(level: c_int, fmt: *const c_char, ...),
+}
+
+pub type HwContextResetFn = unsafe extern "C" fn();
+/// Devolve o FBO onde o core desenha o frame (uintptr_t).
+pub type HwGetCurrentFramebufferFn = unsafe extern "C" fn() -> usize;
+/// retro_proc_address_t: ponteiro de função genérico (NULL = não existe).
+pub type ProcAddressFn = Option<unsafe extern "C" fn()>;
+pub type HwGetProcAddressFn = unsafe extern "C" fn(sym: *const c_char) -> ProcAddressFn;
+
+/// retro_hw_render_callback (SET_HW_RENDER). O core preenche o tipo de
+/// contexto, a versão e os callbacks dele; o frontend preenche
+/// `get_current_framebuffer` e `get_proc_address`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct HwRenderCallback {
+    pub context_type: u32,
+    /// Chamado com o contexto ativo logo depois de criado (ou recriado).
+    pub context_reset: Option<HwContextResetFn>,
+    pub get_current_framebuffer: Option<HwGetCurrentFramebufferFn>,
+    pub get_proc_address: Option<HwGetProcAddressFn>,
+    pub depth: bool,
+    pub stencil: bool,
+    /// true (o padrão do GL): a linha 0 do FBO é a de baixo da imagem.
+    pub bottom_left_origin: bool,
+    pub version_major: c_uint,
+    pub version_minor: c_uint,
+    pub cache_context: bool,
+    /// Chamado com o contexto ativo antes de destruí-lo.
+    pub context_destroy: Option<HwContextResetFn>,
+    pub debug_context: bool,
 }
 
 /// Funções exportadas por um core libretro.
@@ -318,5 +364,20 @@ mod tests {
         }
         assert_eq!(seen, 0xFFFF);
         assert_eq!(joypad_bit(99), 0);
+    }
+
+    #[test]
+    #[cfg(target_pointer_width = "64")]
+    fn hw_render_callback_matches_libretro_h() {
+        use core::mem::{offset_of, size_of};
+        assert_eq!(offset_of!(HwRenderCallback, context_reset), 8);
+        assert_eq!(offset_of!(HwRenderCallback, get_proc_address), 24);
+        assert_eq!(offset_of!(HwRenderCallback, depth), 32);
+        assert_eq!(offset_of!(HwRenderCallback, bottom_left_origin), 34);
+        assert_eq!(offset_of!(HwRenderCallback, version_major), 36);
+        assert_eq!(offset_of!(HwRenderCallback, cache_context), 44);
+        assert_eq!(offset_of!(HwRenderCallback, context_destroy), 48);
+        assert_eq!(offset_of!(HwRenderCallback, debug_context), 56);
+        assert_eq!(size_of::<HwRenderCallback>(), 64);
     }
 }

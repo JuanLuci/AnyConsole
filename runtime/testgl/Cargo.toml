@@ -1,0 +1,14 @@
+[package]
+name = "anyconsole-testgl"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Core libretro de teste com renderização por hardware (OpenGL 3.3 core / GLES 3), sem código de terceiros"
+publish = false
+
+[lib]
+name = "anyconsole_testgl"
+crate-type = ["cdylib"]
+
+# Sem dependências: o core só fala libretro e pega o GL pelo get_proc_address do frontend.
+[dependencies]

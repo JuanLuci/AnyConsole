@@ -71,6 +71,23 @@ pub fn xrgb_to_rgb(data: &[u8], width: usize, height: usize, pitch: usize) -> Ve
     out
 }
 
+/// Copia o frame lido do FBO de um core com renderização por hardware
+/// (`glReadPixels` em BGRA: `width * 4` bytes por linha, sem folga) pra
+/// XRGB8888 em `dst`. Com `flip` (bottom_left_origin, o padrão do GL) a
+/// primeira linha lida é a de baixo da imagem. O alfa vira 0xFF: o do core é
+/// qualquer coisa.
+pub fn copy_bgra(src: &[u8], width: usize, height: usize, flip: bool, dst: &mut [u8], dst_pitch: usize) {
+    let row = width * 4;
+    for y in 0..height {
+        let s = if flip { height - 1 - y } else { y };
+        let line = &src[s * row..s * row + row];
+        let out = &mut dst[y * dst_pitch..y * dst_pitch + row];
+        for (o, i) in out.as_chunks_mut::<4>().0.iter_mut().zip(line.as_chunks::<4>().0) {
+            *o = [i[0], i[1], i[2], 0xFF];
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -99,5 +116,17 @@ mod tests {
         let mut dst = vec![0u8; 4];
         unsafe { convert(src.as_ptr().cast(), 1, 1, 4, PIXEL_FORMAT_XRGB8888, &mut dst, 4) };
         assert_eq!(dst, [0x56, 0x34, 0x12, 0xFF]);
+    }
+
+    #[test]
+    fn copy_bgra_flips_and_forces_alpha() {
+        // 1x2: linha 0 do FBO (embaixo) azul, linha 1 (em cima) vermelha, alfa 0.
+        let src = [255u8, 0, 0, 0, 0, 0, 255, 0];
+        let mut dst = vec![0u8; 2 * 8];
+        copy_bgra(&src, 1, 2, true, &mut dst, 8);
+        assert_eq!(&dst[0..4], &[0, 0, 255, 255], "em cima: vermelho");
+        assert_eq!(&dst[8..12], &[255, 0, 0, 255], "embaixo: azul");
+        copy_bgra(&src, 1, 2, false, &mut dst, 8);
+        assert_eq!(&dst[0..4], &[255, 0, 0, 255]);
     }
 }

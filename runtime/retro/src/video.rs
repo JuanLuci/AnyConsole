@@ -41,6 +41,17 @@ impl Window {
         Some(Window { ptr, surface_w: w.max(1) as u32, surface_h: h.max(1) as u32, geometry: (0, 0, 0), capture })
     }
 
+    /// A janela nativa, pra superfície EGL da renderização por hardware
+    /// (`hw.rs`). Numa sessão assim o [`present`](Self::present) nunca é
+    /// chamado: o lock da CPU e o EGL não se misturam na mesma janela.
+    pub fn native(&self) -> *mut ANativeWindow {
+        self.ptr
+    }
+
+    pub fn capture(&self) -> bool {
+        self.capture
+    }
+
     /// Desenha um frame. `pitch` é em bytes, como em libretro.
     pub fn present(&mut self, data: *const c_void, width: u32, height: u32, pitch: usize, pixel_format: u32) {
         if data.is_null() || width == 0 || height == 0 {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Declarações mínimas do bionic e do NDK (libdl, libandroid, libaaudio, liblog).
+//! Declarações mínimas do bionic e do NDK (libdl, libandroid, libaaudio, liblog, libEGL).
 
 #![allow(non_camel_case_types, dead_code)]
 
@@ -92,6 +92,62 @@ unsafe extern "C" {
     pub fn AAudioStream_getFramesPerBurst(stream: *mut AAudioStream) -> i32;
     pub fn AAudioStream_setBufferSizeInFrames(stream: *mut AAudioStream, frames: i32) -> i32;
     pub fn AAudioStream_getSampleRate(stream: *mut AAudioStream) -> i32;
+}
+
+// ---- EGL (renderização por hardware, ver hw.rs) ----
+
+pub type EGLDisplay = *mut c_void;
+pub type EGLConfig = *mut c_void;
+pub type EGLContext = *mut c_void;
+pub type EGLSurface = *mut c_void;
+pub type EGLint = i32;
+pub type EGLBoolean = u32;
+
+pub const EGL_NONE: EGLint = 0x3038;
+pub const EGL_ALPHA_SIZE: EGLint = 0x3021;
+pub const EGL_BLUE_SIZE: EGLint = 0x3022;
+pub const EGL_GREEN_SIZE: EGLint = 0x3023;
+pub const EGL_RED_SIZE: EGLint = 0x3024;
+pub const EGL_NATIVE_VISUAL_ID: EGLint = 0x302E;
+pub const EGL_SURFACE_TYPE: EGLint = 0x3033;
+pub const EGL_RENDERABLE_TYPE: EGLint = 0x3040;
+pub const EGL_HEIGHT: EGLint = 0x3056;
+pub const EGL_WIDTH: EGLint = 0x3057;
+pub const EGL_CONTEXT_CLIENT_VERSION: EGLint = 0x3098;
+pub const EGL_PBUFFER_BIT: EGLint = 0x0001;
+pub const EGL_WINDOW_BIT: EGLint = 0x0004;
+pub const EGL_OPENGL_ES3_BIT: EGLint = 0x0040;
+pub const EGL_OPENGL_ES_API: u32 = 0x30A0;
+
+#[link(name = "EGL")]
+unsafe extern "C" {
+    pub fn eglGetDisplay(display_id: *mut c_void) -> EGLDisplay;
+    pub fn eglInitialize(dpy: EGLDisplay, major: *mut EGLint, minor: *mut EGLint) -> EGLBoolean;
+    pub fn eglBindAPI(api: u32) -> EGLBoolean;
+    pub fn eglChooseConfig(
+        dpy: EGLDisplay,
+        attribs: *const EGLint,
+        configs: *mut EGLConfig,
+        size: EGLint,
+        count: *mut EGLint,
+    ) -> EGLBoolean;
+    pub fn eglGetConfigAttrib(dpy: EGLDisplay, config: EGLConfig, attrib: EGLint, value: *mut EGLint) -> EGLBoolean;
+    pub fn eglCreateContext(dpy: EGLDisplay, config: EGLConfig, share: EGLContext, attribs: *const EGLint) -> EGLContext;
+    pub fn eglDestroyContext(dpy: EGLDisplay, ctx: EGLContext) -> EGLBoolean;
+    pub fn eglCreatePbufferSurface(dpy: EGLDisplay, config: EGLConfig, attribs: *const EGLint) -> EGLSurface;
+    pub fn eglCreateWindowSurface(
+        dpy: EGLDisplay,
+        config: EGLConfig,
+        window: *mut ANativeWindow,
+        attribs: *const EGLint,
+    ) -> EGLSurface;
+    pub fn eglDestroySurface(dpy: EGLDisplay, surface: EGLSurface) -> EGLBoolean;
+    pub fn eglQuerySurface(dpy: EGLDisplay, surface: EGLSurface, attrib: EGLint, value: *mut EGLint) -> EGLBoolean;
+    pub fn eglMakeCurrent(dpy: EGLDisplay, draw: EGLSurface, read: EGLSurface, ctx: EGLContext) -> EGLBoolean;
+    pub fn eglSwapBuffers(dpy: EGLDisplay, surface: EGLSurface) -> EGLBoolean;
+    pub fn eglGetError() -> EGLint;
+    pub fn eglGetProcAddress(name: *const c_char) -> *const c_void;
+    pub fn eglReleaseThread() -> EGLBoolean;
 }
 
 /// Log no logcat com a tag "AnyConsoleRetro".

@@ -9,6 +9,9 @@
 //! Locks: a thread de emulação segura SESSION durante retro_run(); os
 //! callbacks, chamados de dentro de retro_run(), só tocam em IO. Quem vem de
 //! fora (binder) pega SESSION pra save state, o que espera no máximo um frame.
+//!
+//! Core com renderização por hardware (GLES): ver `hw.rs`. O contexto EGL é
+//! da thread de emulação, que nesse caso também descarrega o jogo no fim.
 
 use core::ffi::{CStr, c_int, c_uint, c_void};
 use std::ffi::CString;
@@ -24,6 +27,7 @@ use anyconsole_ipc::{Channel, PORTS, PadState};
 use crate::android::*;
 use crate::audio::Audio;
 use crate::env::{self, Level, cstr_or, rom_id, sram_name, with_options};
+use crate::hw::{self, Hw};
 use crate::options::*;
 use crate::retro::*;
 use crate::vfs;
@@ -191,6 +195,8 @@ struct Session {
     av: SystemAvInfo,
     _rom: Rom,
     sram_path: PathBuf,
+    /// Pedido do SET_HW_RENDER aceito: a thread de emulação cria o contexto.
+    hw: Option<HwRenderCallback>,
 }
 
 /// Estado tocado pelos callbacks (thread de emulação) e pelo binder.
@@ -257,6 +263,7 @@ pub fn load(
     // Os extras valem só pra este load, dê certo ou não.
     let extras = std::mem::take(&mut *lock(&EXTRAS));
     env::set_logger(core_log);
+    env::set_hw_hook(Some(hw::hook()));
     let (system_dir, save_dir) = env::init_dirs(system_dir, save_dir);
     for dir in [system_dir, save_dir] {
         let _ = std::fs::create_dir_all(dir.to_string_lossy().as_ref());
@@ -295,6 +302,7 @@ pub fn load(
                 return Err(e);
             }
         };
+        hw::take_pending(); // só vale o pedido feito durante este load
         let game = GameInfo {
             path: rom.path.as_ptr(),
             data: if rom.data.is_empty() { core::ptr::null() } else { rom.data.as_ptr().cast() },
@@ -302,6 +310,7 @@ pub fn load(
             meta: core::ptr::null(),
         };
         if !(lib.load_game)(&game) {
+            hw::take_pending();
             (lib.deinit)();
             if rom.virtual_path && vfs::rom_opens() == 0 {
                 // Pediu a VFS mas abriu a ROM por fora dela (fopen direto).
@@ -318,17 +327,18 @@ pub fn load(
 
         let sram_path = PathBuf::from(save_dir.to_string_lossy().as_ref())
             .join(sram_name(&name, rom.id));
-        let session = Session { lib, av, _rom: rom, sram_path };
+        let session = Session { lib, av, _rom: rom, sram_path, hw: hw::take_pending() };
         load_sram(&session);
 
         log(
             LOG_INFO,
             &format!(
-                "{name} {version}: {}x{} a {:.2} fps, áudio {:.0} Hz, save {}",
+                "{name} {version}: {}x{} a {:.2} fps, áudio {:.0} Hz, {}, save {}",
                 av.geometry.base_width,
                 av.geometry.base_height,
                 av.timing.fps,
                 av.timing.sample_rate,
+                if session.hw.is_some() { "GLES" } else { "software" },
                 session.sram_path.display()
             ),
         );
@@ -356,6 +366,7 @@ fn stop_session() {
     if let Some(t) = lock(&THREAD).take() {
         let _ = t.join();
     }
+    // Com GLES a thread de emulação já descarregou o jogo (precisa do contexto).
     if let Some(s) = lock(&SESSION).take() {
         flush_sram(&s);
         // SAFETY: jogo carregado em load().
@@ -429,10 +440,21 @@ fn emu_loop() {
         *lock(&IO.audio) = Audio::open(rate, fps);
     }
 
+    let mut hw = match start_hw() {
+        Ok(hw) => hw,
+        Err(e) => {
+            log(LOG_ERROR, &format!("renderização por hardware: {e}"));
+            return;
+        }
+    };
+
     let mut next = Instant::now();
     while RUNNING.load(Acquire) {
         if lock(&IO.window).is_none() {
-            // Sem tela (app no fundo): pausa a emulação.
+            // Sem tela (app no fundo): pausa a emulação e larga a superfície EGL.
+            if let Some(hw) = hw.as_mut() {
+                hw.drop_window();
+            }
             std::thread::sleep(Duration::from_millis(20));
             next = Instant::now();
             continue;
@@ -444,6 +466,10 @@ fn emu_loop() {
             unsafe { (s.lib.run)() };
             s.av.timing.fps
         };
+        if let Some(hw) = hw.as_mut() {
+            // Com o lock da janela: o shell não troca a Surface no meio do desenho.
+            hw.present(lock(&IO.window).as_ref());
+        }
         flush_pending_audio();
 
         // Com áudio, a espera pela fila já dita o ritmo. Sem áudio, dorme
@@ -458,6 +484,34 @@ fn emu_loop() {
             }
         }
     }
+    if let Some(hw) = hw {
+        stop_hw(hw);
+    }
+}
+
+/// Contexto EGL da sessão, se o core pediu GLES. Chama o context_reset do
+/// core, então segura a sessão (o binder não roda save state no meio).
+fn start_hw() -> Result<Option<Hw>, String> {
+    let guard = lock(&SESSION);
+    let Some(s) = guard.as_ref() else { return Ok(None) };
+    let Some(cb) = s.hw else { return Ok(None) };
+    let g = s.av.geometry;
+    Hw::new(cb, g.max_width.max(g.base_width), g.max_height.max(g.base_height)).map(Some)
+}
+
+/// Fim de uma sessão GLES, na thread de emulação: descarrega o jogo com o
+/// contexto ativo (o core apaga os objetos GL dele) e desmonta o EGL.
+fn stop_hw(hw: Hw) {
+    if let Some(s) = lock(&SESSION).take() {
+        flush_sram(&s);
+        // SAFETY: jogo carregado em load(); contexto ativo nesta thread.
+        unsafe {
+            (s.lib.unload_game)();
+            hw.context_destroy();
+            (s.lib.deinit)();
+        }
+    }
+    hw.destroy();
 }
 
 fn flush_pending_audio() {
@@ -514,6 +568,11 @@ unsafe extern "C" fn environment(cmd: c_uint, data: *mut c_void) -> bool {
 unsafe extern "C" fn video_refresh(data: *const c_void, width: c_uint, height: c_uint, pitch: usize) {
     // data == NULL: frame repetido (GET_CAN_DUPE); a janela já mostra o anterior.
     if data.is_null() {
+        return;
+    }
+    if data == HW_FRAME_BUFFER_VALID {
+        // Frame no FBO: a thread de emulação desenha depois do retro_run.
+        hw::frame_ready(width, height);
         return;
     }
     if let Some(window) = lock(&IO.window).as_mut() {
