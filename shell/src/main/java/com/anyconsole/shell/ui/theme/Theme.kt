@@ -7,9 +7,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -21,7 +23,8 @@ import androidx.compose.ui.unit.sp
 import com.anyconsole.shell.R
 
 // Tokens do design "Destaque". Ver docs/design.md.
-// Nenhuma tela usa cor, fonte ou raio fora daqui.
+// Nenhuma tela usa cor, fonte ou raio fora daqui. As cores vêm da paleta em
+// uso (Palette.kt); os valores padrão abaixo são os da Grafite.
 
 @Immutable
 data class AcColors(
@@ -32,7 +35,6 @@ data class AcColors(
     val text: Color = Color(0xFFEEF0F4),
     val textSecondary: Color = Color(0xFFA4AAB7),
     val textMuted: Color = Color(0xFF6E7483),
-    // Provisório: o destaque ainda não foi escolhido (ver docs/design.md).
     val accent: Color = Color(0xFFEEF0F4),
     val onAccent: Color = Color(0xFF101216),
     val danger: Color = Color(0xFFFF6B6B),
@@ -45,7 +47,31 @@ data class AcColors(
         Color(0xFF33466B), Color(0xFF3A2C22), Color(0xFF21392F), Color(0xFF3B2338),
         Color(0xFF2E3B44), Color(0xFF443A1E), Color(0xFF2B2A45), Color(0xFF402626),
     ),
-)
+    val isDark: Boolean = true,
+) {
+    companion object {
+        /** Tokens da [palette]. As capas geradas não mudam com o tema. */
+        fun of(palette: Palette): AcColors {
+            val d = PaletteMath.derive(palette)
+            return AcColors(
+                background = Color(d.background),
+                surface = Color(d.surface),
+                surfaceRaised = Color(d.surfaceRaised),
+                line = Color(d.line),
+                text = Color(d.text),
+                textSecondary = Color(d.textSecondary),
+                textMuted = Color(d.textMuted),
+                accent = Color(d.accent),
+                onAccent = Color(d.onAccent),
+                danger = Color(d.danger),
+                success = Color(d.success),
+                ghost = Color(d.ghost),
+                ghostPressed = Color(d.ghostPressed),
+                isDark = d.isDark,
+            )
+        }
+    }
+}
 
 // Instâncias estáticas da Manrope variável (500, 700, 800), geradas com
 // fontTools: a variação de peso em fonte de recurso não era aplicada.
@@ -95,22 +121,27 @@ object AcTheme {
 }
 
 @Composable
-fun AnyConsoleTheme(content: @Composable () -> Unit) {
-    val colors = AcColors()
+fun AnyConsoleTheme(palette: Palette = Presets.default, content: @Composable () -> Unit) {
+    val colors = remember(palette) { AcColors.of(palette) }
     // O Material3 só é usado por baixo (diálogos, seleção de texto); as cores
     // dele apontam pros nossos tokens pra nada vazar com o roxo padrão.
-    val material = darkColorScheme(
-        primary = colors.accent,
-        onPrimary = colors.onAccent,
-        background = colors.background,
-        onBackground = colors.text,
-        surface = colors.surface,
-        onSurface = colors.text,
-        surfaceVariant = colors.surfaceRaised,
-        onSurfaceVariant = colors.textSecondary,
-        outline = colors.line,
-        error = colors.danger,
-    )
+    val material = if (colors.isDark) {
+        darkColorScheme(
+            primary = colors.accent, onPrimary = colors.onAccent,
+            background = colors.background, onBackground = colors.text,
+            surface = colors.surface, onSurface = colors.text,
+            surfaceVariant = colors.surfaceRaised, onSurfaceVariant = colors.textSecondary,
+            outline = colors.line, error = colors.danger,
+        )
+    } else {
+        lightColorScheme(
+            primary = colors.accent, onPrimary = colors.onAccent,
+            background = colors.background, onBackground = colors.text,
+            surface = colors.surface, onSurface = colors.text,
+            surfaceVariant = colors.surfaceRaised, onSurfaceVariant = colors.textSecondary,
+            outline = colors.line, error = colors.danger,
+        )
+    }
     CompositionLocalProvider(
         LocalAcColors provides colors,
         LocalAcType provides AcType(),
@@ -118,4 +149,11 @@ fun AnyConsoleTheme(content: @Composable () -> Unit) {
     ) {
         MaterialTheme(colorScheme = material, content = content)
     }
+}
+
+/** Só as cores de outra paleta, pra prévias (miniaturas e editor). */
+@Composable
+fun WithPalette(palette: Palette, content: @Composable () -> Unit) {
+    val colors = remember(palette) { AcColors.of(palette) }
+    CompositionLocalProvider(LocalAcColors provides colors, content = content)
 }

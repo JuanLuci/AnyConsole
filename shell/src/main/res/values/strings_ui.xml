@@ -57,4 +57,47 @@
         <item quantity="one">%d core installed</item>
         <item quantity="other">%d cores installed</item>
     </plurals>
+
+    <!-- Tema e editor de paleta -->
+    <string name="nav_theme">Theme</string>
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="theme_title">Theme</string>
+    <string name="theme_subtitle">Pick a palette or make your own. It applies to the whole app right away.</string>
+    <string name="theme_using">In use</string>
+    <string name="theme_presets">Ready-made</string>
+    <string name="theme_yours">Your palettes</string>
+    <string name="theme_new">New palette</string>
+    <string name="theme_customize">Customize</string>
+    <string name="theme_edit">Edit</string>
+    <string name="theme_delete">Delete</string>
+    <string name="theme_reset">Restore default</string>
+    <string name="theme_default_name">My palette %1$d</string>
+    <string name="theme_saved">%1$s saved</string>
+    <string name="theme_deleted">%1$s deleted</string>
+    <string name="theme_delete_title">Delete %1$s?</string>
+    <string name="theme_delete_body">This can\'t be undone. If it\'s in use, AnyConsole goes back to Graphite.</string>
+    <string name="theme_preview_game" translatable="false">Night Courier</string>
+    <string name="theme_preview_meta">GBA · Played yesterday</string>
+    <string name="preset_graphite">Graphite</string>
+    <string name="preset_midnight">Midnight</string>
+    <string name="preset_ember">Ember</string>
+    <string name="preset_moss">Moss</string>
+    <string name="preset_arcade">Arcade</string>
+    <string name="preset_paper">Paper</string>
+    <string name="editor_new_title">New palette</string>
+    <string name="editor_edit_title">Edit palette</string>
+    <string name="editor_preview">Preview</string>
+    <string name="editor_hue">Hue</string>
+    <string name="editor_saturation">Saturation</string>
+    <string name="editor_brightness">Brightness</string>
+    <string name="editor_hex">Hex</string>
+    <string name="slot_background">Background</string>
+    <string name="slot_surface">Cards</string>
+    <string name="slot_accent">Accent</string>
+    <string name="slot_text">Text</string>
+    <string name="issue_none">Easy to read.</string>
+    <string name="issue_text_unreadable">Text can\'t be read on this background. Change the text or background color to save.</string>
+    <string name="issue_text_low">Text is hard to read on this background.</string>
+    <string name="issue_focus">The focus outline barely shows on this background. Try an accent that stands out more.</string>
 </resources>

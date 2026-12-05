@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -28,6 +29,7 @@ fun AcButton(
     icon: ImageVector? = null,
     style: AcButtonStyle = AcButtonStyle.Secondary,
     focusRequester: FocusRequester? = null,
+    enabled: Boolean = true,
 ) {
     val c = AcTheme.colors
     val (bg, fg) = when (style) {
@@ -36,13 +38,16 @@ fun AcButton(
         AcButtonStyle.Danger -> Color.Transparent to c.danger
     }
     FocusSurface(
-        onClick = onClick,
+        // Desabilitado continua focável, pra quem usa controle ler o porquê ao lado.
+        onClick = { if (enabled) onClick() },
         cornerRadius = 8.dp,
         growOnFocus = false,
-        modifier = modifier.then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
+        modifier = modifier
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
     ) {
         Row(
             Modifier
+                .alpha(if (enabled) 1f else 0.4f)
                 .background(bg, AcTheme.shapes.small)
                 .height(40.dp)
                 .padding(horizontal = 18.dp),

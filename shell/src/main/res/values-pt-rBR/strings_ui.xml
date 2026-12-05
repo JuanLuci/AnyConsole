@@ -56,4 +56,46 @@
         <item quantity="one">%d core instalado</item>
         <item quantity="other">%d cores instalados</item>
     </plurals>
+
+    <!-- Tema e editor de paleta -->
+    <string name="nav_theme">Tema</string>
+    <string name="action_save">Salvar</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="theme_title">Tema</string>
+    <string name="theme_subtitle">Escolha uma paleta ou monte a sua. Ela vale pro app inteiro na hora.</string>
+    <string name="theme_using">Em uso</string>
+    <string name="theme_presets">Prontas</string>
+    <string name="theme_yours">Suas paletas</string>
+    <string name="theme_new">Nova paleta</string>
+    <string name="theme_customize">Personalizar</string>
+    <string name="theme_edit">Editar</string>
+    <string name="theme_delete">Excluir</string>
+    <string name="theme_reset">Voltar ao padrão</string>
+    <string name="theme_default_name">Minha paleta %1$d</string>
+    <string name="theme_saved">%1$s salva</string>
+    <string name="theme_deleted">%1$s excluída</string>
+    <string name="theme_delete_title">Excluir %1$s?</string>
+    <string name="theme_delete_body">Não dá pra desfazer. Se ela estiver em uso, o AnyConsole volta pra Grafite.</string>
+    <string name="theme_preview_meta">GBA · Jogado ontem</string>
+    <string name="preset_graphite">Grafite</string>
+    <string name="preset_midnight">Meia-noite</string>
+    <string name="preset_ember">Brasa</string>
+    <string name="preset_moss">Musgo</string>
+    <string name="preset_arcade">Fliperama</string>
+    <string name="preset_paper">Papel</string>
+    <string name="editor_new_title">Nova paleta</string>
+    <string name="editor_edit_title">Editar paleta</string>
+    <string name="editor_preview">Prévia</string>
+    <string name="editor_hue">Matiz</string>
+    <string name="editor_saturation">Saturação</string>
+    <string name="editor_brightness">Brilho</string>
+    <string name="editor_hex">Hex</string>
+    <string name="slot_background">Fundo</string>
+    <string name="slot_surface">Cartões</string>
+    <string name="slot_accent">Destaque</string>
+    <string name="slot_text">Texto</string>
+    <string name="issue_none">Boa leitura.</string>
+    <string name="issue_text_unreadable">O texto não dá pra ler sobre esse fundo. Mude a cor do texto ou do fundo pra salvar.</string>
+    <string name="issue_text_low">O texto fica difícil de ler sobre esse fundo.</string>
+    <string name="issue_focus">O contorno de foco quase não aparece nesse fundo. Tente um destaque que chame mais atenção.</string>
 </resources>

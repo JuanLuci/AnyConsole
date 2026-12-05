@@ -51,6 +51,7 @@ import com.anyconsole.shell.library.CoreMatch
 import com.anyconsole.shell.library.Game
 import com.anyconsole.shell.library.GameFiles
 import com.anyconsole.shell.library.GameLibrary
+import com.anyconsole.shell.ui.appearance.ThemeScreen
 import com.anyconsole.shell.ui.components.AcIcons
 import com.anyconsole.shell.ui.components.AcToast
 import com.anyconsole.shell.ui.components.NavRail
@@ -65,9 +66,10 @@ import com.anyconsole.shell.ui.library.LibraryScreen
 import com.anyconsole.shell.ui.library.Selection
 import com.anyconsole.shell.ui.theme.AcMotion
 import com.anyconsole.shell.ui.theme.AcTheme
+import com.anyconsole.shell.ui.theme.ThemeStore
 import kotlinx.coroutines.delay
 
-private enum class Destination { Library, Cores }
+private enum class Destination { Library, Cores, Theme }
 
 /** Jogo escolhido que mais de um core abre: espera o usuário escolher. */
 private data class PendingAdd(val uri: Uri, val fileName: String, val extras: List<Uri>, val candidates: List<CoreInfo>)
@@ -174,6 +176,9 @@ fun AppRoot() {
                     RailItem(stringResource(R.string.nav_cores), AcIcons.Cores, destination == Destination.Cores) {
                         destination = Destination.Cores
                     },
+                    RailItem(stringResource(R.string.nav_theme), AcIcons.Palette, destination == Destination.Theme) {
+                        destination = Destination.Theme
+                    },
                 ),
                 action = RailItem(stringResource(R.string.nav_add), AcIcons.Add, false) {
                     pickGame.launch(arrayOf("*/*"))
@@ -204,6 +209,11 @@ fun AppRoot() {
                         )
                     }
                     Destination.Cores -> CoresScreen(cores, onRescan = { cores = CoreRegistry.query(context) })
+                    Destination.Theme -> ThemeScreen(
+                        store = remember { ThemeStore.get(context) },
+                        onMessage = toast::show,
+                        primaryFocus = primaryFocus,
+                    )
                 }
             }
         }
