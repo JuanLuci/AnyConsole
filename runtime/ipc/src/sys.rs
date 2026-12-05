@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! Declarações mínimas de libc / libandroid, sem crate `libc`.
+//! Declarações mínimas de libc / libandroid / kernel32, sem crate `libc` nem
+//! `windows-sys`.
 
 /// CLOCK_MONOTONIC em nanossegundos: o mesmo relógio em todos os processos.
 #[cfg(target_os = "android")]
@@ -10,8 +11,22 @@ pub fn now_ns() -> u64 {
     ts.tv_sec as u64 * 1_000_000_000 + ts.tv_nsec as u64
 }
 
-/// Fora do Android (testes no PC): relógio monotônico do processo.
-#[cfg(not(target_os = "android"))]
+/// Windows: QueryPerformanceCounter em nanossegundos. O contador é do sistema
+/// (não do processo), então shell e core comparam `time_ns` direto.
+#[cfg(windows)]
+pub fn now_ns() -> u64 {
+    let (mut count, mut freq) = (0i64, 0i64);
+    // SAFETY: ponteiros válidos pra i64; as duas chamadas não falham do XP em diante.
+    unsafe {
+        windows::QueryPerformanceCounter(&mut count);
+        windows::QueryPerformanceFrequency(&mut freq);
+    }
+    let (count, freq) = (count as u128, freq.max(1) as u128);
+    (count * 1_000_000_000 / freq) as u64
+}
+
+/// Fora do Android e do Windows (testes no PC): relógio monotônico do processo.
+#[cfg(not(any(target_os = "android", windows)))]
 pub fn now_ns() -> u64 {
     use std::sync::OnceLock;
     use std::time::Instant;
@@ -50,5 +65,60 @@ pub mod android {
         pub fn ASharedMemory_create(name: *const c_char, size: usize) -> c_int;
         pub fn ASharedMemory_getSize(fd: c_int) -> usize;
         pub fn ASharedMemory_setProt(fd: c_int, prot: c_int) -> c_int;
+    }
+}
+
+#[cfg(windows)]
+#[allow(non_snake_case, clippy::upper_case_acronyms)]
+pub mod windows {
+    use core::ffi::c_void;
+
+    pub type HANDLE = isize;
+    pub type BOOL = i32;
+
+    pub const INVALID_HANDLE_VALUE: HANDLE = -1;
+    pub const PAGE_READWRITE: u32 = 0x04;
+    pub const FILE_MAP_WRITE: u32 = 0x0002;
+    pub const FILE_MAP_READ: u32 = 0x0004;
+    pub const DUPLICATE_SAME_ACCESS: u32 = 0x0002;
+
+    #[repr(C)]
+    pub struct MEMORY_BASIC_INFORMATION {
+        pub BaseAddress: *mut c_void,
+        pub AllocationBase: *mut c_void,
+        pub AllocationProtect: u32,
+        pub PartitionId: u16,
+        pub RegionSize: usize,
+        pub State: u32,
+        pub Protect: u32,
+        pub Type: u32,
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        pub fn CreateFileMappingW(
+            file: HANDLE,
+            attributes: *const c_void,
+            protect: u32,
+            size_high: u32,
+            size_low: u32,
+            name: *const u16,
+        ) -> HANDLE;
+        pub fn MapViewOfFile(mapping: HANDLE, access: u32, offset_high: u32, offset_low: u32, size: usize) -> *mut c_void;
+        pub fn UnmapViewOfFile(base: *const c_void) -> BOOL;
+        pub fn VirtualQuery(address: *const c_void, info: *mut MEMORY_BASIC_INFORMATION, length: usize) -> usize;
+        pub fn CloseHandle(handle: HANDLE) -> BOOL;
+        pub fn GetCurrentProcess() -> HANDLE;
+        pub fn DuplicateHandle(
+            source_process: HANDLE,
+            source: HANDLE,
+            target_process: HANDLE,
+            target: *mut HANDLE,
+            access: u32,
+            inherit: BOOL,
+            options: u32,
+        ) -> BOOL;
+        pub fn QueryPerformanceCounter(count: *mut i64) -> BOOL;
+        pub fn QueryPerformanceFrequency(freq: *mut i64) -> BOOL;
     }
 }

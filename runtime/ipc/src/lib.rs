@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: MIT
 //! Canal de input por shared memory entre o shell e os cores do AnyConsole.
 //!
-//! O shell cria uma região ashmem de [`REGION_SIZE`] bytes, escreve o estado
-//! de cada controle com [`Slot::write`] e passa o fd ao core pelo AIDL
-//! (`ICore.setInputChannel`). O core mapeia a região só pra leitura e consulta
-//! com [`Slot::read`] uma vez por frame.
+//! O shell cria uma região de [`REGION_SIZE`] bytes, escreve o estado de cada
+//! controle com [`Slot::write`] e passa a região ao core, que mapeia só pra
+//! leitura e consulta com [`Slot::read`] uma vez por frame.
+//!
+//! - Android: região ashmem; o fd vai pelo AIDL (`ICore.setInputChannel`).
+//! - Windows: mapeamento de arquivo anônimo; o HANDLE vai herdado na linha de
+//!   comando do processo do core (ver [`shm`]).
+//!
+//! O módulo [`frame`] tem o transporte de frames de vídeo no sentido
+//! contrário (core -> shell), também por shared memory.
 //!
 //! Cada porta é protegida por um seqlock: o escritor nunca espera, e o leitor
 //! nunca vê um estado escrito pela metade. Há um escritor por porta (o shell).
@@ -18,13 +24,20 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering::*, fence};
 
 #[cfg(target_os = "android")]
 mod channel;
-#[cfg(all(target_os = "android", feature = "exports"))]
+#[cfg(windows)]
+#[path = "channel_windows.rs"]
+mod channel;
+#[cfg(all(any(target_os = "android", windows), feature = "exports"))]
 mod ffi;
+pub mod frame;
 #[cfg(all(target_os = "android", feature = "exports"))]
 mod jni;
+#[cfg(windows)]
+#[path = "shm_windows.rs"]
+pub mod shm;
 mod sys;
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", windows))]
 pub use channel::Channel;
 pub use sys::now_ns;
 
@@ -71,8 +84,9 @@ const _: () = assert!(size_of::<Header>() == 64);
 const _: () = assert!(size_of::<Slot>() == 64);
 const _: () = assert!(size_of::<InputBlock>() <= REGION_SIZE);
 
-/// Estado de um controle. `time_ns` é CLOCK_MONOTONIC do momento da escrita,
-/// o mesmo relógio nos dois processos: o core calcula a latência com ele.
+/// Estado de um controle. `time_ns` é [`now_ns`] do momento da escrita
+/// (CLOCK_MONOTONIC no Android, QueryPerformanceCounter no Windows), o mesmo
+/// relógio nos dois processos: o core calcula a latência com ele.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PadState {
@@ -82,7 +96,7 @@ pub struct PadState {
 }
 
 impl InputBlock {
-    /// Preenche o cabeçalho. A região do ashmem já nasce zerada.
+    /// Preenche o cabeçalho. A região (ashmem ou mapeamento) já nasce zerada.
     pub fn init(&self) {
         self.header.magic.store(MAGIC, Relaxed);
         self.header.version.store(VERSION, Relaxed);

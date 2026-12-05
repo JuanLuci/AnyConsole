@@ -7,8 +7,14 @@ use crate::{Channel, PadState};
 
 /// Abre o canal a partir do fd recebido em `ICore::setInputChannel`.
 /// Devolve NULL se o fd não for uma região válida.
+///
+/// No Windows, `fd` é o valor do HANDLE do mapeamento (recebido do shell).
+/// Handles do Windows só usam os 32 bits de baixo, inclusive em 64 bits, então
+/// cabem num int (a conversão estende o sinal, como manda a documentação).
 #[unsafe(no_mangle)]
 pub extern "C" fn aci_input_open(fd: c_int) -> *mut Channel {
+    #[cfg(windows)]
+    let fd = fd as isize;
     Channel::open(fd).map_or(core::ptr::null_mut(), Box::into_raw)
 }
 
@@ -37,7 +43,8 @@ pub unsafe extern "C" fn aci_input_close(channel: *mut Channel) {
     }
 }
 
-/// CLOCK_MONOTONIC em ns, pra comparar com `AciPadState::time_ns`.
+/// Relógio do canal em ns (CLOCK_MONOTONIC no Android, QueryPerformanceCounter
+/// no Windows), pra comparar com `AciPadState::time_ns`.
 #[unsafe(no_mangle)]
 pub extern "C" fn aci_now_ns() -> u64 {
     crate::now_ns()
