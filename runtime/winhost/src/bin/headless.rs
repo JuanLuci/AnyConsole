@@ -70,7 +70,7 @@ mod harness {
     use std::time::Duration;
 
     use anyconsole_ipc::frame::{FORMAT_XRGB8888, SharedFrames};
-    use anyconsole_ipc::shm::close_handle;
+    use anyconsole_ipc::shm::{Event as FrameEvent, close_handle};
     use anyconsole_ipc::{Channel, PadState, now_ns};
     use anyconsole_winhost::{buttons, pixels, png, protocol};
 
@@ -291,6 +291,8 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
         lines: Receiver<String>,
         timeout: Duration,
         quiet: bool,
+        /// Sinalizado pelo core a cada frame publicado (`--frame-event`).
+        frame_event: FrameEvent,
     }
 
     impl Core {
@@ -333,11 +335,18 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
             close_handle(input);
             return Err("não consegui duplicar o handle dos frames".into());
         };
+        let frame_event = FrameEvent::create().ok_or("não consegui criar o evento de frame")?;
+        let Some(event) = frame_event.share(true) else {
+            close_handle(input);
+            close_handle(frame);
+            return Err("não consegui duplicar o evento de frame".into());
+        };
         let mut command = std::process::Command::new(&cfg.corehost);
         command
             .arg("--core")
             .arg(&cfg.core)
             .args(["--input-handle", &input.to_string(), "--frame-handle", &frame.to_string()])
+            .args(["--frame-event", &event.to_string()])
             .arg("--save-dir")
             .arg(save_dir)
             .arg("--system-dir")
@@ -350,6 +359,7 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
         let spawned = command.spawn();
         close_handle(input);
         close_handle(frame);
+        close_handle(event);
         let mut child = spawned.map_err(|e| format!("{}: {e}", cfg.corehost.display()))?;
         let stdin = child.stdin.take().ok_or("sem stdin do corehost")?;
         let stdout = child.stdout.take().ok_or("sem stdout do corehost")?;
@@ -362,7 +372,20 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
                 }
             }
         });
-        Ok(Core { child, stdin, lines, timeout: cfg.timeout, quiet: cfg.quiet })
+        Ok(Core { child, stdin, lines, timeout: cfg.timeout, quiet: cfg.quiet, frame_event })
+    }
+
+    /// `step <n>`, conferindo o aviso de frame novo: se a região ganhou frame,
+    /// o evento tem que estar sinalizado (o shell de verdade dorme nele).
+    fn step(core: &mut Core, frames: &mut SharedFrames, n: u64) -> Result<String, String> {
+        let published = |frames: &mut SharedFrames| frames.reader().map_or(0, |r| r.published());
+        let before = published(frames);
+        let reply = core.cmd(&format!("step {n}"))?;
+        let signaled = core.frame_event.wait(0);
+        if published(frames) > before && !signaled {
+            return Err(format!("o core publicou frames no 'step {n}' sem sinalizar o evento de frame"));
+        }
+        Ok(reply)
     }
 
     /// O frame atual da região, em RGB, conferindo que é o frame esperado.
@@ -474,7 +497,7 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
 
         for ev in &events {
             if ev.frame > current {
-                let reply = core.cmd(&format!("step {}", ev.frame - current))?;
+                let reply = step(&mut core, &mut frames, ev.frame - current)?;
                 current = ev.frame;
                 if protocol::field(&reply, "frame") != Some(&current.to_string()) {
                     return Err(format!("o corehost respondeu '{reply}', esperado frame={current}"));
@@ -543,7 +566,7 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
             }
         }
         if total > current {
-            core.cmd(&format!("step {}", total - current))?;
+            step(&mut core, &mut frames, total - current)?;
         }
         core.cmd("quit")?;
         let status = core.child.wait().map_err(|e| e.to_string())?;

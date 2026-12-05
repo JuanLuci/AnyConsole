@@ -28,7 +28,7 @@ mod windows_main {
     use anyconsole_winhost::session::{self, Options};
 
     const USAGE: &str = "uso: anyconsole-corehost --core <dll> [--input-handle <n>] [--frame-handle <n>] \
-                         [--save-dir <pasta>] [--system-dir <pasta>] [--no-audio]\n       \
+                         [--frame-event <n>] [--save-dir <pasta>] [--system-dir <pasta>] [--no-audio]\n       \
                          anyconsole-corehost --audio-probe";
 
     pub fn run() -> Result<(), String> {
@@ -37,6 +37,7 @@ mod windows_main {
             core: PathBuf::new(),
             input_handle: None,
             frame_handle: None,
+            frame_event: None,
             save_dir: PathBuf::from("saves"),
             system_dir: PathBuf::from("system"),
             audio: true,
@@ -47,6 +48,7 @@ mod windows_main {
                 "--core" => opts.core = PathBuf::from(value()?),
                 "--input-handle" => opts.input_handle = Some(protocol::parse_handle(&value()?)?),
                 "--frame-handle" => opts.frame_handle = Some(protocol::parse_handle(&value()?)?),
+                "--frame-event" => opts.frame_event = Some(protocol::parse_handle(&value()?)?),
                 "--save-dir" => opts.save_dir = PathBuf::from(value()?),
                 "--system-dir" => opts.system_dir = PathBuf::from(value()?),
                 "--no-audio" => opts.audio = false,

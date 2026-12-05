@@ -148,7 +148,72 @@ impl Drop for SharedMemory {
     }
 }
 
-/// Fecha um handle devolvido por [`SharedMemory::share`].
+/// Evento sem nome, de reset automático: o core avisa o shell que publicou
+/// um frame (ver `frame`), pra o shell não precisar ficar consultando a
+/// região. Passa pro core do mesmo jeito que a região: [`Event::share`]
+/// herdável, número na linha de comando e [`Event::open`] do outro lado.
+pub struct Event(HANDLE);
+
+// SAFETY: um handle de evento pode ser usado de qualquer thread.
+unsafe impl Send for Event {}
+unsafe impl Sync for Event {}
+
+impl Event {
+    pub fn create() -> Option<Event> {
+        // SAFETY: sem nome e sem atributos; falha checada.
+        let h = unsafe { CreateEventW(ptr::null(), 0, 0, ptr::null()) };
+        (h != 0).then_some(Event(h))
+    }
+
+    /// Abre um evento recebido de outro processo (duplica o handle).
+    pub fn open(handle: HANDLE) -> Option<Event> {
+        if handle == 0 || handle == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        // SAFETY: duplicar um handle inválido só falha.
+        unsafe {
+            let me = GetCurrentProcess();
+            let mut own: HANDLE = 0;
+            (DuplicateHandle(me, handle, me, &mut own, 0, 0, DUPLICATE_SAME_ACCESS) != 0).then_some(Event(own))
+        }
+    }
+
+    /// Cópia pro core: só pode sinalizar (`EVENT_MODIFY_STATE`), não esperar.
+    /// Quem chamou fecha com [`close_handle`] depois de criar o processo.
+    pub fn share(&self, inheritable: bool) -> Option<HANDLE> {
+        // SAFETY: handle próprio e válido.
+        unsafe {
+            let me = GetCurrentProcess();
+            let mut dup: HANDLE = 0;
+            (DuplicateHandle(me, self.0, me, &mut dup, EVENT_MODIFY_STATE, inheritable as BOOL, 0) != 0).then_some(dup)
+        }
+    }
+
+    pub fn signal(&self) {
+        // SAFETY: handle próprio e válido.
+        unsafe { SetEvent(self.0) };
+    }
+
+    /// Espera o sinal por até `ms` milissegundos (0 só consulta). Consome o
+    /// sinal: vários frames antes da espera viram um aviso só.
+    pub fn wait(&self, ms: u32) -> bool {
+        // SAFETY: handle próprio e válido.
+        unsafe { WaitForSingleObject(self.0, ms) == WAIT_OBJECT_0 }
+    }
+
+    pub fn handle(&self) -> HANDLE {
+        self.0
+    }
+}
+
+impl Drop for Event {
+    fn drop(&mut self) {
+        // SAFETY: handle obtido em create/open e ainda não fechado.
+        unsafe { CloseHandle(self.0) };
+    }
+}
+
+/// Fecha um handle devolvido por [`SharedMemory::share`] ou [`Event::share`].
 pub fn close_handle(handle: HANDLE) {
     if handle != 0 && handle != INVALID_HANDLE_VALUE {
         // SAFETY: o chamador garante que o handle é dele e não foi fechado.
@@ -183,5 +248,19 @@ mod tests {
         assert!(SharedMemory::open(shm.handle(), 1 << 20, false).is_none());
         assert!(SharedMemory::open(0, 1, false).is_none());
         assert!(SharedMemory::open(0x7FFF_FFF0, 1, false).is_none());
+    }
+
+    #[test]
+    fn event_signals_once_through_a_shared_handle() {
+        let shell = Event::create().unwrap();
+        let h = shell.share(false).unwrap();
+        let core = Event::open(h).unwrap();
+        close_handle(h);
+        assert!(!shell.wait(0), "começa sem sinal");
+        core.signal();
+        core.signal();
+        assert!(shell.wait(0));
+        assert!(!shell.wait(0), "reset automático: dois sinais, um aviso");
+        assert!(Event::open(0).is_none());
     }
 }
