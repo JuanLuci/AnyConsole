@@ -4,7 +4,7 @@
 
 #[cfg(target_os = "android")]
 use core::ffi::CStr;
-use core::ffi::{c_char, c_uint, c_void};
+use core::ffi::{c_char, c_int, c_uint, c_void};
 
 pub const API_VERSION: c_uint = 1;
 
@@ -26,6 +26,19 @@ pub const ENV_GET_VARIABLE_UPDATE: c_uint = 17;
 pub const ENV_GET_SAVE_DIRECTORY: c_uint = 31;
 pub const ENV_SET_SYSTEM_AV_INFO: c_uint = 32;
 pub const ENV_SET_GEOMETRY: c_uint = 37;
+pub const ENV_SET_PERFORMANCE_LEVEL: c_uint = 8;
+pub const ENV_SET_INPUT_DESCRIPTORS: c_uint = 11;
+pub const ENV_GET_VARIABLE: c_uint = 15;
+pub const ENV_SET_VARIABLES: c_uint = 16;
+pub const ENV_SET_SUPPORT_NO_GAME: c_uint = 18;
+pub const ENV_GET_LOG_INTERFACE: c_uint = 27;
+pub const ENV_GET_CORE_ASSETS_DIRECTORY: c_uint = 30;
+pub const ENV_SET_CONTROLLER_INFO: c_uint = 35;
+pub const ENV_SET_MEMORY_MAPS: c_uint = 36 | 0x10000; // EXPERIMENTAL
+pub const ENV_GET_LANGUAGE: c_uint = 39;
+pub const ENV_GET_AUDIO_VIDEO_ENABLE: c_uint = 47 | 0x10000; // EXPERIMENTAL
+pub const ENV_GET_INPUT_BITMASKS: c_uint = 51 | 0x10000; // EXPERIMENTAL
+pub const ENV_GET_CORE_OPTIONS_VERSION: c_uint = 52;
 
 pub const PIXEL_FORMAT_0RGB1555: u32 = 0;
 pub const PIXEL_FORMAT_XRGB8888: u32 = 1;
@@ -77,6 +90,19 @@ pub struct GameInfo {
     pub data: *const c_void,
     pub size: usize,
     pub meta: *const c_char,
+}
+
+/// retro_variable: SET_VARIABLES (lista terminada em key NULL) e GET_VARIABLE.
+#[repr(C)]
+pub struct RetroVariable {
+    pub key: *const c_char,
+    pub value: *const c_char,
+}
+
+/// retro_log_callback: o frontend preenche com a função de log (variádica).
+#[repr(C)]
+pub struct RetroLogCallback {
+    pub log: unsafe extern "C" fn(level: c_int, fmt: *const c_char, ...),
 }
 
 /// Funções exportadas por um core libretro.

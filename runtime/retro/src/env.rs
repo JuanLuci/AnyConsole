@@ -1,0 +1,357 @@
+// SPDX-License-Identifier: MIT
+//! Callback `environment` do libretro, comum às sessões do Android (`host.rs`)
+//! e do Windows (`anyconsole-winhost`, `session.rs`), e o estado que ele
+//! consulta.
+//!
+//! Aqui fica só o que não depende de plataforma: opções do core
+//! (SET_VARIABLES / GET_VARIABLE, ver `options.rs`), log do core
+//! (GET_LOG_INTERFACE, pelo shim em `csrc/log.c`), pastas de sistema e de
+//! saves, e os comandos informativos. O que é da plataforma entra por fora:
+//! o formato de pixel fica no estado da sessão, que passa o atômico dela pra
+//! [`environment`], e o log vai pra função registrada com [`set_logger`].
+//!
+//! Callbacks libretro não recebem ponteiro de contexto, então o estado vive em
+//! estáticos. Nas duas plataformas um processo roda um core por vez.
+
+use core::ffi::{CStr, c_char, c_int, c_uint, c_void};
+use std::ffi::CString;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::{Mutex, OnceLock};
+
+use crate::options::Options;
+use crate::retro::*;
+
+/// Opções do shell e variáveis do core. Ver `options.rs`.
+static OPTIONS: Mutex<Option<Options>> = Mutex::new(None);
+/// (pasta de sistema/BIOS, pasta de saves). Ponteiros entregues ao core
+/// precisam viver pra sempre.
+static DIRS: OnceLock<(CString, CString)> = OnceLock::new();
+static LOGGER: OnceLock<fn(Level, &str)> = OnceLock::new();
+
+/// Nível de uma mensagem de log do core (RETRO_LOG_DEBUG é descartado).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Level {
+    Info,
+    Warn,
+    Error,
+}
+
+pub fn with_options<R>(f: impl FnOnce(&mut Options) -> R) -> R {
+    f(OPTIONS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Options::default))
+}
+
+/// Opção vinda do shell (`anyconsole.*` ou variável do core).
+pub fn set_option(key: &str, value: &str) {
+    with_options(|o| o.set(key, value));
+}
+
+/// Define as pastas de sistema/BIOS e de saves. Só a primeira chamada vale:
+/// o core pode ter guardado os ponteiros entregues antes.
+pub fn init_dirs(system: &CStr, save: &CStr) -> &'static (CString, CString) {
+    DIRS.get_or_init(|| (system.to_owned(), save.to_owned()))
+}
+
+pub fn dirs() -> Option<&'static (CString, CString)> {
+    DIRS.get()
+}
+
+/// Pra onde vão as mensagens do core. Só a primeira chamada vale; sem
+/// nenhuma, vão pro stderr.
+pub fn set_logger(f: fn(Level, &str)) {
+    let _ = LOGGER.set(f);
+}
+
+fn log(level: Level, msg: &str) {
+    match LOGGER.get() {
+        Some(f) => f(level, msg),
+        None => eprintln!("{msg}"),
+    }
+}
+
+/// Atende um comando do `environment`. A sessão registra no core uma função
+/// `extern "C"` que chama esta com o atômico onde guarda o formato de pixel.
+///
+/// # Safety
+/// `data` tem que ser o que libretro.h define pra `cmd` (é o core quem chama).
+pub unsafe fn environment(cmd: c_uint, data: *mut c_void, pixel_format: &AtomicU32) -> bool {
+    // SAFETY: o tipo de `data` é definido por `cmd` em libretro.h.
+    unsafe {
+        match cmd {
+            ENV_GET_CAN_DUPE if !data.is_null() => {
+                *(data as *mut bool) = true;
+                true
+            }
+            ENV_SET_PIXEL_FORMAT if !data.is_null() => {
+                let format = *(data as *const u32);
+                if format <= PIXEL_FORMAT_RGB565 {
+                    pixel_format.store(format, Relaxed);
+                    true
+                } else {
+                    false
+                }
+            }
+            ENV_GET_SYSTEM_DIRECTORY | ENV_GET_SAVE_DIRECTORY if !data.is_null() => match DIRS.get() {
+                Some((system, save)) => {
+                    let dir = if cmd == ENV_GET_SYSTEM_DIRECTORY { system } else { save };
+                    *(data as *mut *const c_char) = dir.as_ptr();
+                    true
+                }
+                None => false,
+            },
+            ENV_GET_VARIABLE_UPDATE if !data.is_null() => {
+                *(data as *mut bool) = with_options(Options::take_updated);
+                true
+            }
+            // Sem GET_CORE_OPTIONS_VERSION, o core declara as opções com
+            // SET_VARIABLES, que é o que implementamos.
+            ENV_GET_CORE_OPTIONS_VERSION => false,
+            ENV_SET_VARIABLES if !data.is_null() => {
+                let mut var = data as *const RetroVariable;
+                with_options(|o| {
+                    while !(*var).key.is_null() {
+                        if !(*var).value.is_null() {
+                            let key = CStr::from_ptr((*var).key).to_string_lossy();
+                            o.declare(&key, &CStr::from_ptr((*var).value).to_string_lossy());
+                        }
+                        var = var.add(1);
+                    }
+                });
+                true
+            }
+            ENV_GET_VARIABLE if !data.is_null() => {
+                let var = data as *mut RetroVariable;
+                if (*var).key.is_null() {
+                    return false;
+                }
+                let key = CStr::from_ptr((*var).key).to_string_lossy();
+                // O ponteiro aponta pra uma CString guardada nas opções.
+                let value = with_options(|o| o.get(&key).map(|v| v.as_ptr()));
+                (*var).value = value.unwrap_or(core::ptr::null());
+                value.is_some()
+            }
+            ENV_GET_LOG_INTERFACE if !data.is_null() => {
+                (*(data as *mut RetroLogCallback)).log = anyconsole_retro_log;
+                true
+            }
+            ENV_GET_CORE_ASSETS_DIRECTORY if !data.is_null() => match DIRS.get() {
+                Some((system, _)) => {
+                    *(data as *mut *const c_char) = system.as_ptr();
+                    true
+                }
+                None => false,
+            },
+            ENV_GET_LANGUAGE if !data.is_null() => {
+                *(data as *mut c_uint) = 0; // inglês
+                true
+            }
+            ENV_GET_INPUT_BITMASKS => true,
+            ENV_GET_AUDIO_VIDEO_ENABLE if !data.is_null() => {
+                let audio = with_options(|o| o.audio);
+                *(data as *mut c_int) = 1 | if audio { 2 } else { 0 };
+                true
+            }
+            // Aceitas sem fazer nada: informativas pro frontend.
+            ENV_SET_PERFORMANCE_LEVEL
+            | ENV_SET_INPUT_DESCRIPTORS
+            | ENV_SET_SUPPORT_NO_GAME
+            | ENV_SET_CONTROLLER_INFO
+            | ENV_SET_MEMORY_MAPS => true,
+            ENV_SET_GEOMETRY | ENV_SET_SYSTEM_AV_INFO | ENV_SHUTDOWN => true,
+            // Renderização por hardware, rumble, câmera etc.: ainda não.
+            _ => false,
+        }
+    }
+}
+
+unsafe extern "C" {
+    /// csrc/log.c: formata a mensagem (printf) e chama o sink abaixo.
+    fn anyconsole_retro_log(level: c_int, fmt: *const c_char, ...);
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn anyconsole_retro_log_sink(level: c_int, message: *const c_char) {
+    if message.is_null() || level < 1 {
+        return; // RETRO_LOG_DEBUG fica de fora: cores são verborrágicos
+    }
+    // SAFETY: string terminada em zero montada pelo shim.
+    let text = unsafe { CStr::from_ptr(message) }.to_string_lossy();
+    let level = match level {
+        1 => Level::Info,
+        2 => Level::Warn,
+        _ => Level::Error,
+    };
+    log(level, &format!("[core] {}", text.trim_end()));
+}
+
+// ---- Utilidades das sessões ----
+
+/// String C do core, ou `fallback` se for NULL.
+///
+/// # Safety
+/// `p` é NULL ou uma string terminada em zero válida durante a chamada.
+pub unsafe fn cstr_or(p: *const c_char, fallback: &str) -> String {
+    if p.is_null() {
+        fallback.into()
+    } else {
+        // SAFETY: ver acima.
+        unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
+    }
+}
+
+pub fn sanitize(name: &str) -> String {
+    name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect()
+}
+
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf29ce484222325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100000001b3))
+}
+
+/// Identidade de uma ROM: hash do primeiro MiB (`head` pode ter mais, o resto
+/// é ignorado) com o tamanho total.
+pub fn rom_id(head: &[u8], size: usize) -> u64 {
+    fnv1a(&head[..head.len().min(1 << 20)]) ^ size as u64
+}
+
+/// Nome do arquivo de SRAM. Igual nas duas plataformas: o save de uma vale na outra.
+pub fn sram_name(core_name: &str, rom_id: u64) -> String {
+    format!("{}-{rom_id:016x}.srm", sanitize(core_name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::mem::MaybeUninit;
+
+    /// As opções são globais: os testes que mexem nelas rodam um de cada vez.
+    static SERIAL: Mutex<()> = Mutex::new(());
+    static LOGGED: Mutex<Vec<(Level, String)>> = Mutex::new(Vec::new());
+
+    fn serial() -> std::sync::MutexGuard<'static, ()> {
+        SERIAL.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn env(cmd: c_uint, data: *mut c_void) -> bool {
+        static FORMAT: AtomicU32 = AtomicU32::new(PIXEL_FORMAT_0RGB1555);
+        // SAFETY: cada teste passa o tipo certo pra `cmd`.
+        unsafe { environment(cmd, data, &FORMAT) }
+    }
+
+    fn get_variable(key: &CStr) -> Option<String> {
+        let mut var = RetroVariable { key: key.as_ptr(), value: core::ptr::null() };
+        let found = env(ENV_GET_VARIABLE, (&raw mut var).cast());
+        assert_eq!(found, !var.value.is_null());
+        // SAFETY: CString guardada nas opções.
+        found.then(|| unsafe { CStr::from_ptr(var.value) }.to_string_lossy().into_owned())
+    }
+
+    #[test]
+    fn variables_round_trip_through_environment() {
+        let _g = serial();
+        with_options(Options::reset_core);
+        assert!(!env(ENV_GET_CORE_OPTIONS_VERSION, core::ptr::null_mut()));
+        let mut vars = [
+            RetroVariable { key: c"teste_bios".as_ptr(), value: c"Pular a BIOS; OFF|ON".as_ptr() },
+            RetroVariable { key: c"teste_cor".as_ptr(), value: c"Paleta; padrão|cinza".as_ptr() },
+            RetroVariable { key: core::ptr::null(), value: core::ptr::null() },
+        ];
+        assert!(env(ENV_SET_VARIABLES, vars.as_mut_ptr().cast()));
+        assert_eq!(get_variable(c"teste_bios").as_deref(), Some("OFF"));
+        assert_eq!(get_variable(c"teste_cor").as_deref(), Some("padrão"));
+        assert_eq!(get_variable(c"nao_existe"), None);
+
+        let mut updated = false;
+        assert!(env(ENV_GET_VARIABLE_UPDATE, (&raw mut updated).cast()));
+        assert!(!updated);
+        set_option("teste_bios", "ON");
+        assert!(env(ENV_GET_VARIABLE_UPDATE, (&raw mut updated).cast()));
+        assert!(updated);
+        assert_eq!(get_variable(c"teste_bios").as_deref(), Some("ON"));
+        set_option("teste_bios", "talvez"); // fora da lista: volta ao padrão
+        assert_eq!(get_variable(c"teste_bios").as_deref(), Some("OFF"));
+        set_option("teste_bios", "OFF");
+    }
+
+    #[test]
+    fn pixel_format_goes_to_the_session_atomic() {
+        let format = AtomicU32::new(PIXEL_FORMAT_0RGB1555);
+        let mut f = PIXEL_FORMAT_RGB565;
+        // SAFETY: SET_PIXEL_FORMAT recebe *const u32.
+        unsafe {
+            assert!(environment(ENV_SET_PIXEL_FORMAT, (&raw mut f).cast(), &format));
+            assert_eq!(format.load(Relaxed), PIXEL_FORMAT_RGB565);
+            f = 7;
+            assert!(!environment(ENV_SET_PIXEL_FORMAT, (&raw mut f).cast(), &format));
+            assert_eq!(format.load(Relaxed), PIXEL_FORMAT_RGB565);
+        }
+    }
+
+    #[test]
+    fn audio_video_enable_follows_the_audio_option() {
+        let _g = serial();
+        let mut flags: c_int = 0;
+        set_option("anyconsole.audio", "off");
+        assert!(env(ENV_GET_AUDIO_VIDEO_ENABLE, (&raw mut flags).cast()));
+        assert_eq!(flags, 1);
+        set_option("anyconsole.audio", "on");
+        assert!(env(ENV_GET_AUDIO_VIDEO_ENABLE, (&raw mut flags).cast()));
+        assert_eq!(flags, 3);
+    }
+
+    #[test]
+    fn informational_and_unknown_commands() {
+        let mut lang: c_uint = 99;
+        assert!(env(ENV_GET_LANGUAGE, (&raw mut lang).cast()));
+        assert_eq!(lang, 0);
+        assert!(env(ENV_GET_INPUT_BITMASKS, core::ptr::null_mut()));
+        assert!(env(ENV_SET_PERFORMANCE_LEVEL, core::ptr::null_mut()));
+        let mut dupe = false;
+        assert!(env(ENV_GET_CAN_DUPE, (&raw mut dupe).cast()));
+        assert!(dupe);
+        assert!(!env(13, core::ptr::null_mut()), "SET_HW_RENDER não é suportado");
+    }
+
+    #[test]
+    fn directories_are_fixed_by_the_first_call() {
+        let (system, save) = init_dirs(c"sistema", c"saves");
+        assert_eq!(init_dirs(c"outra", c"outra").0, *system);
+        let mut p: *const c_char = core::ptr::null();
+        assert!(env(ENV_GET_SAVE_DIRECTORY, (&raw mut p).cast()));
+        assert_eq!(p, save.as_ptr());
+        assert!(env(ENV_GET_CORE_ASSETS_DIRECTORY, (&raw mut p).cast()));
+        assert_eq!(p, system.as_ptr());
+    }
+
+    #[test]
+    fn core_log_goes_through_the_c_shim() {
+        set_logger(|level, msg| LOGGED.lock().unwrap().push((level, msg.to_owned())));
+        let mut cb = MaybeUninit::<RetroLogCallback>::uninit();
+        assert!(env(ENV_GET_LOG_INTERFACE, cb.as_mut_ptr().cast()));
+        // SAFETY: preenchido acima; formato printf com os argumentos certos.
+        unsafe {
+            let log = (*cb.as_ptr()).log;
+            log(0, c"debug %d\n".as_ptr(), 1 as c_int);
+            log(1, c"%s carregou %d bytes\n".as_ptr(), c"teste".as_ptr(), 42 as c_int);
+            log(2, c"aviso\n".as_ptr());
+            log(3, c"erro %.1f\n".as_ptr(), 2.5f64);
+        }
+        let logged = LOGGED.lock().unwrap();
+        assert_eq!(
+            *logged,
+            [
+                (Level::Info, "[core] teste carregou 42 bytes".to_owned()),
+                (Level::Warn, "[core] aviso".to_owned()),
+                (Level::Error, "[core] erro 2.5".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn sram_name_and_rom_id() {
+        assert_eq!(sanitize("mGBA 0.10"), "mgba_0_10");
+        assert_eq!(sram_name("mGBA", 0xab), "mgba-00000000000000ab.srm");
+        let big = vec![7u8; (1 << 20) + 10];
+        assert_eq!(rom_id(&big, big.len()), rom_id(&big[..1 << 20], big.len()));
+        assert_ne!(rom_id(b"abc", 3), rom_id(b"abd", 3));
+        assert_eq!(rom_id(&[], 0), 0xcbf29ce484222325);
+    }
+}
