@@ -1,0 +1,55 @@
+# PCSX ReARMed (plugin libretro)
+
+Plugin do AnyConsole pra PlayStation, usando o core libretro do
+[PCSX ReARMed](https://github.com/libretro/pcsx_rearmed) através do
+[`libretro-host`](../../libretro-host). Tem recompilador dinâmico pra ARM64.
+
+## Licenças
+
+- O código deste módulo (Kotlin, manifesto, script) é MIT, ver [LICENSE](LICENSE).
+- O PCSX ReARMed é de seus autores, sob a **GNU General Public License 2.0**
+  (ou posterior). O APK distribui o `libpcsx_rearmed_libretro.so` sem
+  modificações, compilado de <https://github.com/libretro/pcsx_rearmed> no
+  commit `921faa093e588c892d702b96419af2196f3d08dc` (fixado em
+  `build-core.ps1`). Quem distribuir o APK precisa oferecer o código-fonte
+  correspondente (esse endereço e commit) e manter este aviso.
+- O core roda em outro processo e fala com o shell só pelo contrato AIDL; o
+  shell não é obra derivada do PCSX ReARMed.
+
+## Compilar
+
+```powershell
+powershell -ExecutionPolicy Bypass -File cores\pcsx\build-core.ps1
+```
+
+```powershell
+.\gradlew.bat :cores:pcsx:installDebug
+```
+
+O `.so` vai pra `src/main/jniLibs/arm64-v8a/` e não é versionado.
+
+## BIOS
+
+Sem BIOS o core usa a BIOS de alto nível (HLE) embutida, que roda boa parte
+dos jogos e todo homebrew que testamos. O AnyConsole nunca distribui BIOS:
+quem quiser a original (`scph5501.bin` e afins) coloca o arquivo extraído do
+próprio console na pasta `system` do plugin.
+
+## Formatos
+
+Por enquanto só arquivos únicos: `.chd`, `.pbp`, `.iso`, `.bin`/`.img` (sem
+`.cue`) e executáveis `.exe`. `.cue` e `.m3u` apontam pra outros arquivos e
+precisam que o shell entregue mais de um arquivo ao core, o que o contrato
+ainda não faz.
+
+Como o PCSX abre o arquivo ele mesmo (`need_fullpath`), o adaptador copia a
+ROM pro cache do plugin antes de carregar. Pra imagens de CD grandes isso
+custa tempo e espaço; o caminho certo é a interface de VFS do libretro
+servindo o fd direto (pendente, ver docs/contexto.md).
+
+## Testado
+
+Sem tela, pelo `HeadlessRunner` (ver [tools/headless](../../tools/headless)),
+com exemplos do [PSn00bSDK](https://github.com/Lameguy64/PSn00bSDK) (MPL-2.0)
+compilados por nós: `balls`, `billboard`, `gte` (cubo 3D com textura),
+`n00bdemo` e `pads` (input conferido: A do ICore vira Cross).

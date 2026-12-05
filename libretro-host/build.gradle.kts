@@ -56,6 +56,13 @@ val cargoBuild = tasks.register<Exec>("cargoBuild") {
         runtimeDir.resolve("ipc/Cargo.toml"),
     )
     outputs.dir(rustOut)
+    // O cargo-ndk copia todo .so que achar em target/, inclusive o de outro
+    // pacote do workspace; dois módulos com a mesma lib quebram o merge.
+    doLast {
+        rustOut.get().asFile.walk()
+            .filter { it.isFile && it.name.endsWith(".so") && it.name != "libanyconsole_retro.so" }
+            .forEach { it.delete() }
+    }
 }
 
 tasks.named("preBuild") {
