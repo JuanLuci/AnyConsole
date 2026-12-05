@@ -5,11 +5,60 @@ import android.os.ParcelFileDescriptor;
 import android.view.Surface;
 
 // Contrato entre o shell e cada core (plugin APK).
-// O core implementa este Service; o shell se conecta via bindService().
+//
+// O core expõe um Service exportado com <action android:name="com.anyconsole.CORE"/>
+// e devolve uma implementação desta interface em onBind(). O shell encontra os
+// cores com PackageManager.queryIntentServices(ACTION) e se conecta via bindService().
+//
+// Compatibilidade binária: métodos novos só entram NO FIM da interface, e
+// API_VERSION sobe junto. Nunca reordenar nem remover métodos.
 interface ICore {
+    // ---- Constantes compartilhadas (geradas pra Java, Kotlin e C++/NDK) ----
+
+    const int API_VERSION = 1;
+
+    const String ACTION = "com.anyconsole.CORE";
+
+    // Chaves de <meta-data> dentro do <service> do core.
+    const String META_CONSOLE = "com.anyconsole.core.CONSOLE";       // ex.: "ps2", "gba"
+    const String META_EXTENSIONS = "com.anyconsole.core.EXTENSIONS"; // ex.: "iso,chd,bin" ou "*"
+
+    // Bitmask de botões usado em sendInput(). Layout de controle genérico.
+    const int BUTTON_UP     = 1;
+    const int BUTTON_DOWN   = 2;
+    const int BUTTON_LEFT   = 4;
+    const int BUTTON_RIGHT  = 8;
+    const int BUTTON_A      = 16;
+    const int BUTTON_B      = 32;
+    const int BUTTON_X      = 64;
+    const int BUTTON_Y      = 128;
+    const int BUTTON_L1     = 256;
+    const int BUTTON_R1     = 512;
+    const int BUTTON_L2     = 1024;
+    const int BUTTON_R2     = 2048;
+    const int BUTTON_L3     = 4096;
+    const int BUTTON_R3     = 8192;
+    const int BUTTON_START  = 16384;
+    const int BUTTON_SELECT = 32768;
+
+    // ---- Métodos (API_VERSION 1) ----
+
+    // Versão do contrato que o core implementa. O shell recusa cores com
+    // versão maior que a sua.
+    int getApiVersion();
+
+    // O shell abre o arquivo e passa o descritor; o core não precisa de
+    // permissão de armazenamento. O core é dono do descritor e deve fechá-lo.
     void loadGame(in ParcelFileDescriptor rom);
+
+    // Surface onde o core renderiza direto. Recebe null quando a view do
+    // shell é destruída: o core deve parar de desenhar e soltar a anterior.
     void setSurface(in Surface surface);
+
+    // Estado do controle na porta `port` (0 = jogador 1). `buttons` é a
+    // máscara BUTTON_*; lx/ly vão de -1.0 a 1.0.
     void sendInput(int port, int buttons, float lx, float ly);
+
     byte[] saveState();
     void loadState(in byte[] state);
 }

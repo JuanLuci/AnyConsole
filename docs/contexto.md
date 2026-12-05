@@ -99,6 +99,8 @@ Licenças marcadas "conferir": abrir o arquivo LICENSE do repositório antes de 
 
 ## Pendências
 - Conferir as licenças de Mupen64Plus, shadPS4 e xemu.
-- Checar a disponibilidade da marca "AnyConsole" no INPI (nome definido em 04/12/2026).
+- Registrar a marca "AnyConsole" no INPI quando o projeto crescer (nome definido em 04/12/2026; registro adiado de propósito). Checar antes do primeiro upload na Play, porque o package ID não muda depois.
+- Proteger o bind dos cores: hoje o `Service` do core é exportado sem permissão, então qualquer app pode se conectar. Avaliar permissão `signature` (complica cores de terceiros) ou checagem do chamador com `Binder.getCallingUid()`.
+- Input por shared memory em vez de uma chamada binder por evento (`sendInput`), quando a latência importar.
 - Desenhar o formato dos perfis por aparelho e o backend de sync.
 - Passar a combinação Shield + agregação de GPL por alguém de propriedade intelectual antes de lançar.

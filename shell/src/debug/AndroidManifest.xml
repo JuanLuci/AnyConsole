@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Só em debug: GameActivity aberta direto pelo adb, pra testes sem o seletor.
+     adb shell am start -n com.anyconsole/com.anyconsole.shell.GameActivity \
+       -d file:///sdcard/Android/data/com.anyconsole/files/teste.rom \
+       -e com.anyconsole.extra.CORE_PACKAGE com.anyconsole.core.testpattern \
+       -e com.anyconsole.extra.CORE_SERVICE com.anyconsole.core.testpattern.TestPatternService -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <activity
+            android:name=".GameActivity"
+            android:exported="true"
+            tools:replace="android:exported" />
+    </application>
+</manifest>

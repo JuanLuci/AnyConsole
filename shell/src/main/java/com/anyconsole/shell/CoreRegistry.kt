@@ -1,0 +1,71 @@
+package com.anyconsole.shell
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.os.Build
+import com.anyconsole.core.ICore
+
+/** Um core instalado no aparelho, descoberto pela action [ICore.ACTION]. */
+data class CoreInfo(
+    val packageName: String,
+    val serviceName: String,
+    val label: String,
+    val console: String,
+    val extensions: List<String>,
+    val versionName: String?,
+) {
+    val id: String get() = "$packageName/$serviceName"
+    val component: ComponentName get() = ComponentName(packageName, serviceName)
+}
+
+object CoreRegistry {
+
+    fun query(context: Context): List<CoreInfo> {
+        val pm = context.packageManager
+        val intent = Intent(ICore.ACTION)
+        val resolved = if (Build.VERSION.SDK_INT >= 33) {
+            pm.queryIntentServices(
+                intent,
+                PackageManager.ResolveInfoFlags.of(PackageManager.GET_META_DATA.toLong()),
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryIntentServices(intent, PackageManager.GET_META_DATA)
+        }
+        return resolved
+            .mapNotNull { it.serviceInfo }
+            .filter { it.exported }
+            .map { toCoreInfo(pm, it) }
+            .sortedWith(compareBy({ it.console }, { it.label }))
+    }
+
+    private fun toCoreInfo(pm: PackageManager, si: ServiceInfo): CoreInfo {
+        val meta = si.metaData
+        return CoreInfo(
+            packageName = si.packageName,
+            serviceName = si.name,
+            label = si.loadLabel(pm).toString(),
+            console = meta?.getString(ICore.META_CONSOLE) ?: "?",
+            extensions = meta?.getString(ICore.META_EXTENSIONS)
+                ?.split(',')
+                ?.map { it.trim().lowercase() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty(),
+            versionName = versionName(pm, si.packageName),
+        )
+    }
+
+    private fun versionName(pm: PackageManager, packageName: String): String? = try {
+        if (Build.VERSION.SDK_INT >= 33) {
+            pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0)).versionName
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(packageName, 0).versionName
+        }
+    } catch (e: PackageManager.NameNotFoundException) {
+        null
+    }
+}

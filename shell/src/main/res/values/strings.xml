@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">AnyConsole</string>
+    <string name="no_cores_title">No cores installed</string>
+    <string name="no_cores_body">Each emulator is a separate app (a core) managed by AnyConsole. Install a core to start playing.</string>
+    <string name="core_details">%1$s · v%2$s</string>
+    <string name="error_bind">Could not connect to the core.</string>
+    <string name="error_api_version">This core uses API v%1$d, but this AnyConsole supports up to v%2$d. Update AnyConsole.</string>
+    <string name="error_rom">Could not open the game file.</string>
+    <string name="core_crashed">The core stopped unexpectedly.</string>
+</resources>

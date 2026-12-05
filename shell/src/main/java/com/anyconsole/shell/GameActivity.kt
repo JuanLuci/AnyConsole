@@ -1,0 +1,265 @@
+package com.anyconsole.shell
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.net.Uri
+import android.os.Bundle
+import android.os.IBinder
+import android.os.RemoteException
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.anyconsole.core.ICore
+import java.io.IOException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/**
+ * Tela de jogo. Conecta no Service do core (outro processo), entrega a ROM
+ * e a Surface, e repassa o input.
+ *
+ * Toda chamada ao core passa por [coreThread]: chamadas binder são síncronas
+ * e loadGame() pode demorar, então nada disso pode rodar na main thread.
+ * Uma thread só também garante a ordem das chamadas.
+ */
+class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnection {
+
+    private val coreThread: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "core-ipc") }
+
+    @Volatile
+    private var core: ICore? = null
+    private var surface: android.view.Surface? = null
+    private var bound = false
+    private lateinit var surfaceView: SurfaceView
+
+    private var buttons = 0
+    private var stickX = 0f
+    private var stickY = 0f
+
+    private val deathRecipient = IBinder.DeathRecipient { runOnUiThread { fail(getString(R.string.core_crashed)) } }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+
+        surfaceView = SurfaceView(this).apply {
+            holder.addCallback(this@GameActivity)
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+        setContentView(surfaceView)
+        surfaceView.requestFocus()
+
+        val pkg = intent.getStringExtra(EXTRA_PACKAGE)
+        val service = intent.getStringExtra(EXTRA_SERVICE)
+        if (pkg == null || service == null || intent.data == null) {
+            finish()
+            return
+        }
+        bound = bindService(
+            Intent(ICore.ACTION).setComponent(ComponentName(pkg, service)),
+            this,
+            BIND_AUTO_CREATE,
+        )
+        if (!bound) fail(getString(R.string.error_bind))
+    }
+
+    override fun onDestroy() {
+        core?.asBinder()?.unlinkToDeath(deathRecipient, 0)
+        core = null
+        if (bound) {
+            unbindService(this)
+            bound = false
+        }
+        coreThread.shutdown()
+        super.onDestroy()
+    }
+
+    // ---- Conexão com o core ----
+
+    override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+        try {
+            binder.linkToDeath(deathRecipient, 0)
+        } catch (e: RemoteException) {
+            fail(getString(R.string.core_crashed))
+            return
+        }
+        val c = ICore.Stub.asInterface(binder)
+        core = c
+        val rom = intent.data!!
+        val currentSurface = surface
+
+        coreThread.execute {
+            try {
+                val version = c.apiVersion
+                if (version > ICore.API_VERSION) {
+                    runOnUiThread { fail(getString(R.string.error_api_version, version, ICore.API_VERSION)) }
+                    return@execute
+                }
+                val pfd = contentResolver.openFileDescriptor(rom, "r")
+                if (pfd == null) {
+                    runOnUiThread { fail(getString(R.string.error_rom)) }
+                    return@execute
+                }
+                // O binder duplica o descritor pro processo do core; o nosso fecha aqui.
+                pfd.use { c.loadGame(it) }
+                if (currentSurface != null) c.setSurface(currentSurface)
+            } catch (e: IOException) {
+                runOnUiThread { fail(getString(R.string.error_rom)) }
+            } catch (e: SecurityException) {
+                runOnUiThread { fail(getString(R.string.error_rom)) }
+            } catch (e: RemoteException) {
+                runOnUiThread { fail(getString(R.string.core_crashed)) }
+            }
+        }
+    }
+
+    override fun onServiceDisconnected(name: ComponentName) {
+        core = null
+        fail(getString(R.string.core_crashed))
+    }
+
+    override fun onNullBinding(name: ComponentName) {
+        fail(getString(R.string.error_bind))
+    }
+
+    private fun onCore(block: (ICore) -> Unit) {
+        val c = core ?: return
+        coreThread.execute {
+            try {
+                block(c)
+            } catch (e: RemoteException) {
+                runOnUiThread { fail(getString(R.string.core_crashed)) }
+            }
+        }
+    }
+
+    private fun fail(message: String) {
+        if (isFinishing) return
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        finish()
+    }
+
+    // ---- Surface ----
+
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        surface = holder.surface
+        onCore { it.setSurface(holder.surface) }
+    }
+
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        surface = null
+        val c = core ?: return
+        // A Surface deixa de valer quando este método retorna: espera o core
+        // soltar, com limite pra não travar a UI se ele não responder.
+        try {
+            coreThread.submit { c.setSurface(null) }.get(250, TimeUnit.MILLISECONDS)
+        } catch (e: Exception) {
+            // core lento ou morto; o deathRecipient cuida do resto
+        }
+    }
+
+    // ---- Input ----
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        // Provisório até existir o controle na tela: tocar = A, posição = analógico.
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                buttons = buttons or ICore.BUTTON_A
+                stickX = (event.x / surfaceView.width * 2f - 1f).coerceIn(-1f, 1f)
+                stickY = (event.y / surfaceView.height * 2f - 1f).coerceIn(-1f, 1f)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                buttons = buttons and ICore.BUTTON_A.inv()
+                stickX = 0f
+                stickY = 0f
+            }
+            else -> return super.onTouchEvent(event)
+        }
+        sendInput()
+        return true
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val bit = KEY_MAP[keyCode] ?: return super.onKeyDown(keyCode, event)
+        if (event.repeatCount == 0) {
+            buttons = buttons or bit
+            sendInput()
+        }
+        return true
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        val bit = KEY_MAP[keyCode] ?: return super.onKeyUp(keyCode, event)
+        buttons = buttons and bit.inv()
+        sendInput()
+        return true
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.isFromSource(InputDevice.SOURCE_JOYSTICK) && event.actionMasked == MotionEvent.ACTION_MOVE) {
+            stickX = event.getAxisValue(MotionEvent.AXIS_X)
+            stickY = event.getAxisValue(MotionEvent.AXIS_Y)
+            sendInput()
+            return true
+        }
+        return super.onGenericMotionEvent(event)
+    }
+
+    private fun sendInput() {
+        val b = buttons
+        val x = stickX
+        val y = stickY
+        onCore { it.sendInput(0, b, x, y) }
+    }
+
+    companion object {
+        private const val EXTRA_PACKAGE = "com.anyconsole.extra.CORE_PACKAGE"
+        private const val EXTRA_SERVICE = "com.anyconsole.extra.CORE_SERVICE"
+
+        private val KEY_MAP = mapOf(
+            KeyEvent.KEYCODE_DPAD_UP to ICore.BUTTON_UP,
+            KeyEvent.KEYCODE_DPAD_DOWN to ICore.BUTTON_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT to ICore.BUTTON_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT to ICore.BUTTON_RIGHT,
+            KeyEvent.KEYCODE_BUTTON_A to ICore.BUTTON_A,
+            KeyEvent.KEYCODE_BUTTON_B to ICore.BUTTON_B,
+            KeyEvent.KEYCODE_BUTTON_X to ICore.BUTTON_X,
+            KeyEvent.KEYCODE_BUTTON_Y to ICore.BUTTON_Y,
+            KeyEvent.KEYCODE_BUTTON_L1 to ICore.BUTTON_L1,
+            KeyEvent.KEYCODE_BUTTON_R1 to ICore.BUTTON_R1,
+            KeyEvent.KEYCODE_BUTTON_L2 to ICore.BUTTON_L2,
+            KeyEvent.KEYCODE_BUTTON_R2 to ICore.BUTTON_R2,
+            KeyEvent.KEYCODE_BUTTON_THUMBL to ICore.BUTTON_L3,
+            KeyEvent.KEYCODE_BUTTON_THUMBR to ICore.BUTTON_R3,
+            KeyEvent.KEYCODE_BUTTON_START to ICore.BUTTON_START,
+            KeyEvent.KEYCODE_BUTTON_SELECT to ICore.BUTTON_SELECT,
+        )
+
+        fun intent(context: Context, core: CoreInfo, rom: Uri): Intent =
+            Intent(context, GameActivity::class.java)
+                .setData(rom)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                .putExtra(EXTRA_PACKAGE, core.packageName)
+                .putExtra(EXTRA_SERVICE, core.serviceName)
+    }
+}
