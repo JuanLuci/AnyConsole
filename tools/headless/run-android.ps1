@@ -34,7 +34,9 @@ function Send-ToApp([string]$local, [string]$remote) {
     $name = Split-Path $local -Leaf
     Invoke-Adb push $local "/data/local/tmp/$name" | Out-Null
     $dir = Split-Path $remote -Parent
-    Invoke-Adb shell "run-as $pkg mkdir -p files/$($dir -replace '\\','/') && run-as $pkg cp /data/local/tmp/$name files/$($remote -replace '\\','/') && rm /data/local/tmp/$name"
+    $target = "files/$($remote -replace '\\','/')"
+    # rm antes do cp: arquivo somente leitura no PC chega somente leitura e o cp por cima é negado.
+    Invoke-Adb shell "run-as $pkg mkdir -p files/$($dir -replace '\\','/') && run-as $pkg rm -f $target && run-as $pkg cp /data/local/tmp/$name $target && rm /data/local/tmp/$name"
 }
 
 $romName = Split-Path $Rom -Leaf
