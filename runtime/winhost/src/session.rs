@@ -3,7 +3,8 @@
 //! própria e atende os callbacks (vídeo, áudio, input, environment).
 //!
 //! O `environment` (opções do core, log, pastas) e os nomes de arquivo de
-//! SRAM vêm de `anyconsole_retro::env`, os mesmos do Android.
+//! SRAM vêm de `anyconsole_retro::env`, os mesmos do Android. Cores com
+//! OpenGL: ver `hw.rs`; toda chamada ao core roda dentro de um `hw::bind()`.
 //!
 //! TODO: o resto ainda é parecido com `runtime/retro/src/host.rs` (callbacks
 //! de vídeo/áudio/input, SRAM, save state, ritmo); o que muda é a saída de
@@ -32,6 +33,7 @@ use anyconsole_retro::options::Options as CoreOptions;
 use anyconsole_retro::retro::*;
 
 use crate::audio::Audio;
+use crate::hw;
 use crate::protocol::Command;
 
 pub struct Options {
@@ -112,6 +114,7 @@ pub fn start(opts: &Options) -> Result<std::thread::JoinHandle<()>, String> {
     let to_c = |p: &Path| CString::new(p.to_string_lossy().as_bytes()).map_err(|_| "caminho com NUL".to_string());
     env::init_dirs(&to_c(&opts.system_dir)?, &to_c(&opts.save_dir)?);
     env::set_logger(core_log);
+    env::set_hw_hook(Some(crate::hw::hook()));
     // `--no-audio` é a mesma opção do contrato que o shell pode mandar com `option`.
     if !opts.audio {
         env::set_option("anyconsole.audio", "off");
@@ -150,6 +153,7 @@ pub fn handle(cmd: Command) -> String {
         Command::Reset => with_session(|s| match s.reset {
             // SAFETY: entre frames, com o lock da sessão.
             Some(reset) => unsafe {
+                let _gl = hw::bind();
                 reset();
                 Ok(String::new())
             },
@@ -208,6 +212,7 @@ fn load(path: &Path) -> Result<String, String> {
         let name = cstr_or(info.library_name, "core");
         let version = cstr_or(info.library_version, "?");
 
+        hw::take_pending(); // só vale o pedido feito durante este load
         let game = GameInfo {
             path: rom_path.as_ptr(),
             // Com need_fullpath o core lê o arquivo sozinho pelo caminho.
@@ -216,12 +221,32 @@ fn load(path: &Path) -> Result<String, String> {
             meta: core::ptr::null(),
         };
         if !(lib.load_game)(&game) {
+            hw::take_pending();
             (lib.deinit)();
             return Err(format!("{name} recusou a ROM"));
         }
 
         let mut av: SystemAvInfo = core::mem::zeroed();
         (lib.get_system_av_info)(&mut av);
+        // O contexto nasce depois do retro_load_game, como libretro.h pede.
+        let render = match hw::take_pending() {
+            None => "software",
+            Some(cb) => {
+                let g = av.geometry;
+                match hw::start(cb, g.max_width.max(g.base_width), g.max_height.max(g.base_height)) {
+                    Ok(desc) => {
+                        log(&desc);
+                        "opengl"
+                    }
+                    Err(e) => {
+                        (lib.unload_game)();
+                        (lib.deinit)();
+                        return Err(format!("{name}: {e}"));
+                    }
+                }
+            }
+        };
+        let _gl = hw::bind();
         for port in 0..PORTS as c_uint {
             (lib.set_controller_port_device)(port, DEVICE_JOYPAD);
         }
@@ -255,7 +280,7 @@ fn load(path: &Path) -> Result<String, String> {
 
         let g = av.geometry;
         Ok(format!(
-            "core={} version={} width={} height={} max_width={} max_height={} fps={} rate={}",
+            "core={} version={} width={} height={} max_width={} max_height={} fps={} rate={} render={render}",
             name.replace(' ', "_"),
             version.replace(' ', "_"),
             g.base_width,
@@ -307,6 +332,7 @@ fn save_state(path: &Path) -> Result<String, String> {
     let bytes = with_session(|s| {
         // SAFETY: entre frames (lock da sessão); buffer do tamanho pedido pelo core.
         unsafe {
+            let _gl = hw::bind();
             let size = (s.lib.serialize_size)();
             if size == 0 {
                 return Err("o core não suporta save state".into());
@@ -325,6 +351,7 @@ fn save_state(path: &Path) -> Result<String, String> {
 fn load_state(path: &Path) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     with_session(|s| {
+        let _gl = hw::bind();
         // SAFETY: entre frames; o core valida o conteúdo.
         if unsafe { (s.lib.unserialize)(bytes.as_ptr().cast(), bytes.len()) } {
             Ok(String::new())
@@ -342,9 +369,13 @@ pub fn shutdown() {
         flush_sram(&s);
         // SAFETY: jogo carregado em load().
         unsafe {
+            let gl = hw::bind();
             (s.lib.unload_game)();
+            hw::context_destroy();
             (s.lib.deinit)();
+            drop(gl);
         }
+        hw::teardown();
         // A DLL continua carregada até o processo sair.
     }
     lock(&IO.audio).take();
@@ -370,6 +401,7 @@ fn run_frame() -> Option<f64> {
     let fps = {
         let guard = lock(&SESSION);
         let s = guard.as_ref()?;
+        let _gl = hw::bind();
         // SAFETY: jogo carregado; o lock da sessão serializa retro_run.
         unsafe { (s.lib.run)() };
         FRAME.fetch_add(1, AcqRel);
@@ -474,8 +506,21 @@ unsafe extern "C" fn video_refresh(data: *const c_void, width: c_uint, height: c
     }
     let mut frames = lock(&IO.frames);
     let Some(mut writer) = frames.as_mut().and_then(|f| f.writer()) else { return };
-    let format = IO.pixel_format.load(Relaxed);
     let frame = FRAME.load(Acquire) + 1;
+    if data == HW_FRAME_BUFFER_VALID {
+        // O frame está no FBO: lê de volta (o contexto está ativo, ver run_frame).
+        let (w, h) = hw::clamp(width, height);
+        if w == 0 || h == 0 {
+            return;
+        }
+        let ok = writer.write(w, h, FORMAT_XRGB8888, frame, |dst, dst_pitch| hw::read_frame(w, h, dst, dst_pitch));
+        if !ok && !IO.warned_size.swap(true, Relaxed) {
+            let (mw, mh) = writer.max_size();
+            log(&format!("frame {w}x{h} não cabe na região de frames ({mw}x{mh}); descartando"));
+        }
+        return;
+    }
+    let format = IO.pixel_format.load(Relaxed);
     let ok = writer.write(width, height, FORMAT_XRGB8888, frame, |dst, dst_pitch| {
         // SAFETY: o core garante `height` linhas de `pitch` bytes em `data`.
         unsafe { crate::pixels::convert(data.cast(), width as usize, height as usize, pitch, format, dst, dst_pitch) }

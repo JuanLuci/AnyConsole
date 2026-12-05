@@ -27,7 +27,7 @@
 //! | Comando | Resposta | O que faz |
 //! |---|---|---|
 //! | `option <chave> <valor>` | `ok` | Opção da sessão (o `ICore.setOption` do Android): variável do core (ex.: `mgba_skip_bios ON`) ou do contrato (`anyconsole.audio off`). Antes do `load` vale já na carga do jogo; depois, o core vê a mudança no próximo frame (GET_VARIABLE_UPDATE). Valor fora da lista do core: fica o padrão dele. |
-//! | `load <rom>` | `ok core=<nome> version=<v> width=<w> height=<h> max_width=<w> max_height=<h> fps=<f> rate=<hz>` | Carrega a ROM. A emulação fica **pausada**. |
+//! | `load <rom>` | `ok core=<nome> version=<v> width=<w> height=<h> max_width=<w> max_height=<h> fps=<f> rate=<hz> render=<software/opengl>` | Carrega a ROM. A emulação fica **pausada**. `render=opengl`: o core desenha por OpenGL (`hw.rs`) e o frame chega à região já lido de volta, no mesmo formato. |
 //! | `resume` | `ok` | Roda em tempo real (no ritmo do áudio ou, com `--no-audio`, do timer no fps do core). |
 //! | `pause` | `ok frame=<n>` | Pausa e grava o SRAM. |
 //! | `step <n>` | `ok frame=<n>` | Só pausado: roda `n` frames o mais rápido possível e responde com o total de frames rodados. O frame `n` já está na região de frames quando a resposta chega. |
