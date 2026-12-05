@@ -111,7 +111,10 @@ pub fn start(opts: &Options) -> Result<std::thread::JoinHandle<()>, String> {
     for dir in [&opts.save_dir, &opts.system_dir] {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    let to_c = |p: &Path| CString::new(p.to_string_lossy().as_bytes()).map_err(|_| "caminho com NUL".to_string());
+    // Pasta com acento (ex.: C:\Users\João) vai pelo nome curto: ver `win::ascii_path`.
+    let to_c = |p: &Path| {
+        CString::new(crate::win::ascii_path(p).to_string_lossy().as_bytes()).map_err(|_| "caminho com NUL".to_string())
+    };
     env::init_dirs(&to_c(&opts.system_dir)?, &to_c(&opts.save_dir)?);
     env::set_logger(core_log);
     env::set_hw_hook(Some(crate::hw::hook()));
@@ -184,7 +187,12 @@ fn with_session<T>(f: impl FnOnce(&Session) -> Result<T, String>) -> Result<T, S
 
 fn load(path: &Path) -> Result<String, String> {
     let rom = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let rom_path = CString::new(path.to_string_lossy().as_bytes()).map_err(|_| "caminho com NUL")?;
+    // Core sem VFS abre a ROM com fopen (página ANSI): com acento, vai o nome curto.
+    let core_path = crate::win::ascii_path(path);
+    if core_path.to_str().is_none_or(|s| !s.is_ascii()) {
+        log(&format!("aviso: {} não tem nome curto só com ASCII; core sem VFS pode não abrir", path.display()));
+    }
+    let rom_path = CString::new(core_path.to_string_lossy().as_bytes()).map_err(|_| "caminho com NUL")?;
     let (_, save_dir) = env::dirs().ok_or("pastas não configuradas")?;
     // Core libretro não é confiável pra reiniciar no mesmo processo: um jogo por corehost.
     let Some(lib) = lock(&LIB).take() else {
