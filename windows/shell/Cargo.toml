@@ -1,0 +1,32 @@
+[package]
+name = "anyconsole-shell"
+version = "0.1.0"
+edition = "2024"
+license = "PolyForm-Shield-1.0.0"
+description = "Shell do AnyConsole no Windows: biblioteca de jogos e tela de jogo"
+publish = false
+
+[[bin]]
+name = "anyconsole"
+path = "src/main.rs"
+
+[dependencies]
+anyconsole-ipc = { path = "../../runtime/ipc", default-features = false }
+anyconsole-winhost = { path = "../../runtime/winhost" }
+iced = { version = "0.14", features = ["image", "svg"] }
+rfd = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Workspace próprio: o de runtime/ é só de crates MIT.
+[workspace]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+panic = "abort"
+strip = true
+
+[dev-dependencies]
+iced_test = "0.14"

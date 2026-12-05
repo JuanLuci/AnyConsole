@@ -18,6 +18,7 @@ Shell que junta emuladores open source (cada um num processo/APK separado) em An
 | `libretro-host` | Biblioteca Android que transforma um core libretro em plugin (`LibretroCoreService`) | MIT |
 | `cores/testpattern` | Core de referência que não emula nada (`com.anyconsole.core.testpattern`) | MIT |
 | `cores/mgba` | Plugin GBA/GB/GBC com o core libretro do mGBA (`com.anyconsole.core.mgba`); o `.so` é compilado por `build-core.ps1` | MIT (o mGBA é MPL 2.0) |
+| `windows/shell` | Shell do Windows (`anyconsole.exe`) em Rust + [iced](https://github.com/iced-rs/iced): biblioteca, cores, tema e o jogo na mesma janela | PolyForm Shield |
 | `windows/cores/mgba` | Script que compila o `mgba_libretro.dll` (x64, MSVC) pro Windows | MIT (o mGBA é MPL 2.0) |
 
 O código dos emuladores não vai neste repositório: cores GPL ficam no próprio fork, que depende do `core-api`; cores libretro são compilados do repositório deles por um script (ex.: `cores/mgba/build-core.ps1`) e não são versionados.
@@ -80,7 +81,15 @@ adb shell am start -n com.anyconsole/com.anyconsole.shell.GameActivity -d file:/
 
 ## Windows
 
-O shell do Windows ainda não existe; o que já roda é o lado do core: o `anyconsole-corehost.exe` carrega uma DLL libretro num processo próprio, recebe o input pelo mesmo canal de shared memory do Android e devolve os frames por outra região de shared memory (`runtime/ipc/src/frame.rs`). O `anyconsole-headless.exe` faz o papel do shell sem abrir janela nem tocar som, pra testar cores sem mexer na tela de ninguém. Protocolo de controle: `runtime/winhost/src/protocol.rs`.
+O shell (`windows/shell`, `anyconsole.exe`) é Rust + iced e segue o mesmo design do Android: trilho com Jogos, Cores e Tema, o jogo em destaque em cima e as fileiras por console embaixo. Cada jogo roda num `anyconsole-corehost.exe` à parte, dentro de um Job Object (nenhum core sobrevive ao shell); o frame chega por shared memory com um evento de frame novo e é desenhado na própria janela. Teclado (setas, Z/X/A/S, Q/W, Enter, Backspace; Esc abre o menu) e controles XInput, com Select + Start abrindo o menu do jogo (salvar e carregar estado, reiniciar, sair). Jogos entram pelo botão Adicionar ou arrastando o arquivo pra janela; a biblioteca fica em `%APPDATA%\AnyConsole\library.json`. As DLLs de core vão numa pasta `cores` ao lado do `anyconsole.exe` (ou em `%APPDATA%\AnyConsole\cores`).
+
+```powershell
+cargo build --release -j 2 --manifest-path windows\shell\Cargo.toml
+```
+
+As telas dá pra conferir sem abrir janela: `cargo test --manifest-path windows\shell\Cargo.toml -- --ignored snapshots` grava os PNGs em `windows\shell\target\snapshots`, e `-- --ignored real_core` roda um jogo de verdade (Stella + ROM de teste) pelo mesmo caminho do shell.
+
+Por baixo, o `anyconsole-corehost.exe` carrega uma DLL libretro num processo próprio, recebe o input pelo mesmo canal de shared memory do Android e devolve os frames por outra região de shared memory (`runtime/ipc/src/frame.rs`). O `anyconsole-headless.exe` faz o papel do shell sem abrir janela nem tocar som, pra testar cores sem mexer na tela de ninguém. Protocolo de controle: `runtime/winhost/src/protocol.rs`.
 
 Requisitos: Rust (target `x86_64-pc-windows-msvc`, o padrão) e, pro mGBA, o Visual Studio 2019+ Build Tools com o workload C++ (o script acha o MSVC, o CMake e o Ninja sozinho).
 
