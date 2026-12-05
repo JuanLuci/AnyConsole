@@ -12,6 +12,11 @@
 //   3. Ao descarregar o jogo: aci_input_close(ch).
 //
 // Um leitor por canal: não chame aci_input_poll do mesmo canal em duas threads.
+//
+// Windows: a implementação é anyconsole_ipc.dll (runtime/ipc). O shell passa o
+// HANDLE do mapeamento (herdado, só leitura) na linha de comando do core;
+// passe o valor dele em aci_input_open no lugar do fd (handles do Windows
+// cabem em 32 bits). Lá, time_ns e aci_now_ns usam QueryPerformanceCounter.
 
 #ifndef ANYCONSOLE_IPC_H
 #define ANYCONSOLE_IPC_H
@@ -45,7 +50,8 @@ typedef struct AciPadState {
 
 typedef struct AciChannel AciChannel;
 
-// NULL se o fd não for um canal válido. Duplica o fd: o chamador fecha o dele.
+// NULL se o fd (ou HANDLE, no Windows) não for um canal válido. Duplica o
+// fd/handle: o chamador fecha o dele.
 AciChannel* aci_input_open(int fd);
 
 // false se a porta não existir ou o shell travou no meio de uma escrita
