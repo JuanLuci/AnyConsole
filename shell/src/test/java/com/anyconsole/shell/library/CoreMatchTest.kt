@@ -51,6 +51,71 @@ class CoreMatchTest {
         assertNull(sniff("EBOOT.PBP", 0L to "nada".toByteArray()))
     }
 
+    /** Arquivo inteiro em memória. */
+    private fun mem(data: ByteArray): (Long, Int) -> ByteArray? = { offset, n ->
+        if (offset + n <= data.size) data.copyOfRange(offset.toInt(), offset.toInt() + n) else null
+    }
+
+    private fun ByteArray.putLe(at: Int, v: Int) {
+        for (k in 0 until 4) this[at + k] = (v ushr (8 * k)).toByte()
+    }
+
+    /** ISO 9660 mínimo: "PLAYSTATION" e um SYSTEM.CNF na raiz. */
+    private fun psIso(cnf: String): ByteArray {
+        val d = ByteArray(22 * 2048)
+        "PLAYSTATION".toByteArray().copyInto(d, 0x8008)
+        val root = 0x8000 + 156
+        d.putLe(root + 2, 20)
+        d.putLe(root + 10, 2048)
+        val rec = 20 * 2048
+        d[rec] = (33 + 12).toByte()
+        d.putLe(rec + 2, 21)
+        d.putLe(rec + 10, cnf.length)
+        d[rec + 32] = 12
+        "SYSTEM.CNF;1".toByteArray().copyInto(d, rec + 33)
+        cnf.toByteArray().copyInto(d, 21 * 2048)
+        return d
+    }
+
+    private fun zip(vararg names: String): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        for (n in names) {
+            val h = ByteArray(30)
+            "PK\u0003\u0004".toByteArray().copyInto(h)
+            h.putLe(18, 3)
+            h[26] = n.length.toByte()
+            out.write(h)
+            out.write(n.toByteArray())
+            out.write("abc".toByteArray())
+        }
+        out.write("PK\u0001\u0002".toByteArray())
+        out.write(ByteArray(26))
+        return out.toByteArray()
+    }
+
+    @Test
+    fun discElfAndZipGoByContent() {
+        assertEquals("ps2", CoreMatch.sniff("jogo.iso", mem(psIso("BOOT2 = cdrom0:/SLUS_200.62;1"))))
+        assertEquals("ps1", CoreMatch.sniff("jogo.iso", mem(psIso("BOOT = cdrom:/SCUS_944.26;1"))))
+        val gc = ByteArray(0x9000).also { byteArrayOf(0xC2.toByte(), 0x33, 0x9F.toByte(), 0x3D).copyInto(it, 0x1C) }
+        assertEquals("gc", CoreMatch.sniff("jogo.iso", mem(gc)))
+        val wii = ByteArray(0x9000).also { byteArrayOf(0x5D, 0x1C, 0x9E.toByte(), 0xA3.toByte()).copyInto(it, 0x18) }
+        assertEquals("wii", CoreMatch.sniff("jogo.iso", mem(wii)))
+
+        val elf = ByteArray(0x14).also { "\u007fELF".toByteArray().copyInto(it) }
+        elf[5] = 2
+        elf[0x13] = 0x14
+        assertEquals("gc", CoreMatch.sniff("x.elf", mem(elf)))
+        elf[5] = 1
+        elf[0x12] = 8
+        elf[0x13] = 0
+        assertEquals("psp", CoreMatch.sniff("x.elf", mem(elf)))
+
+        assertEquals("dos", CoreMatch.sniff("keen.zip", mem(zip("KEEN/", "KEEN/KEEN4E.EXE"))))
+        assertEquals("arcade", CoreMatch.sniff("gauntlet.zip", mem(zip("136034.101", "136034.102"))))
+        assertNull(CoreMatch.sniff("x.zip", mem("nada de zip aqui, so texto pra completar trinta".toByteArray())))
+    }
+
     @Test
     fun otherExtensionsAreNotSniffed() {
         assertNull(sniff("jogo.zip", 0L to "PS-X EXE".toByteArray()))

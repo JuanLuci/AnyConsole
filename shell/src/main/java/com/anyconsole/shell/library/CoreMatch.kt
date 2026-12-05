@@ -10,22 +10,44 @@ object CoreMatch {
     fun extensionOf(fileName: String): String = fileName.substringAfterLast('.', "").lowercase()
 
     /** Extensões que mais de um console usa: só essas passam por [sniff]. */
-    val AMBIGUOUS = setOf("exe", "iso", "pbp")
+    val AMBIGUOUS = setOf("exe", "iso", "pbp", "elf", "zip")
+
+    private fun ByteArray.text(n: Int) = if (size >= n) String(this, 0, n, Charsets.ISO_8859_1) else ""
+    private fun ByteArray.u16le(i: Int) = (this[i].toInt() and 0xff) or ((this[i + 1].toInt() and 0xff) shl 8)
+    private fun ByteArray.u32le(i: Int) = (u16le(i).toLong()) or (u16le(i + 2).toLong() shl 16)
 
     /**
      * Console de um arquivo cuja extensão serve a mais de um console, pelo
      * conteúdo; [read] lê `n` bytes a partir de `offset` (null se não der).
      * O mesmo `catalog::sniff_with` do Windows:
      * - `.exe`: "PS-X EXE" é PlayStation, "MZ" é DOS;
-     * - `.iso`: o identificador de sistema do volume ISO 9660 (byte 0x8008) é
-     *   "PSP GAME" no PSP e "PLAYSTATION" no PS1;
+     * - `.iso`: número mágico do GameCube/Wii no cabeçalho; senão o
+     *   identificador de sistema do volume ISO 9660 (byte 0x8008), "PSP GAME"
+     *   no PSP e "PLAYSTATION" no PS1 e no PS2 (o do PS2 tem "BOOT2" no
+     *   SYSTEM.CNF);
      * - `.pbp` (EBOOT): o `DATA.PSAR` de um jogo de PS1 convertido começa com
-     *   "PSISOIMG" ou "PSTITLEIMG"; sem isso é de PSP.
+     *   "PSISOIMG" ou "PSTITLEIMG"; sem isso é de PSP;
+     * - `.elf`: PowerPC é GameCube, MIPS é PSP;
+     * - `.zip`: com .exe/.com/.bat é DOS; só chips é romset de arcade.
      * Outras extensões, ou conteúdo desconhecido, dão null.
      */
     fun sniff(fileName: String, read: (offset: Long, n: Int) -> ByteArray?): String? {
-        fun ByteArray.text(n: Int) = if (size >= n) String(this, 0, n, Charsets.ISO_8859_1) else ""
         return when (extensionOf(fileName)) {
+            "elf" -> {
+                val h = read(0, 0x14) ?: return null
+                if (h.text(4) != "\u007fELF") return null
+                val machine = if (h[5].toInt() == 2) {
+                    ((h[0x12].toInt() and 0xff) shl 8) or (h[0x13].toInt() and 0xff)
+                } else {
+                    h.u16le(0x12)
+                }
+                when (machine) {
+                    0x14 -> "gc"
+                    8 -> "psp"
+                    else -> null
+                }
+            }
+            "zip" -> zipConsole(read)
             "exe" -> {
                 val h = read(0, 8) ?: return null
                 when {
@@ -35,10 +57,18 @@ object CoreMatch {
                 }
             }
             "iso" -> {
+                // Disco de GameCube/Wii não é ISO 9660: número mágico no cabeçalho.
+                read(0x18, 8)?.let { h ->
+                    if (h.u32le(4) == 0x3D9F33C2L) return "gc"
+                    if (h.u32le(0) == 0xA39E1C5DL) return "wii"
+                }
                 val id = read(0x8008, 11) ?: return null
                 when {
                     id.text(8) == "PSP GAME" -> "psp"
-                    id.text(11) == "PLAYSTATION" -> "ps1"
+                    id.text(11) == "PLAYSTATION" -> {
+                        val cnf = isoFile(read, "SYSTEM.CNF")
+                        if (cnf != null && "BOOT2" in String(cnf, Charsets.ISO_8859_1)) "ps2" else "ps1"
+                    }
                     else -> null
                 }
             }
@@ -52,6 +82,57 @@ object CoreMatch {
             }
             else -> null
         }
+    }
+
+    /** Arquivo na raiz de um volume ISO 9660 (até 4 KB), pelo nome sem a versão (";1"). */
+    private fun isoFile(read: (Long, Int) -> ByteArray?, name: String): ByteArray? {
+        val sector = 2048L
+        val root = read(16 * sector + 156, 34) ?: return null
+        val lba = root.u32le(2)
+        val len = minOf(root.u32le(10), 8 * sector).toInt()
+        val dir = read(lba * sector, len) ?: return null
+        var i = 0
+        while (i + 33 < dir.size) {
+            val rec = dir[i].toInt() and 0xff
+            if (rec == 0) {
+                // Registros não cruzam setor: pula pro próximo.
+                i = (i / sector.toInt() + 1) * sector.toInt()
+                continue
+            }
+            val n = dir[i + 32].toInt() and 0xff
+            if (i + 33 + n > dir.size) return null
+            val id = String(dir, i + 33, n, Charsets.ISO_8859_1).substringBefore(';')
+            if (id.equals(name, ignoreCase = true)) {
+                val size = minOf(dir.u32le(i + 10), 4096L).toInt()
+                return read(dir.u32le(i + 2) * sector, size)
+            }
+            i += rec
+        }
+        return null
+    }
+
+    /**
+     * Zip de DOS (tem .exe/.com/.bat) ou romset de arcade (só chips). Percorre
+     * os cabeçalhos locais; com tamanhos no descritor de dados (bit 3), desiste.
+     */
+    private fun zipConsole(read: (Long, Int) -> ByteArray?): String? {
+        var off = 0L
+        repeat(256) {
+            val h = read(off, 30) ?: return null
+            if (h.text(4) != "PK\u0003\u0004") {
+                // Fim dos arquivos (diretório central): nenhum executável de DOS.
+                return if (off > 0 && h.text(4) == "PK\u0001\u0002") "arcade" else null
+            }
+            val flags = h.u16le(6)
+            val size = h.u32le(18)
+            val nameLen = h.u16le(26)
+            val extra = h.u16le(28)
+            val name = read(off + 30, nameLen)?.let { String(it, Charsets.ISO_8859_1).lowercase() } ?: return null
+            if (name.endsWith(".exe") || name.endsWith(".com") || name.endsWith(".bat")) return "dos"
+            if (flags and 8 != 0) return null
+            off += 30 + nameLen + extra + size
+        }
+        return null
     }
 
     /**

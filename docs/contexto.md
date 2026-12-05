@@ -96,7 +96,7 @@ Jogo de vários arquivos (API 3): o arquivo principal (`.m3u`, `.cue`, `.gdi`, `
 | GBA | mGBA | MPL 2.0 | Entra (em uso) | Maduro | Maduro |
 | NDS | melonDS | GPLv3 | Entra (em uso) | Maduro | Maduro |
 | N64 | Mupen64Plus + ParaLLEl | GPLv2 (conferir "or later") | Entra (só Windows por enquanto) | Maduro | Maduro |
-| GameCube/Wii | Dolphin | GPLv2+ | Entra | Maduro | Maduro |
+| GameCube/Wii | Dolphin | GPLv2+ | Entra (só Windows por enquanto, core libretro; precisa da pasta Sys do Dolphin) | Maduro | Maduro |
 | Wii U | Cemu | MPL 2.0 | Entra | Experimental | Maduro |
 | Mega Drive | BlastEm | GPLv3 | Entra (em uso) | Bom | Maduro |
 | MD/SMS/Mega CD | Genesis Plus GX | Não comercial | Fora | Maduro | Maduro |
@@ -106,14 +106,14 @@ Jogo de vários arquivos (API 3): o arquivo principal (`.m3u`, `.cue`, `.gdi`, `
 | PS1 | SwanStation | GPLv3 | Entra (em uso) | Maduro | Maduro |
 | PS1 | DuckStation | CC BY-NC-ND | Fora | Maduro | Maduro |
 | PS1 | PCSX-ReARMed | GPLv2 | Entra (em uso) | Maduro | Bom |
-| PS2 | ARMSX2 (Android) / PCSX2 (Windows) | GPLv3+ | Entra | Bom | Maduro |
+| PS2 | ARMSX2 (Android) / PCSX2 (Windows); no Windows já roda o ParaLLEl PS2 (core libretro derivado do PCSX2) | GPLv3+ | Entra (só Windows por enquanto; precisa da BIOS) | Bom | Maduro |
 | PSP | PPSSPP | GPLv2+ | Entra (só Windows por enquanto) | Maduro | Maduro |
 | PS Vita | Vita3K | GPLv2 | Entra | Bom | Bom |
 | PS3 | RPCS3 (forks ARMSX3/aPS3e no Android) | GPLv2 | Entra | Experimental | Maduro |
 | PS4 | shadPS4 | GPLv2 (conferir) | Entra | Experimental | Bom |
 | Xbox | xemu | GPLv2 (conferir) | Entra | Experimental | Maduro |
 | Xbox 360 | Xenia (aX360e/XenDroid no Android, Canary no Windows) | BSD-3 | Entra | Experimental | Bom |
-| Arcade | MAME | GPLv2+ | Entra | Maduro | Maduro |
+| Arcade | MAME | GPLv2+ | Entra (só Windows por enquanto, core libretro) | Maduro | Maduro |
 | Arcade | FinalBurn Neo | Não comercial | Fora | Maduro | Maduro |
 | Atari 2600 | Stella | GPLv2+ | Entra (em uso) | Maduro | Maduro |
 | PC Engine | Beetle PCE Fast | GPLv2 | Entra (em uso) | Maduro | Maduro |
