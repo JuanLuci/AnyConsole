@@ -10,20 +10,6 @@
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 
-pub const ENV_SET_PERFORMANCE_LEVEL: u32 = 8;
-pub const ENV_SET_INPUT_DESCRIPTORS: u32 = 11;
-pub const ENV_GET_VARIABLE: u32 = 15;
-pub const ENV_SET_VARIABLES: u32 = 16;
-pub const ENV_SET_SUPPORT_NO_GAME: u32 = 18;
-pub const ENV_GET_LOG_INTERFACE: u32 = 27;
-pub const ENV_GET_CORE_ASSETS_DIRECTORY: u32 = 30;
-pub const ENV_SET_CONTROLLER_INFO: u32 = 35;
-pub const ENV_SET_MEMORY_MAPS: u32 = 36 | 0x10000; // EXPERIMENTAL
-pub const ENV_GET_LANGUAGE: u32 = 39;
-pub const ENV_GET_AUDIO_VIDEO_ENABLE: u32 = 47 | 0x10000; // EXPERIMENTAL
-pub const ENV_GET_INPUT_BITMASKS: u32 = 51 | 0x10000; // EXPERIMENTAL
-pub const ENV_GET_CORE_OPTIONS_VERSION: u32 = 52;
-
 /// Variável declarada pelo core: "Descrição; valor1|valor2|...".
 struct Variable {
     default: String,

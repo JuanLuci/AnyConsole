@@ -2,11 +2,13 @@
 //! Sessão libretro do corehost: carrega o core, roda a emulação numa thread
 //! própria e atende os callbacks (vídeo, áudio, input, environment).
 //!
-//! TODO: unificar com `runtime/retro/src/host.rs` (a sessão do Android). Os
-//! dois têm a mesma lógica (callbacks, SRAM, save state, ritmo); o que muda é
-//! a saída de vídeo (Surface x shared memory), o áudio (AAudio x WASAPI) e de
-//! onde vêm os comandos (JNI x linhas no stdin). Ficou duplicado de propósito
-//! enquanto o adaptador Android está sendo mexido em paralelo.
+//! O `environment` (opções do core, log, pastas) e os nomes de arquivo de
+//! SRAM vêm de `anyconsole_retro::env`, os mesmos do Android.
+//!
+//! TODO: o resto ainda é parecido com `runtime/retro/src/host.rs` (callbacks
+//! de vídeo/áudio/input, SRAM, save state, ritmo); o que muda é a saída de
+//! vídeo (Surface x shared memory), o áudio (AAudio x WASAPI) e de onde vêm
+//! os comandos (JNI x linhas no stdin).
 //!
 //! Callbacks libretro não recebem ponteiro de contexto, então o estado vive em
 //! estáticos. Um corehost roda um jogo e termina (como o processo do core no
@@ -16,15 +18,17 @@
 //! callbacks, chamados de dentro de retro_run(), só tocam em IO. Comandos do
 //! shell pegam SESSION entre frames (esperam no máximo um frame).
 
-use core::ffi::{CStr, c_char, c_uint, c_void};
+use core::ffi::{c_uint, c_void};
 use std::ffi::CString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::*};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use anyconsole_ipc::frame::{FORMAT_XRGB8888, SharedFrames};
 use anyconsole_ipc::{Channel, PORTS, PadState};
+use anyconsole_retro::env::{self, Level, cstr_or, rom_id, sram_name};
+use anyconsole_retro::options::Options as CoreOptions;
 use anyconsole_retro::retro::*;
 
 use crate::audio::Audio;
@@ -79,12 +83,8 @@ static SESSION: Mutex<Option<Session>> = Mutex::new(None);
 static LIB: Mutex<Option<CoreLib>> = Mutex::new(None);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static QUIT: AtomicBool = AtomicBool::new(false);
-static AUDIO_ENABLED: AtomicBool = AtomicBool::new(true);
 /// Frames rodados desde o load.
 static FRAME: AtomicU64 = AtomicU64::new(0);
-/// (pasta de sistema/BIOS, pasta de saves). Ponteiros entregues ao core
-/// precisam viver pra sempre.
-static DIRS: OnceLock<(CString, CString)> = OnceLock::new();
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -94,6 +94,15 @@ fn log(msg: &str) {
     eprintln!("[corehost] {msg}");
 }
 
+/// Mensagens do core (ver `anyconsole_retro::env`).
+fn core_log(level: Level, msg: &str) {
+    match level {
+        Level::Info => log(msg),
+        Level::Warn => log(&format!("aviso: {msg}")),
+        Level::Error => log(&format!("erro: {msg}")),
+    }
+}
+
 /// Carrega a DLL e abre as regiões de input e de frames. A thread de
 /// emulação sobe aqui e fica parada até o `resume`.
 pub fn start(opts: &Options) -> Result<std::thread::JoinHandle<()>, String> {
@@ -101,8 +110,12 @@ pub fn start(opts: &Options) -> Result<std::thread::JoinHandle<()>, String> {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     let to_c = |p: &Path| CString::new(p.to_string_lossy().as_bytes()).map_err(|_| "caminho com NUL".to_string());
-    let _ = DIRS.set((to_c(&opts.system_dir)?, to_c(&opts.save_dir)?));
-    AUDIO_ENABLED.store(opts.audio, Relaxed);
+    env::init_dirs(&to_c(&opts.system_dir)?, &to_c(&opts.save_dir)?);
+    env::set_logger(core_log);
+    // `--no-audio` é a mesma opção do contrato que o shell pode mandar com `option`.
+    if !opts.audio {
+        env::set_option("anyconsole.audio", "off");
+    }
 
     if let Some(h) = opts.input_handle {
         let channel = Channel::open(h).ok_or_else(|| format!("canal de input inválido (handle {h})"))?;
@@ -121,6 +134,10 @@ pub fn start(opts: &Options) -> Result<std::thread::JoinHandle<()>, String> {
 pub fn handle(cmd: Command) -> String {
     let result = match cmd {
         Command::Load(path) => load(Path::new(path)),
+        Command::Option(key, value) => {
+            env::set_option(key, value);
+            Ok(String::new())
+        }
         Command::Resume => resume(),
         Command::Pause => {
             pause();
@@ -164,7 +181,7 @@ fn with_session<T>(f: impl FnOnce(&Session) -> Result<T, String>) -> Result<T, S
 fn load(path: &Path) -> Result<String, String> {
     let rom = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let rom_path = CString::new(path.to_string_lossy().as_bytes()).map_err(|_| "caminho com NUL")?;
-    let (_, save_dir) = DIRS.get().ok_or("pastas não configuradas")?;
+    let (_, save_dir) = env::dirs().ok_or("pastas não configuradas")?;
     // Core libretro não é confiável pra reiniciar no mesmo processo: um jogo por corehost.
     let Some(lib) = lock(&LIB).take() else {
         return Err("este corehost já carregou um jogo; suba outro processo pra trocar de jogo".into());
@@ -177,6 +194,7 @@ fn load(path: &Path) -> Result<String, String> {
             return Err(format!("core usa a API libretro {api}, esperado {API_VERSION}"));
         }
         IO.pixel_format.store(PIXEL_FORMAT_0RGB1555, Relaxed);
+        env::with_options(CoreOptions::reset_core);
         (lib.set_environment)(environment);
         (lib.set_video_refresh)(video_refresh);
         (lib.set_audio_sample)(audio_sample);
@@ -209,9 +227,8 @@ fn load(path: &Path) -> Result<String, String> {
         }
 
         // Mesmo nome de arquivo do Android: o save de um vale no outro.
-        let id = fnv1a(&rom[..rom.len().min(1 << 20)]) ^ rom.len() as u64;
-        let sram_path = PathBuf::from(save_dir.to_string_lossy().as_ref())
-            .join(format!("{}-{:016x}.srm", sanitize(&name), id));
+        let sram_path =
+            PathBuf::from(save_dir.to_string_lossy().as_ref()).join(sram_name(&name, rom_id(&rom, rom.len())));
         let reset = {
             let p = crate::win::GetProcAddress(lib.handle(), c"retro_reset".as_ptr());
             (!p.is_null()).then(|| core::mem::transmute::<*mut c_void, unsafe extern "C" fn()>(p))
@@ -227,7 +244,7 @@ fn load(path: &Path) -> Result<String, String> {
             session.sram_path.display()
         ));
 
-        if AUDIO_ENABLED.load(Relaxed) {
+        if env::with_options(|o| o.audio) {
             match Audio::open(av.timing.sample_rate, av.timing.fps) {
                 Ok(audio) => *lock(&IO.audio) = Some(audio),
                 Err(e) => log(&format!("sem áudio ({e}); ritmo pelo timer")),
@@ -446,39 +463,8 @@ fn flush_sram(s: &Session) -> bool {
 // ---- Callbacks libretro ----
 
 unsafe extern "C" fn environment(cmd: c_uint, data: *mut c_void) -> bool {
-    // SAFETY: o tipo de `data` é definido por `cmd` em libretro.h.
-    unsafe {
-        match cmd {
-            ENV_GET_CAN_DUPE if !data.is_null() => {
-                *(data as *mut bool) = true;
-                true
-            }
-            ENV_SET_PIXEL_FORMAT if !data.is_null() => {
-                let format = *(data as *const u32);
-                if format <= PIXEL_FORMAT_RGB565 {
-                    IO.pixel_format.store(format, Relaxed);
-                    true
-                } else {
-                    false
-                }
-            }
-            ENV_GET_SYSTEM_DIRECTORY | ENV_GET_SAVE_DIRECTORY if !data.is_null() => match DIRS.get() {
-                Some((system, save)) => {
-                    let dir = if cmd == ENV_GET_SYSTEM_DIRECTORY { system } else { save };
-                    *(data as *mut *const c_char) = dir.as_ptr();
-                    true
-                }
-                None => false,
-            },
-            ENV_GET_VARIABLE_UPDATE if !data.is_null() => {
-                *(data as *mut bool) = false;
-                true
-            }
-            ENV_SET_GEOMETRY | ENV_SET_SYSTEM_AV_INFO | ENV_SHUTDOWN => true,
-            // Opções de core, log, renderização por hardware etc.: ainda não.
-            _ => false,
-        }
-    }
+    // SAFETY: chamado pelo core, com `data` do tipo que `cmd` pede.
+    unsafe { env::environment(cmd, data, &IO.pixel_format) }
 }
 
 unsafe extern "C" fn video_refresh(data: *const c_void, width: c_uint, height: c_uint, pitch: usize) {
@@ -540,21 +526,4 @@ unsafe extern "C" fn input_state(port: c_uint, device: c_uint, index: c_uint, id
         }
         _ => 0,
     }
-}
-
-fn cstr_or(p: *const c_char, fallback: &str) -> String {
-    if p.is_null() {
-        fallback.into()
-    } else {
-        // SAFETY: string C do core, válida enquanto a lib estiver carregada.
-        unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
-    }
-}
-
-fn sanitize(name: &str) -> String {
-    name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect()
-}
-
-fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf29ce484222325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100000001b3))
 }

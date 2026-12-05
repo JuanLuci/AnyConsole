@@ -9,11 +9,15 @@
 //! - áudio: AAudio (callback) no processo do core, ditando o ritmo da emulação;
 //! - input: canal de shared memory do `anyconsole-ipc`, lido em retro_input_poll;
 //! - saves: save state pelo ICore e SRAM em arquivo na pasta de saves.
+//!
+//! O `environment` (opções do core, log, pastas) fica em [`env`], compilado
+//! em todos os alvos: o corehost do Windows (`anyconsole-winhost`) usa o mesmo.
 
 #![allow(clippy::missing_safety_doc)]
 
-pub mod resample;
+pub mod env;
 pub mod options;
+pub mod resample;
 pub mod retro;
 pub mod ring;
 pub mod video;

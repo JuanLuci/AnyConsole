@@ -11,6 +11,7 @@
 //! anyconsole-headless --core mgba_libretro.dll --rom teste.gba --frames 300
 //!     --press 120:RIGHT,150:-RIGHT,200:B,230:-B --dump 1,120,150,220 --out saida
 //! anyconsole-headless --core ... --rom ... --script roteiro.txt
+//! anyconsole-headless --core ... --rom ... --option mgba_skip_bios=ON --frames 60
 //! ```
 //!
 //! Roteiro (`--script`), uma ação por linha, `#` comenta:
@@ -26,12 +27,15 @@
 //! 100 save-state s.state  # relativo à pasta de saída
 //! 200 load-state s.state
 //! 250 save-sram
+//! 0   option mgba_skip_bios=ON  # opção da sessão (comando `option` do corehost)
 //! 300 end                 # roda até o frame 300 (ou --frames)
 //! ```
 //!
 //! O frame F de uma ação é "depois de F frames rodados": `dump 120` salva o
 //! 120º frame; `press` no frame 120 vale a partir do 121º. Ações no mesmo
-//! frame rodam na ordem em que aparecem.
+//! frame rodam na ordem em que aparecem. `option` no frame 0 (e `--option`)
+//! vai antes do `load`, então vale já na carga do jogo; em outro frame, o
+//! core vê a mudança no frame seguinte.
 //!
 //! Botões: nomes do AnyConsole (layout Android, ver `buttons.rs`). Num GBA, o
 //! A do console é o `B` daqui e o B do console é o `A`.
@@ -79,6 +83,7 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
   --dump-every <k>      salva um frame a cada k
   --expect <f>:<png>    compara o frame f com a referência (repetível)
   --save-state <f>:<arquivo>, --load-state <f>:<arquivo>  (repetíveis)
+  --option <chave>=<valor>  opção da sessão antes do load, ex.: mgba_skip_bios=ON (repetível)
   --script <arquivo>    roteiro de ações (ver o cabeçalho de headless.rs)
   --out <pasta>         onde gravar os PNGs (padrão: headless-out)
   --save-dir <pasta>    saves de bateria (padrão: <out>/saves)
@@ -98,6 +103,7 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
         SaveState(PathBuf),
         LoadState(PathBuf),
         SaveSram,
+        Option(String, String),
         End,
     }
 
@@ -146,6 +152,16 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
         Ok(())
     }
 
+    /// `chave=valor` de uma opção.
+    fn parse_option(s: &str) -> Result<Action, String> {
+        match s.split_once('=') {
+            Some((k, v)) if !k.trim().is_empty() && !v.trim().is_empty() && !k.trim().contains(' ') => {
+                Ok(Action::Option(k.trim().to_owned(), v.trim().to_owned()))
+            }
+            _ => Err(format!("opção inválida (esperado chave=valor): {s}")),
+        }
+    }
+
     fn resolve(base: &Path, p: &str) -> PathBuf {
         let p = Path::new(p);
         if p.is_absolute() { p.to_path_buf() } else { base.join(p) }
@@ -180,6 +196,7 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
                 "save-state" => Action::SaveState(PathBuf::from(need("o arquivo")?)),
                 "load-state" => Action::LoadState(PathBuf::from(need("o arquivo")?)),
                 "save-sram" => Action::SaveSram,
+                "option" => parse_option(need("chave=valor")?).map_err(err)?,
                 "end" => Action::End,
                 v => return Err(err(format!("ação desconhecida: {v}"))),
             };
@@ -236,6 +253,7 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
                     let action = if arg == "--save-state" { Action::SaveState(p) } else { Action::LoadState(p) };
                     cfg.events.push(Event { frame: f, action });
                 }
+                "--option" => cfg.events.push(Event { frame: 0, action: parse_option(&value()?)? }),
                 "--script" => parse_script(Path::new(&value()?), &mut cfg.events)?,
                 "--out" => cfg.out = PathBuf::from(value()?),
                 "--save-dir" => cfg.save_dir = Some(PathBuf::from(value()?)),
@@ -428,6 +446,15 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
             SharedFrames::create(cfg.max_size.0, cfg.max_size.1).ok_or("não consegui criar a região de frames")?;
         let mut core = spawn(&cfg, &channel, &frames, &save_dir, &system_dir)?;
 
+        // Opções do frame 0 vão antes do load: valem já na carga do jogo.
+        let (early, events): (Vec<Event>, Vec<Event>) =
+            events.into_iter().partition(|e| e.frame == 0 && matches!(e.action, Action::Option(..)));
+        for ev in &early {
+            if let Action::Option(key, value) = &ev.action {
+                core.cmd(&format!("option {key} {value}"))?;
+                println!("option: {key}={value}");
+            }
+        }
         let info = core.cmd(&format!("load {}", rom.display()))?;
         let (max_w, max_h) = (
             protocol::field(&info, "max_width").and_then(|v| v.parse::<u32>().ok()).unwrap_or(0),
@@ -507,6 +534,10 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
                 Action::SaveSram => {
                     let reply = core.cmd("save-sram")?;
                     println!("save-sram frame {current}: {reply}");
+                }
+                Action::Option(key, value) => {
+                    core.cmd(&format!("option {key} {value}"))?;
+                    println!("option frame {current}: {key}={value}");
                 }
                 Action::End => {}
             }

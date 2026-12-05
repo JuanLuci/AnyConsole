@@ -111,7 +111,9 @@ runtime\target\release\anyconsole-headless.exe --core windows\cores\mgba\bin\mgb
 
 O harness sai com 0 se tudo bateu, 1 se alguma comparação falhou (e grava o frame diferente como `mismatch-<frame>.png`) e 2 em erro. Os botões usam os nomes do AnyConsole, no layout do Android: num GBA, o A do console é o `B` do roteiro e o B é o `A`. Formato completo do roteiro: cabeçalho de `runtime/winhost/src/bin/headless.rs`.
 
-O corehost também roda sozinho, falando o protocolo de linhas no stdin/stdout (`load`, `resume`, `pause`, `step`, `save-state`, `load-state`, `save-sram`, `reset`, `status`, `quit`). Com áudio, ele toca por WASAPI e o áudio dita o ritmo; com `--no-audio`, o ritmo vem de um timer no fps do core. `anyconsole-corehost.exe --audio-probe` testa a inicialização do WASAPI sem tocar nada.
+Opções do core (as variáveis libretro, o `ICore.setOption` do Android) vão com `--option chave=valor` (repetível, antes do load) ou `option chave=valor` no roteiro; ex.: `--option mgba_color_correction=GBA`. O log do core aparece no stderr como `[corehost] [core] ...`.
+
+O corehost também roda sozinho, falando o protocolo de linhas no stdin/stdout (`option`, `load`, `resume`, `pause`, `step`, `save-state`, `load-state`, `save-sram`, `reset`, `status`, `quit`). Com áudio, ele toca por WASAPI e o áudio dita o ritmo; com `--no-audio`, o ritmo vem de um timer no fps do core. `anyconsole-corehost.exe --audio-probe` testa a inicialização do WASAPI sem tocar nada.
 
 ## Licenças
 

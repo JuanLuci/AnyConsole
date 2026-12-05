@@ -10,11 +10,11 @@
 //! callbacks, chamados de dentro de retro_run(), só tocam em IO. Quem vem de
 //! fora (binder) pega SESSION pra save state, o que espera no máximo um frame.
 
-use core::ffi::{CStr, c_char, c_int, c_uint, c_void};
+use core::ffi::{CStr, c_int, c_uint, c_void};
 use std::ffi::CString;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -22,6 +22,7 @@ use anyconsole_ipc::{Channel, PORTS, PadState};
 
 use crate::android::*;
 use crate::audio::Audio;
+use crate::env::{self, Level, cstr_or, rom_id, sram_name, with_options};
 use crate::options::*;
 use crate::retro::*;
 use crate::video::Window;
@@ -77,7 +78,7 @@ impl Rom {
         if !need_fullpath {
             // SAFETY: fd próprio, aberto acima.
             rom.data = unsafe { read_at(own, size, 0) }?;
-            rom.id = fnv1a(&rom.data[..size.min(1 << 20)]) ^ size as u64;
+            rom.id = rom_id(&rom.data, size);
             return Ok(rom);
         }
 
@@ -103,7 +104,7 @@ impl Rom {
             std::io::Write::write_all(&mut out, &chunk).map_err(|e| format!("cache da ROM: {e}"))?;
             done += len;
         }
-        rom.id = fnv1a(&hash_head) ^ size as u64;
+        rom.id = rom_id(&hash_head, size);
         rom.path = CString::new(target.to_string_lossy().as_bytes()).map_err(|_| "caminho inválido".to_string())?;
         Ok(rom)
     }
@@ -121,10 +122,6 @@ unsafe fn read_at(fd: c_int, len: usize, offset: usize) -> Result<Vec<u8>, Strin
         done += n as usize;
     }
     Ok(buf)
-}
-
-fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf29ce484222325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100000001b3))
 }
 
 struct Session {
@@ -157,20 +154,11 @@ static IO: Io = Io {
 };
 
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
-/// Opções do shell e variáveis do core. Ver options.rs.
-static OPTIONS: Mutex<Option<Options>> = Mutex::new(None);
 static THREAD: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 static RUNNING: AtomicBool = AtomicBool::new(false);
-/// (pasta de sistema/BIOS, pasta de saves). Ponteiros entregues ao core
-/// precisam viver pra sempre.
-static DIRS: OnceLock<(CString, CString)> = OnceLock::new();
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-fn with_options<R>(f: impl FnOnce(&mut Options) -> R) -> R {
-    f(lock(&OPTIONS).get_or_insert_with(Options::default))
 }
 
 // ---- API usada pelo JNI ----
@@ -185,7 +173,8 @@ pub fn load(
     // Troca de jogo: encerra a sessão anterior mas fica com a Surface e o
     // canal de input, que o shell pode ter entregue antes do loadGame.
     stop_session();
-    let (system_dir, save_dir) = DIRS.get_or_init(|| (system_dir.to_owned(), save_dir.to_owned()));
+    env::set_logger(core_log);
+    let (system_dir, save_dir) = env::init_dirs(system_dir, save_dir);
     for dir in [system_dir, save_dir] {
         let _ = std::fs::create_dir_all(dir.to_string_lossy().as_ref());
     }
@@ -238,7 +227,7 @@ pub fn load(
         }
 
         let sram_path = PathBuf::from(save_dir.to_string_lossy().as_ref())
-            .join(format!("{}-{:016x}.srm", sanitize(&name), rom.id));
+            .join(sram_name(&name, rom.id));
         let session = Session { lib, av, _rom: rom, sram_path };
         load_sram(&session);
 
@@ -305,7 +294,7 @@ pub fn set_window(window: Option<Window>) {
 }
 
 pub fn set_option(key: &str, value: &str) {
-    with_options(|o| o.set(key, value));
+    env::set_option(key, value);
 }
 
 /// A Surface atual é de captura (ImageReader)? Ver options.rs.
@@ -428,93 +417,8 @@ fn flush_sram(s: &Session) {
 // ---- Callbacks libretro ----
 
 unsafe extern "C" fn environment(cmd: c_uint, data: *mut c_void) -> bool {
-    // SAFETY: o tipo de `data` é definido por `cmd` em libretro.h.
-    unsafe {
-        match cmd {
-            ENV_GET_CAN_DUPE if !data.is_null() => {
-                *(data as *mut bool) = true;
-                true
-            }
-            ENV_SET_PIXEL_FORMAT if !data.is_null() => {
-                let format = *(data as *const u32);
-                if format <= PIXEL_FORMAT_RGB565 {
-                    IO.pixel_format.store(format, Relaxed);
-                    true
-                } else {
-                    false
-                }
-            }
-            ENV_GET_SYSTEM_DIRECTORY | ENV_GET_SAVE_DIRECTORY if !data.is_null() => match DIRS.get() {
-                Some((system, save)) => {
-                    let dir = if cmd == ENV_GET_SYSTEM_DIRECTORY { system } else { save };
-                    *(data as *mut *const c_char) = dir.as_ptr();
-                    true
-                }
-                None => false,
-            },
-            ENV_GET_VARIABLE_UPDATE if !data.is_null() => {
-                *(data as *mut bool) = with_options(Options::take_updated);
-                true
-            }
-            // Sem GET_CORE_OPTIONS_VERSION, o core declara as opções com
-            // SET_VARIABLES, que é o que implementamos.
-            ENV_GET_CORE_OPTIONS_VERSION => false,
-            ENV_SET_VARIABLES if !data.is_null() => {
-                let mut var = data as *const RetroVariable;
-                with_options(|o| {
-                    while !(*var).key.is_null() {
-                        if !(*var).value.is_null() {
-                            let key = CStr::from_ptr((*var).key).to_string_lossy();
-                            o.declare(&key, &CStr::from_ptr((*var).value).to_string_lossy());
-                        }
-                        var = var.add(1);
-                    }
-                });
-                true
-            }
-            ENV_GET_VARIABLE if !data.is_null() => {
-                let var = data as *mut RetroVariable;
-                if (*var).key.is_null() {
-                    return false;
-                }
-                let key = CStr::from_ptr((*var).key).to_string_lossy();
-                // O ponteiro aponta pra uma CString guardada nas opções.
-                let value = with_options(|o| o.get(&key).map(|v| v.as_ptr()));
-                (*var).value = value.unwrap_or(core::ptr::null());
-                value.is_some()
-            }
-            ENV_GET_LOG_INTERFACE if !data.is_null() => {
-                (*(data as *mut RetroLogCallback)).log = anyconsole_retro_log;
-                true
-            }
-            ENV_GET_CORE_ASSETS_DIRECTORY if !data.is_null() => match DIRS.get() {
-                Some((system, _)) => {
-                    *(data as *mut *const c_char) = system.as_ptr();
-                    true
-                }
-                None => false,
-            },
-            ENV_GET_LANGUAGE if !data.is_null() => {
-                *(data as *mut c_uint) = 0; // inglês
-                true
-            }
-            ENV_GET_INPUT_BITMASKS => true,
-            ENV_GET_AUDIO_VIDEO_ENABLE if !data.is_null() => {
-                let audio = with_options(|o| o.audio);
-                *(data as *mut c_int) = 1 | if audio { 2 } else { 0 };
-                true
-            }
-            // Aceitas sem fazer nada: informativas pro frontend.
-            ENV_SET_PERFORMANCE_LEVEL
-            | ENV_SET_INPUT_DESCRIPTORS
-            | ENV_SET_SUPPORT_NO_GAME
-            | ENV_SET_CONTROLLER_INFO
-            | ENV_SET_MEMORY_MAPS => true,
-            ENV_SET_GEOMETRY | ENV_SET_SYSTEM_AV_INFO | ENV_SHUTDOWN => true,
-            // Renderização por hardware, rumble, câmera etc.: ainda não.
-            _ => false,
-        }
-    }
+    // SAFETY: chamado pelo core, com `data` do tipo que `cmd` pede. Ver env.rs.
+    unsafe { env::environment(cmd, data, &IO.pixel_format) }
 }
 
 unsafe extern "C" fn video_refresh(data: *const c_void, width: c_uint, height: c_uint, pitch: usize) {
@@ -569,48 +473,12 @@ unsafe extern "C" fn input_state(port: c_uint, device: c_uint, index: c_uint, id
     }
 }
 
-fn cstr_or(p: *const c_char, fallback: &str) -> String {
-    if p.is_null() {
-        fallback.into()
-    } else {
-        // SAFETY: string C do core, válida enquanto a lib estiver carregada.
-        unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
-    }
-}
-
-fn sanitize(name: &str) -> String {
-    name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect()
-}
-
-// ---- Tipos e log ----
-
-#[repr(C)]
-struct RetroVariable {
-    key: *const c_char,
-    value: *const c_char,
-}
-
-#[repr(C)]
-struct RetroLogCallback {
-    log: unsafe extern "C" fn(level: c_int, fmt: *const c_char, ...),
-}
-
-unsafe extern "C" {
-    /// csrc/log.c: formata a mensagem (printf) e chama o sink abaixo.
-    fn anyconsole_retro_log(level: c_int, fmt: *const c_char, ...);
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn anyconsole_retro_log_sink(level: c_int, message: *const c_char) {
-    if message.is_null() || level < 1 {
-        return; // RETRO_LOG_DEBUG fica de fora: cores são verborrágicos
-    }
-    // SAFETY: string terminada em zero montada pelo shim.
-    let text = unsafe { CStr::from_ptr(message) }.to_string_lossy();
+/// Mensagens do core (ver env.rs) no logcat.
+fn core_log(level: Level, msg: &str) {
     let prio = match level {
-        1 => LOG_INFO,
-        2 => LOG_WARN,
-        _ => LOG_ERROR,
+        Level::Info => LOG_INFO,
+        Level::Warn => LOG_WARN,
+        Level::Error => LOG_ERROR,
     };
-    log(prio, &format!("[core] {}", text.trim_end()));
+    log(prio, msg);
 }
