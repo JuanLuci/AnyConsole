@@ -1,5 +1,5 @@
 [workspace]
-members = ["ipc", "retro", "winhost"]
+members = ["ipc", "retro", "testgl", "winhost"]
 resolver = "3"
 
 [profile.release]
