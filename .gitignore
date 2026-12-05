@@ -1,0 +1,24 @@
+# Gradle / Android
+.gradle/
+build/
+local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+
+# Windows
+Thumbs.db
+desktop.ini
+
+# Nunca versionar BIOS, chaves ou ROMs
+*.bin
+*.iso
+*.chd
+roms/
+bios/
