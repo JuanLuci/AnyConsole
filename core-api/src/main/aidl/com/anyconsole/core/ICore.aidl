@@ -15,7 +15,7 @@ import android.view.Surface;
 interface ICore {
     // ---- Constantes compartilhadas (geradas pra Java, Kotlin e C++/NDK) ----
 
-    const int API_VERSION = 3;
+    const int API_VERSION = 4;
 
     const String ACTION = "com.anyconsole.CORE";
 
@@ -102,4 +102,10 @@ interface ICore {
     // "Jogo (Track 2).bin"); o core enxerga todos os arquivos na mesma pasta.
     // O core é dono do descritor e deve fechá-lo. Valem até o próximo loadGame.
     void addFile(String name, in ParcelFileDescriptor file);
+
+    // ---- API_VERSION 4 ----
+
+    // Reinicia o jogo, como o botão de reset do console. False se o core não
+    // tem como (sem jogo, ou sem retro_reset).
+    boolean reset();
 }

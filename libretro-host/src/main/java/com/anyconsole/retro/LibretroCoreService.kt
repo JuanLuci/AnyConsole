@@ -163,6 +163,11 @@ abstract class LibretroCoreService : Service() {
             RetroNative.setOption(key, value)
         }
 
+        override fun reset(): Boolean {
+            caller.enforce()
+            return RetroNative.reset()
+        }
+
         override fun addFile(name: String?, file: ParcelFileDescriptor?) {
             caller.enforce()
             requireNotNull(file) { "arquivo ausente" }

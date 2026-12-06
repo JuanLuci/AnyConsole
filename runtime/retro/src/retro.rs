@@ -254,6 +254,17 @@ impl CoreLib {
             }
         }
     }
+
+    /// `retro_reset`, se o core exportar (é obrigatório na API, mas nem todo
+    /// core o implementa de verdade).
+    pub fn reset_fn(&self) -> Option<unsafe extern "C" fn()> {
+        use crate::android::dlsym;
+        // SAFETY: handle válido; a assinatura é a da API libretro.
+        unsafe {
+            let p = dlsym(self.handle, c"retro_reset".as_ptr());
+            (!p.is_null()).then(|| core::mem::transmute::<*mut c_void, unsafe extern "C" fn()>(p))
+        }
+    }
 }
 
 /// Windows: o core é uma DLL (ex.: `mgba_libretro.dll`), carregada pelo

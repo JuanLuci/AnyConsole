@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Menu do jogo (GameActivity). -->
+<resources>
+    <string name="menu_paused">Paused</string>
+    <string name="menu_resume">Resume</string>
+    <string name="menu_save">Save state</string>
+    <string name="menu_load">Load state</string>
+    <string name="menu_reset">Reset</string>
+    <string name="menu_show_touch">Show touch controls</string>
+    <string name="menu_hide_touch">Hide touch controls</string>
+    <string name="menu_exit">Quit game</string>
+    <string name="menu_saved">Saved to slot %1$d</string>
+    <string name="menu_loaded">Loaded slot %1$d</string>
+    <string name="menu_state_failed">This core can’t save state</string>
+    <string name="menu_reset_done">Game reset</string>
+</resources>

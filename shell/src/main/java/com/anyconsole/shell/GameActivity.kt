@@ -20,13 +20,23 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import android.util.Log
 import com.anyconsole.core.ICore
 import com.anyconsole.core.InputChannel
+import com.anyconsole.shell.game.GameMenu
+import com.anyconsole.shell.game.GameMenuActions
+import com.anyconsole.shell.game.SaveStates
 import com.anyconsole.shell.touch.TouchControlsView
+import com.anyconsole.shell.ui.theme.AnyConsoleTheme
+import com.anyconsole.shell.ui.theme.ThemeStore
 import com.anyconsole.shell.touch.TouchTracker
 import java.io.IOException
 import java.util.concurrent.ExecutorService
@@ -54,6 +64,19 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     private var bound = false
     private lateinit var surfaceView: SurfaceView
     private lateinit var touchControls: TouchControlsView
+    private lateinit var menuView: ComposeView
+
+    // ---- Menu do jogo (estado lido pelo Compose) ----
+    private var menuOpen by mutableStateOf(false)
+    private var slots by mutableStateOf(emptyList<SaveStates.Slot>())
+    private var touchShown by mutableStateOf(true)
+    /** O core é da API 4 (tem reset). */
+    @Volatile private var apiVersion = 0
+    private val states by lazy {
+        val coreKey = intent.getStringExtra(EXTRA_RUNTIME)
+            ?: "${intent.getStringExtra(EXTRA_PACKAGE)}/${intent.getStringExtra(EXTRA_SERVICE)}"
+        SaveStates(java.io.File(filesDir, "states"), intent.data.toString(), coreKey)
+    }
 
     /** Escrito só na main thread. */
     private var input: InputChannel? = null
@@ -92,13 +115,31 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 touch = out
                 sendInput()
             }
+            onMenu = { openMenu() }
             // Com controle físico conectado, o da tela começa escondido; volta no primeiro toque.
             visibility = if (hasGamepad()) View.GONE else View.VISIBLE
+        }
+        menuView = ComposeView(this).apply {
+            visibility = View.GONE
+            setContent {
+                AnyConsoleTheme(ThemeStore.get(this@GameActivity).state.value.active) {
+                    if (menuOpen) {
+                        GameMenu(slots, canReset = apiVersion >= 4, touchVisible = touchShown, actions = menuActions)
+                    }
+                }
+            }
         }
         setContentView(
             FrameLayout(this).apply {
                 addView(surfaceView)
                 addView(touchControls)
+                addView(menuView)
+            },
+        )
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() = if (menuOpen) closeMenu() else openMenu()
             },
         )
         surfaceView.requestFocus()
@@ -122,7 +163,84 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     override fun onPause() {
         touchControls.release()
+        // Volta pro jogo pausado, com o menu aberto.
+        if (core != null && !isFinishing) openMenu()
         super.onPause()
+    }
+
+    // ---- Menu do jogo ----
+
+    /** Pausa (o core sem Surface para de emular e cala o áudio) e mostra o menu. */
+    private fun openMenu() {
+        if (menuOpen || core == null) return
+        touchControls.release()
+        buttons = 0
+        sendInput()
+        menuOpen = true
+        slots = states.slots()
+        touchShown = touchControls.visibility == View.VISIBLE
+        menuView.visibility = View.VISIBLE
+        onCore { it.setSurface(null) }
+    }
+
+    private fun closeMenu() {
+        if (!menuOpen) return
+        menuOpen = false
+        menuView.visibility = View.GONE
+        surfaceView.requestFocus()
+        val s = surface
+        if (s != null) onCore { it.setSurface(s) }
+    }
+
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+
+    private val menuActions = object : GameMenuActions {
+        override fun resume() = closeMenu()
+
+        override fun save(slot: Int) = onCore { c ->
+            val bytes = c.saveState()
+            runOnUiThread {
+                if (bytes == null) {
+                    toast(getString(R.string.menu_state_failed))
+                    return@runOnUiThread
+                }
+                try {
+                    states.save(slot, bytes)
+                    slots = states.slots()
+                    toast(getString(R.string.menu_saved, slot + 1))
+                    closeMenu()
+                } catch (e: IOException) {
+                    toast(e.message ?: getString(R.string.menu_state_failed))
+                }
+            }
+        }
+
+        override fun load(slot: Int) {
+            val bytes = states.load(slot) ?: return
+            onCore { c ->
+                c.loadState(bytes)
+                runOnUiThread {
+                    toast(getString(R.string.menu_loaded, slot + 1))
+                    closeMenu()
+                }
+            }
+        }
+
+        override fun reset() = onCore { c ->
+            val ok = c.reset()
+            runOnUiThread {
+                if (ok) toast(getString(R.string.menu_reset_done))
+                closeMenu()
+            }
+        }
+
+        override fun toggleTouch() {
+            touchControls.release()
+            touchControls.visibility = if (touchControls.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            touchShown = touchControls.visibility == View.VISIBLE
+        }
+
+        override fun exit() = finish()
     }
 
     override fun onDestroy() {
@@ -156,6 +274,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         coreThread.execute {
             try {
                 val version = c.apiVersion
+                apiVersion = version
                 if (version > ICore.API_VERSION) {
                     runOnUiThread { fail(getString(R.string.error_api_version, version, ICore.API_VERSION)) }
                     return@execute
@@ -226,7 +345,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         surface = holder.surface
-        onCore { it.setSurface(holder.surface) }
+        // Com o menu aberto o jogo fica pausado: a Surface volta ao fechar.
+        if (!menuOpen) onCore { it.setSurface(holder.surface) }
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
@@ -269,7 +389,35 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             sources and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK
     }
 
+    /**
+     * Com o menu aberto, o controle navega nele: A confirma (vira o
+     * DPAD_CENTER que o Compose entende) e B volta pro jogo. Fora do menu,
+     * o botão MODE (o do meio do controle) abre o menu.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BUTTON_MODE) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                if (menuOpen) closeMenu() else openMenu()
+            }
+            return true
+        }
+        if (menuOpen) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_START ->
+                    return super.dispatchKeyEvent(KeyEvent(event.action, KeyEvent.KEYCODE_DPAD_CENTER))
+                KeyEvent.KEYCODE_BUTTON_B -> {
+                    if (event.action == KeyEvent.ACTION_UP) closeMenu()
+                    return true
+                }
+            }
+            // Direcional e o resto: navegação do Compose, nunca o jogo.
+            return super.dispatchKeyEvent(event)
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (menuOpen) return super.onKeyDown(keyCode, event)
         val bit = KEY_MAP[keyCode] ?: return super.onKeyDown(keyCode, event)
         physicalInput(event)
         if (event.repeatCount == 0) {
@@ -287,6 +435,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     }
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (menuOpen) return super.onGenericMotionEvent(event)
         if (event.isFromSource(InputDevice.SOURCE_JOYSTICK) && event.actionMasked == MotionEvent.ACTION_MOVE) {
             physicalInput(event)
             stickX = event.getAxisValue(MotionEvent.AXIS_X)

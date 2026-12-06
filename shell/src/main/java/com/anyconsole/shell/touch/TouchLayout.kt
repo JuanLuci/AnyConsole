@@ -21,7 +21,8 @@ import kotlin.math.hypot
  */
 object TouchLayout {
 
-    enum class Kind { DPAD, ROUND, PILL, STICK }
+    /** MENU: o botão que abre o menu do jogo (a View trata, não vira bit). */
+    enum class Kind { DPAD, ROUND, PILL, STICK, MENU }
 
     /**
      * Um controle. `r`: raio (DPAD, ROUND, STICK) ou meia largura (PILL);
@@ -307,9 +308,13 @@ object TouchLayout {
         val pairRight = w / 2 + (if (s.select != null) startW * 2.25f else startW)
         val midY = when {
             portrait -> if (rows > 0) firstRowY else minOf(leftTop, rightTop) - 26 * u - pillH
-            pairRight + 8 * u > rightStickLeft -> m + pillH
+            // (abaixo do botão de menu, que fica no alto do meio)
+            pairRight + 8 * u > rightStickLeft -> m + 2 * MENU_R * u + 8 * u + pillH * 0.8f
             else -> h - m - pillH
         }
+        // Menu do jogo: pequeno, no alto do meio (em cima do jogo, mas fora dos botões).
+        out += Control(Kind.MENU, w / 2, m + MENU_R * u, MENU_R * u)
+
         val sel = s.select
         if (sel != null) {
             out += pill(sel, w / 2 - startW * 1.25f, midY, startW, pillH * 0.8f)
@@ -397,6 +402,13 @@ object TouchLayout {
     }
 
     fun dpadOf(controls: List<Control>): Control? = controls.firstOrNull { it.kind == Kind.DPAD }
+
+    /** O botão de menu, se o dedo em ([x], [y]) pegou ele (com folga pro dedo). */
+    fun menuAt(controls: List<Control>, x: Float, y: Float): Control? =
+        controls.firstOrNull { it.kind == Kind.MENU && hypot(x - it.cx, y - it.cy) <= it.r * 1.4f }
+
+    /** Raio do botão de menu, em dp. */
+    private const val MENU_R = 18f
 
     fun isOnDpad(c: Control, x: Float, y: Float) = hypot(x - c.cx, y - c.cy) <= c.r * DPAD_REACH
 

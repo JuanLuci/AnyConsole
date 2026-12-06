@@ -67,6 +67,12 @@ class TestPatternService : Service() {
             caller.enforce()
             file?.close()
         }
+
+        // O padrão não tem estado de jogo pra reiniciar.
+        override fun reset(): Boolean {
+            caller.enforce()
+            return false
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder = binder

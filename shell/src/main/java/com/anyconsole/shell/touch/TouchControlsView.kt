@@ -25,6 +25,9 @@ class TouchControlsView(context: Context) : View(context) {
 
     var onChange: (TouchTracker.Output) -> Unit = {}
 
+    /** O botão de menu foi tocado. */
+    var onMenu: () -> Unit = {}
+
     private var controls: List<TouchLayout.Control> = emptyList()
     private val tracker = TouchTracker()
     private var state = TouchTracker.Output()
@@ -63,6 +66,12 @@ class TouchControlsView(context: Context) : View(context) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = event.actionIndex
+                if (TouchLayout.menuAt(controls, event.getX(i), event.getY(i)) != null) {
+                    // O dedo do menu não vira botão: o tracker nem fica sabendo dele.
+                    performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    onMenu()
+                    return true
+                }
                 tracker.down(event.getPointerId(i), event.getX(i), event.getY(i))
             }
             MotionEvent.ACTION_MOVE -> for (i in 0 until event.pointerCount) {
@@ -107,6 +116,7 @@ class TouchControlsView(context: Context) : View(context) {
             when (c.kind) {
                 TouchLayout.Kind.DPAD -> drawDpad(canvas, c)
                 TouchLayout.Kind.STICK -> drawStick(canvas, c, active.firstOrNull { it.control == c })
+                TouchLayout.Kind.MENU -> drawMenu(canvas, c)
                 TouchLayout.Kind.ROUND -> {
                     canvas.drawCircle(c.cx, c.cy, c.r, fill)
                     canvas.drawCircle(c.cx, c.cy, c.r, stroke)
@@ -140,6 +150,21 @@ class TouchControlsView(context: Context) : View(context) {
         if (c.label.isNotEmpty()) {
             text.textSize = c.r * 0.35f
             canvas.drawText(c.label, kx, ky - (text.ascent() + text.descent()) / 2, text)
+        }
+    }
+
+    /** Círculo com três traços (≡). */
+    private fun drawMenu(canvas: Canvas, c: TouchLayout.Control) {
+        fill.color = 0x26FFFFFF
+        canvas.drawCircle(c.cx, c.cy, c.r, fill)
+        canvas.drawCircle(c.cx, c.cy, c.r, stroke)
+        fill.color = 0xB3FFFFFF.toInt()
+        val half = c.r * 0.45f
+        val t = c.r * 0.07f
+        for (k in -1..1) {
+            val y = c.cy + k * c.r * 0.3f
+            rect.set(c.cx - half, y - t, c.cx + half, y + t)
+            canvas.drawRoundRect(rect, t, t, fill)
         }
     }
 

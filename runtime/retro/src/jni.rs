@@ -154,6 +154,11 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_setOption(
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_anyconsole_retro_RetroNative_reset(_: *mut JNIEnv, _: jclass) -> jboolean {
+    host::reset() as jboolean
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_anyconsole_retro_RetroNative_unload(_: *mut JNIEnv, _: jclass) {
     host::unload();
 }

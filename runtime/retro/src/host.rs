@@ -432,6 +432,16 @@ pub fn save_state() -> Option<Vec<u8>> {
     }
 }
 
+/// Reinicia o jogo (o botão de reset do console). Entre frames, com o lock da sessão.
+pub fn reset() -> bool {
+    let guard = lock(&SESSION);
+    let Some(s) = guard.as_ref() else { return false };
+    let Some(reset) = s.lib.reset_fn() else { return false };
+    // SAFETY: jogo carregado; entre frames.
+    unsafe { reset() };
+    true
+}
+
 pub fn load_state(state: &[u8]) -> bool {
     let guard = lock(&SESSION);
     let Some(s) = guard.as_ref() else { return false };

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Menu do jogo (GameActivity). -->
+<resources>
+    <string name="menu_paused">Pausado</string>
+    <string name="menu_resume">Continuar</string>
+    <string name="menu_save">Salvar estado</string>
+    <string name="menu_load">Carregar estado</string>
+    <string name="menu_reset">Reiniciar</string>
+    <string name="menu_show_touch">Mostrar controle na tela</string>
+    <string name="menu_hide_touch">Esconder controle na tela</string>
+    <string name="menu_exit">Sair do jogo</string>
+    <string name="menu_saved">Salvo no slot %1$d</string>
+    <string name="menu_loaded">Slot %1$d carregado</string>
+    <string name="menu_state_failed">Este core não salva estado</string>
+    <string name="menu_reset_done">Jogo reiniciado</string>
+</resources>

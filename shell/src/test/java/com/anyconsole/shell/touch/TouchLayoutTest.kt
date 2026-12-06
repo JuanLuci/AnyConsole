@@ -123,6 +123,16 @@ class TouchLayoutTest {
     }
 
     @Test
+    fun everyLayoutHasAMenuButtonThatIsNotAGameButton() {
+        for (console in listOf("nes", "ps2", "n64", "gc")) {
+            val cs = TouchLayout.layout(console, w, h, dp)
+            val menu = cs.single { it.kind == TouchLayout.Kind.MENU }
+            assertEquals(menu, TouchLayout.menuAt(cs, menu.cx, menu.cy))
+            assertEquals(0, bitsAt(cs, menu.cx, menu.cy))
+        }
+    }
+
+    @Test
     fun dpadHasEightDirectionsAndADeadZone() {
         val d = TouchLayout.dpadOf(TouchLayout.layout("nes", w, h, dp))!!
         val r = d.r
