@@ -53,6 +53,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     /** Escrito só na main thread. */
     private var input: InputChannel? = null
     private var buttons = 0
+    /** Direcional vindo de eixo (HAT ou analógico esquerdo), somado a [buttons]. */
+    private var axisDpad = 0
     private var stickX = 0f
     private var stickY = 0f
     private var rightX = 0f
@@ -254,6 +256,12 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         if (event.isFromSource(InputDevice.SOURCE_JOYSTICK) && event.actionMasked == MotionEvent.ACTION_MOVE) {
             stickX = event.getAxisValue(MotionEvent.AXIS_X)
             stickY = event.getAxisValue(MotionEvent.AXIS_Y)
+            axisDpad = PadAxes.dpad(
+                event.getAxisValue(MotionEvent.AXIS_HAT_X),
+                event.getAxisValue(MotionEvent.AXIS_HAT_Y),
+                stickX,
+                stickY,
+            )
             rightX = event.getAxisValue(MotionEvent.AXIS_Z)
             rightY = event.getAxisValue(MotionEvent.AXIS_RZ)
             // Cada fabricante usa um eixo pros gatilhos; fica com o maior.
@@ -267,7 +275,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     /** Escreve na shared memory; o core vê no próximo frame. Sem binder. */
     private fun sendInput() {
-        input?.write(0, buttons, stickX, stickY, rightX, rightY, l2, r2)
+        input?.write(0, buttons or axisDpad, stickX, stickY, rightX, rightY, l2, r2)
     }
 
     /** Os outros arquivos do jogo (trilhas de um .cue, discos de um .m3u). */
