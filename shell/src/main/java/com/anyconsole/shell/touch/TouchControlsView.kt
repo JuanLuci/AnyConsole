@@ -11,10 +11,9 @@ import android.view.View
 import com.anyconsole.core.ICore
 
 /**
- * Controle na tela, por cima do jogo. Multitoque: cada dedo aperta o que
- * estiver embaixo dele, e o dedo que começou no direcional continua nele
- * mesmo se escorregar pra fora. A cada mudança chama [onChange] com os bits
- * do [ICore] apertados agora.
+ * Controle na tela, por cima do jogo. Multitoque: cada dedo fica com o que
+ * pegou ao encostar (ver [TouchTracker]). A cada mudança chama [onChange] com
+ * os bits do [ICore] apertados e os dois analógicos.
  */
 class TouchControlsView(context: Context) : View(context) {
 
@@ -24,12 +23,12 @@ class TouchControlsView(context: Context) : View(context) {
             relayout()
         }
 
-    var onChange: (Int) -> Unit = {}
+    var onChange: (TouchTracker.Output) -> Unit = {}
 
     private var controls: List<TouchLayout.Control> = emptyList()
-    private var pressed = 0
-    /** Dedos que começaram no direcional. */
-    private val dpadPointers = HashSet<Int>()
+    private val tracker = TouchTracker()
+    private var state = TouchTracker.Output()
+    private var pressedControls: Set<TouchLayout.Control> = emptySet()
 
     private val dp = resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -56,66 +55,62 @@ class TouchControlsView(context: Context) : View(context) {
     private fun relayout() {
         if (width == 0 || height == 0) return
         controls = TouchLayout.layout(console, width.toFloat(), height.toFloat(), dp)
-        invalidate()
+        tracker.controls = controls
+        update()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        val dpad = TouchLayout.dpadOf(controls)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = event.actionIndex
-                if (dpad != null && TouchLayout.isOnDpad(dpad, event.getX(i), event.getY(i))) {
-                    dpadPointers += event.getPointerId(i)
-                }
+                tracker.down(event.getPointerId(i), event.getX(i), event.getY(i))
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> dpadPointers.clear()
-            MotionEvent.ACTION_POINTER_UP -> dpadPointers -= event.getPointerId(event.actionIndex)
-        }
-        var bits = 0
-        val lifting = event.actionMasked == MotionEvent.ACTION_POINTER_UP
-        if (event.actionMasked != MotionEvent.ACTION_UP && event.actionMasked != MotionEvent.ACTION_CANCEL) {
-            for (i in 0 until event.pointerCount) {
-                if (lifting && i == event.actionIndex) continue
-                val x = event.getX(i)
-                val y = event.getY(i)
-                val id = event.getPointerId(i)
-                bits = bits or if (dpad != null && id in dpadPointers) {
-                    TouchLayout.dpadBits(dpad, x, y, anywhere = true)
-                } else {
-                    TouchLayout.buttonAt(controls, x, y)?.bits ?: 0
-                }
+            MotionEvent.ACTION_MOVE -> for (i in 0 until event.pointerCount) {
+                tracker.move(event.getPointerId(i), event.getX(i), event.getY(i))
             }
+            MotionEvent.ACTION_POINTER_UP -> tracker.up(event.getPointerId(event.actionIndex))
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> tracker.clear()
         }
-        if (bits != pressed) {
-            // Vibra só quando entra botão novo, não quando solta.
-            if (bits and pressed.inv() != 0) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            pressed = bits
-            onChange(bits)
-            invalidate()
-        }
+        update()
         return true
     }
 
     /** Solta tudo (a tela some ou o jogo pausa). */
     fun release() {
-        dpadPointers.clear()
-        if (pressed != 0) {
-            pressed = 0
-            onChange(0)
+        tracker.clear()
+        update()
+    }
+
+    private fun update() {
+        val next = tracker.output()
+        val nextPressed = tracker.pressedControls()
+        val sticksMoving = tracker.activeSticks().isNotEmpty() || state.lx != 0f || state.ly != 0f || state.rx != 0f || state.ry != 0f
+        if (next != state) {
+            // Vibra só quando entra botão novo (ou botão C), não quando solta nem no analógico.
+            val newBits = next.bits and state.bits.inv() != 0
+            val newC = (nextPressed - pressedControls).any { it.bits == 0 }
+            if (newBits || newC) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            state = next
+            onChange(next)
+        }
+        if (nextPressed != pressedControls || sticksMoving) {
+            pressedControls = nextPressed
             invalidate()
         }
     }
 
     override fun onDraw(canvas: Canvas) {
+        val active = tracker.activeSticks()
         for (c in controls) {
-            val on = c.bits != 0 && pressed and c.bits == c.bits
+            val on = c in pressedControls || (c.bits != 0 && state.bits and c.bits == c.bits)
             fill.color = if (on) 0x66FFFFFF else 0x26FFFFFF
             when (c.kind) {
                 TouchLayout.Kind.DPAD -> drawDpad(canvas, c)
+                TouchLayout.Kind.STICK -> drawStick(canvas, c, active.firstOrNull { it.control == c })
                 TouchLayout.Kind.ROUND -> {
                     canvas.drawCircle(c.cx, c.cy, c.r, fill)
                     canvas.drawCircle(c.cx, c.cy, c.r, stroke)
-                    text.textSize = c.r * 0.8f
+                    text.textSize = c.r * (if (c.label.length > 1) 0.6f else 0.8f)
                     canvas.drawText(c.label, c.cx, c.cy - (text.ascent() + text.descent()) / 2, text)
                 }
                 TouchLayout.Kind.PILL -> {
@@ -126,6 +121,25 @@ class TouchControlsView(context: Context) : View(context) {
                     canvas.drawText(c.label, c.cx, c.cy - (text.ascent() + text.descent()) / 2, text)
                 }
             }
+        }
+    }
+
+    /** Base e alavanca; com dedo, a base vai pra onde ele encostou. */
+    private fun drawStick(canvas: Canvas, c: TouchLayout.Control, s: TouchTracker.ActiveStick?) {
+        val bx = s?.ax ?: c.cx
+        val by = s?.ay ?: c.cy
+        fill.color = 0x1AFFFFFF
+        canvas.drawCircle(bx, by, c.r, fill)
+        canvas.drawCircle(bx, by, c.r, stroke)
+        val travel = c.r * 0.8f
+        val kx = bx + (s?.vx ?: 0f) * travel
+        val ky = by + (s?.vy ?: 0f) * travel
+        fill.color = if (s != null) 0x80FFFFFF.toInt() else 0x40FFFFFF
+        canvas.drawCircle(kx, ky, c.r * 0.45f, fill)
+        canvas.drawCircle(kx, ky, c.r * 0.45f, stroke)
+        if (c.label.isNotEmpty()) {
+            text.textSize = c.r * 0.35f
+            canvas.drawText(c.label, kx, ky - (text.ascent() + text.descent()) / 2, text)
         }
     }
 
@@ -152,7 +166,7 @@ class TouchControlsView(context: Context) : View(context) {
             arrow.lineTo(baseX + uy * half, baseY - ux * half)
             arrow.lineTo(baseX - uy * half, baseY + ux * half)
             arrow.close()
-            fill.color = if (pressed and bit != 0) 0xCCFFFFFF.toInt() else 0x66FFFFFF
+            fill.color = if (state.bits and bit != 0) 0xCCFFFFFF.toInt() else 0x66FFFFFF
             canvas.drawPath(arrow, fill)
         }
     }

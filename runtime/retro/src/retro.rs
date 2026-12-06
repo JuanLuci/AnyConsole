@@ -370,6 +370,49 @@ pub fn joypad_bit(id: c_uint) -> u32 {
     }
 }
 
+pub const DEVICE_INDEX_ANALOG_BUTTON: c_uint = 2;
+pub const DEVICE_ID_JOYPAD_L2: c_uint = 12;
+pub const DEVICE_ID_JOYPAD_R2: c_uint = 13;
+
+/// Resposta do `retro_input_state` pra um controle com os bits [buttons]
+/// (ICore.BUTTON_*) e os eixos [axes] (analógico esquerdo X/Y, direito X/Y,
+/// gatilhos L2/R2; o Y cresce pra baixo, como no libretro).
+///
+/// Botão analógico (`RETRO_DEVICE_INDEX_ANALOG_BUTTON`, os gatilhos do
+/// GameCube no Dolphin e do Dreamcast no Flycast): L2 e R2 pelo eixo; sem
+/// eixo, ou nos outros botões, cheio quando o bit está apertado, como o
+/// RetroArch faz com controle digital (e com o controle na tela).
+pub fn input_value(buttons: u32, axes: &[f32; 6], device: c_uint, index: c_uint, id: c_uint) -> i16 {
+    let full = |v: f32| (v.clamp(-1.0, 1.0) * 32767.0) as i16;
+    // Dispositivos podem vir com subclasse (RETRO_DEVICE_SUBCLASS): a base é o byte baixo.
+    match device & 0xFF {
+        DEVICE_JOYPAD if id == DEVICE_ID_JOYPAD_MASK => {
+            (0..16).filter(|&i| buttons & joypad_bit(i) != 0).fold(0i16, |m, i| m | (1 << i))
+        }
+        DEVICE_JOYPAD => (buttons & joypad_bit(id) != 0) as i16,
+        DEVICE_ANALOG
+            if index <= DEVICE_INDEX_ANALOG_RIGHT && (id == DEVICE_ID_ANALOG_X || id == DEVICE_ID_ANALOG_Y) =>
+        {
+            full(axes[(index * 2 + id) as usize])
+        }
+        DEVICE_ANALOG if index == DEVICE_INDEX_ANALOG_BUTTON => {
+            let axis = match id {
+                DEVICE_ID_JOYPAD_L2 => axes[4],
+                DEVICE_ID_JOYPAD_R2 => axes[5],
+                _ => 0.0,
+            };
+            if axis > 0.0 {
+                full(axis)
+            } else if buttons & joypad_bit(id) != 0 {
+                i16::MAX
+            } else {
+                0
+            }
+        }
+        _ => 0,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -400,5 +443,23 @@ mod tests {
         assert_eq!(offset_of!(HwRenderCallback, context_destroy), 48);
         assert_eq!(offset_of!(HwRenderCallback, debug_context), 56);
         assert_eq!(size_of::<HwRenderCallback>(), 64);
+    }
+
+    #[test]
+    fn input_value_reads_sticks_and_analog_triggers() {
+        let axes = [0.5, -1.0, 0.0, 0.25, 0.0, 0.75];
+        let l2 = 1024; // ICore.BUTTON_L2
+        let a = 16; // ICore.BUTTON_A, o B do RetroPad
+        assert_eq!(input_value(0, &axes, DEVICE_ANALOG, DEVICE_INDEX_ANALOG_LEFT, DEVICE_ID_ANALOG_X), 16383);
+        assert_eq!(input_value(0, &axes, DEVICE_ANALOG, DEVICE_INDEX_ANALOG_LEFT, DEVICE_ID_ANALOG_Y), -32767);
+        assert_eq!(input_value(0, &axes, DEVICE_ANALOG, DEVICE_INDEX_ANALOG_RIGHT, DEVICE_ID_ANALOG_Y), 8191);
+        // R2 pelo eixo; L2 sem eixo vale o bit (controle digital, toque).
+        assert_eq!(input_value(0, &axes, DEVICE_ANALOG, DEVICE_INDEX_ANALOG_BUTTON, DEVICE_ID_JOYPAD_R2), 24575);
+        assert_eq!(input_value(0, &axes, DEVICE_ANALOG, DEVICE_INDEX_ANALOG_BUTTON, DEVICE_ID_JOYPAD_L2), 0);
+        assert_eq!(input_value(l2, &axes, DEVICE_ANALOG, DEVICE_INDEX_ANALOG_BUTTON, DEVICE_ID_JOYPAD_L2), i16::MAX);
+        assert_eq!(input_value(a, &axes, DEVICE_ANALOG, DEVICE_INDEX_ANALOG_BUTTON, 0), i16::MAX);
+        assert_eq!(input_value(a | l2, &axes, DEVICE_JOYPAD, 0, DEVICE_ID_JOYPAD_MASK), 1 | (1 << 12));
+        // Subclasse de dispositivo: vale o byte baixo.
+        assert_eq!(input_value(a, &axes, DEVICE_JOYPAD | 0x100, 0, 0), 1);
     }
 }

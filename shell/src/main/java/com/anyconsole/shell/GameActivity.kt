@@ -27,6 +27,7 @@ import android.util.Log
 import com.anyconsole.core.ICore
 import com.anyconsole.core.InputChannel
 import com.anyconsole.shell.touch.TouchControlsView
+import com.anyconsole.shell.touch.TouchTracker
 import java.io.IOException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -59,8 +60,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     private var buttons = 0
     /** Direcional vindo de eixo (HAT ou analógico esquerdo), somado a [buttons]. */
     private var axisDpad = 0
-    /** Botões do controle na tela, somados a [buttons]. */
-    private var touchBits = 0
+    /** Controle na tela: botões somados a [buttons], analógicos no lugar dos físicos enquanto em uso. */
+    private var touch = TouchTracker.Output()
     private var stickX = 0f
     private var stickY = 0f
     private var rightX = 0f
@@ -87,8 +88,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
         touchControls = TouchControlsView(this).apply {
             console = intent.getStringExtra(EXTRA_CONSOLE).orEmpty()
-            onChange = { bits ->
-                touchBits = bits
+            onChange = { out ->
+                touch = out
                 sendInput()
             }
             // Com controle físico conectado, o da tela começa escondido; volta no primeiro toque.
@@ -307,7 +308,19 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     /** Escreve na shared memory; o core vê no próximo frame. Sem binder. */
     private fun sendInput() {
-        input?.write(0, buttons or axisDpad or touchBits, stickX, stickY, rightX, rightY, l2, r2)
+        val t = touch
+        val left = t.lx != 0f || t.ly != 0f
+        val right = t.rx != 0f || t.ry != 0f
+        input?.write(
+            0,
+            buttons or axisDpad or t.bits,
+            if (left) t.lx else stickX,
+            if (left) t.ly else stickY,
+            if (right) t.rx else rightX,
+            if (right) t.ry else rightY,
+            l2,
+            r2,
+        )
     }
 
     /** Os outros arquivos do jogo (trilhas de um .cue, discos de um .m3u). */

@@ -619,20 +619,7 @@ unsafe extern "C" fn input_poll() {
 unsafe extern "C" fn input_state(port: c_uint, device: c_uint, index: c_uint, id: c_uint) -> i16 {
     let pads = lock(&IO.pads);
     let Some(pad) = pads.get(port as usize) else { return 0 };
-    // Dispositivos podem vir com subclasse (RETRO_DEVICE_SUBCLASS): a base é o byte baixo.
-    match device & 0xFF {
-        DEVICE_JOYPAD if id == DEVICE_ID_JOYPAD_MASK => {
-            (0..16).filter(|&i| pad.buttons & joypad_bit(i) != 0).fold(0i16, |m, i| m | (1 << i))
-        }
-        DEVICE_JOYPAD => (pad.buttons & joypad_bit(id) != 0) as i16,
-        DEVICE_ANALOG
-            if index <= DEVICE_INDEX_ANALOG_RIGHT && (id == DEVICE_ID_ANALOG_X || id == DEVICE_ID_ANALOG_Y) =>
-        {
-            let v = pad.axes[(index * 2 + id) as usize];
-            (v.clamp(-1.0, 1.0) * 32767.0) as i16
-        }
-        _ => 0,
-    }
+    input_value(pad.buttons, &pad.axes, device, index, id)
 }
 
 /// Mensagens do core (ver env.rs) no logcat.
