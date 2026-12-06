@@ -67,7 +67,7 @@ powershell -ExecutionPolicy Bypass -File tools\headless\run-android.ps1 -Rom jog
 O plugin só aceita `anyconsole.debug.core` se for debuggable e o arquivo
 estiver dentro dos arquivos dele.
 
-### Core de teste com GLES (ainda não rodado num aparelho)
+### Core de teste com GLES
 
 O `runtime/testgl` (core nosso, pede GLES 3 no Android) entra do mesmo jeito.
 O frame 100 (o 101º) mostra o triângulo de volta à posição inicial e nenhum
