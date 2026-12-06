@@ -147,8 +147,17 @@ class HeadlessRunner : Instrumentation() {
             }
             ParcelFileDescriptor.open(rom, ParcelFileDescriptor.MODE_READ_ONLY).use { c.loadGame(it) }
 
+            // -e state "120:save,300:load": save state como o menu do jogo faz.
+            val stateSteps = args.getString("state").orEmpty().split(',').map { it.trim() }.filter { ':' in it }
+                .associate { it.substringBefore(':').toInt() to it.substringAfter(':') }
+            val stateThread = java.util.concurrent.Executors.newSingleThreadExecutor()
+            var saved: ByteArray? = null
+            lateinit var captureSurface: android.view.Surface
+
             val frames = AtomicInteger(0)
             val done = CountDownLatch(1)
+            // Quando cada frame chegou, pra achar travadas (intervalos longos).
+            val arrivals = LongArray(totalFrames + 1)
             var buttons = 0
             var last: Bitmap? = null
             val thread = HandlerThread("headless-frames").apply { start() }
@@ -158,6 +167,27 @@ class HeadlessRunner : Instrumentation() {
                 val image = r.acquireNextImage() ?: return@setOnImageAvailableListener
                 image.use {
                     val n = frames.getAndIncrement()
+                    if (n <= totalFrames) arrivals[n] = SystemClock.elapsedRealtime()
+                    stateSteps[n]?.let { step ->
+                        // Noutra thread: o core espera esta fila andar pra soltar a Surface.
+                        stateThread.execute {
+                            val t0 = SystemClock.elapsedRealtime()
+                            c.setSurface(null)
+                            log("setSurface(null) no frame $n: ${SystemClock.elapsedRealtime() - t0} ms")
+                            when (step) {
+                                "save" -> saved = c.saveState().also { s ->
+                                    log("estado salvo no frame $n: ${s?.size} bytes")
+                                    // Fica pra outra corrida carregar (como reabrir o app).
+                                    s?.let { File(context.filesDir, "headless/state.bin").writeBytes(it) }
+                                }
+                                "load" -> (saved ?: File(context.filesDir, "headless/state.bin").takeIf { it.isFile }?.readBytes())
+                                    ?.let { s -> c.loadState(s); log("estado carregado no frame $n") }
+                                else -> log("só pausa no frame $n")
+                            }
+                            c.setSurface(captureSurface)
+                            log("passo $step no frame $n: ${SystemClock.elapsedRealtime() - t0} ms no total")
+                        }
+                    }
                     events[n]?.let { change ->
                         buttons = change(buttons)
                         input.write(0, buttons, 0f, 0f, 0f, 0f, 0f, 0f)
@@ -174,6 +204,7 @@ class HeadlessRunner : Instrumentation() {
             }, Handler(thread.looper))
 
             val started = SystemClock.elapsedRealtime()
+            captureSurface = reader.surface
             c.setSurface(reader.surface)
             val ok = done.await(30L + totalFrames / 20, TimeUnit.SECONDS)
             val elapsed = SystemClock.elapsedRealtime() - started
@@ -196,6 +227,10 @@ class HeadlessRunner : Instrumentation() {
                 result.putInt("mismatch", diff)
             }
             if (!ok) summary.append("TIMEOUT: só chegaram $count frames\n")
+            // Os maiores intervalos entre frames (travadas).
+            (1 until minOf(count, totalFrames)).map { it to arrivals[it] - arrivals[it - 1] }
+                .sortedByDescending { it.second }.take(6)
+                .forEach { (n, ms) -> summary.append("intervalo antes do frame $n: $ms ms\n") }
             // Opções que o core declarou (API 5), pra conferir o menu de opções sem tela.
             if (version >= 5) File(outDir, "options.json").writeText(c.options)
             File(outDir, "summary.txt").writeText(summary.toString())

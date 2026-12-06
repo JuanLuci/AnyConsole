@@ -27,7 +27,10 @@ param(
     [string]$Package = "com.anyconsole",
     # Pacote de core (.zip, versão GitHub) pra instalar antes de rodar; com
     # -Core "runtime/<id>/<console>" roda esse core baixado.
-    [string]$Install = ""
+    [string]$Install = "",
+    # Save state no meio da corrida, como o menu do jogo faz (tira a Surface,
+    # chama o core, devolve): "120:save,300:load".
+    [string]$State = ""
 )
 $ErrorActionPreference = "Stop"
 if (-not $Dest) { $Dest = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "out" }
@@ -65,6 +68,7 @@ if ($Dump) { $extra += @("-e", "dump", $Dump) }
 if ($Core) { $extra += @("-e", "core", $Core) }
 if ($Options) { $extra += @("-e", "options", "'$Options'") }
 if ($Throttle) { $extra += @("-e", "throttle", "on") }
+if ($State) { $extra += @("-e", "state", $State) }
 if ($Install) {
     $zipName = Split-Path $Install -Leaf
     Send-ToApp $Install "headless/cores/$zipName"

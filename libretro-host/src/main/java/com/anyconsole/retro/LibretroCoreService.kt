@@ -133,7 +133,7 @@ abstract class LibretroCoreService : Service() {
 
         override fun setSurface(surface: Surface?) {
             caller.enforce()
-            RetroNative.setSurface(surface)
+            replaceSurface(surface)
         }
 
         override fun setInputChannel(channel: ParcelFileDescriptor?) {
@@ -182,6 +182,23 @@ abstract class LibretroCoreService : Service() {
         }
     }
 
+    /** A Surface que o nativo está usando (cópia deste processo, vinda pelo binder). */
+    private var currentSurface: Surface? = null
+
+    /**
+     * Troca a Surface e solta a anterior na hora. Cada setSurface chega como
+     * um objeto novo; o anterior continua conectado à fila de buffers até o
+     * GC finalizá-lo, e enquanto isso o lock da CPU na nova falha ("already
+     * connected"): a imagem congelava uns 20 s depois de pausar pelo menu.
+     */
+    @Synchronized
+    private fun replaceSurface(surface: Surface?) {
+        val old = currentSurface
+        RetroNative.setSurface(surface)
+        currentSurface = surface
+        if (old !== surface) old?.release()
+    }
+
     /** Copia `assets/system/` pra [systemDir] se o APK mudou desde a última cópia. */
     private fun copySystemAssets() {
         val stamp = File(systemDir, ".anyconsole-assets")
@@ -210,7 +227,7 @@ abstract class LibretroCoreService : Service() {
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onUnbind(intent: Intent?): Boolean {
-        RetroNative.setSurface(null)
+        replaceSurface(null)
         return false
     }
 
