@@ -21,6 +21,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.anyconsole.core.ICore
 import com.anyconsole.shell.R
 import com.anyconsole.shell.ui.components.AcButton
 import com.anyconsole.shell.ui.components.AcButtonStyle
@@ -43,10 +44,22 @@ interface GameMenuActions {
     fun resetCoreOptions()
     fun cycleOpacity()
     fun toggleHaptics()
+    fun editTouch()
+    fun openPad()
+    fun capturePad(bit: Int)
+    fun resetPad()
 }
 
-/** Página do menu: a principal ou a de opções. */
-enum class MenuPage { MAIN, OPTIONS }
+/** Página do menu: a principal, a de opções ou a do controle físico. */
+enum class MenuPage { MAIN, OPTIONS, PAD }
+
+/** O que a página do controle físico mostra. */
+data class PadState(
+    /** keyCode -> bit, como em [PadMapping.map]. */
+    val map: Map<Int, Int> = PadMapping.DEFAULT,
+    /** Botão esperando a tecla, ou null. */
+    val capturing: Int? = null,
+)
 
 /** O que a página de opções mostra. */
 data class OptionsState(
@@ -69,6 +82,7 @@ fun GameMenu(
     canReset: Boolean,
     touchVisible: Boolean,
     options: OptionsState,
+    pad: PadState,
     actions: GameMenuActions,
 ) {
     val c = AcTheme.colors
@@ -89,9 +103,10 @@ fun GameMenu(
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (page == MenuPage.OPTIONS) {
-                OptionsPage(options, actions, first)
-                return@Column
+            when (page) {
+                MenuPage.OPTIONS -> return@Column OptionsPage(options, actions, first)
+                MenuPage.PAD -> return@Column PadPage(pad, actions, first)
+                MenuPage.MAIN -> Unit
             }
             Text(stringResource(R.string.menu_paused), style = AcTheme.type.title, color = c.text)
             AcButton(
@@ -128,6 +143,10 @@ private fun OptionsPage(options: OptionsState, actions: GameMenuActions, first: 
         stringResource(if (options.haptics) R.string.options_on else R.string.options_off),
         actions::toggleHaptics,
     )
+    AcButton(stringResource(R.string.options_edit_touch), onClick = actions::editTouch)
+
+    Text(stringResource(R.string.options_pad), style = AcTheme.type.label, color = c.textSecondary)
+    AcButton(stringResource(R.string.options_pad_remap), onClick = actions::openPad)
 
     Text(stringResource(R.string.options_core), style = AcTheme.type.label, color = c.textSecondary)
     val core = options.core
@@ -141,6 +160,44 @@ private fun OptionsPage(options: OptionsState, actions: GameMenuActions, first: 
             AcButton(stringResource(R.string.options_core_reset), onClick = actions::resetCoreOptions)
         }
     }
+}
+
+@Composable
+private fun PadPage(pad: PadState, actions: GameMenuActions, first: FocusRequester) {
+    val c = AcTheme.colors
+    Text(stringResource(R.string.options_pad_remap), style = AcTheme.type.title, color = c.text)
+    AcButton(stringResource(R.string.menu_back), onClick = actions::back, style = AcButtonStyle.Primary, focusRequester = first)
+    Text(stringResource(R.string.pad_hint), style = AcTheme.type.label, color = c.textSecondary)
+    for (bit in PadMapping.BUTTONS) {
+        val key = pad.map.entries.firstOrNull { it.value == bit }?.key
+        val value = when {
+            pad.capturing == bit -> stringResource(R.string.pad_press)
+            key == null -> stringResource(R.string.pad_none)
+            else -> PadMapping.keyName(key)
+        }
+        OptionRow(padLabel(bit), value) { actions.capturePad(bit) }
+    }
+    AcButton(stringResource(R.string.pad_reset), onClick = actions::resetPad)
+}
+
+@Composable
+private fun padLabel(bit: Int): String = when (bit) {
+    ICore.BUTTON_A -> stringResource(R.string.pad_a)
+    ICore.BUTTON_B -> stringResource(R.string.pad_b)
+    ICore.BUTTON_X -> stringResource(R.string.pad_x)
+    ICore.BUTTON_Y -> stringResource(R.string.pad_y)
+    ICore.BUTTON_UP -> stringResource(R.string.pad_up)
+    ICore.BUTTON_DOWN -> stringResource(R.string.pad_down)
+    ICore.BUTTON_LEFT -> stringResource(R.string.pad_left)
+    ICore.BUTTON_RIGHT -> stringResource(R.string.pad_right)
+    ICore.BUTTON_L1 -> "L1"
+    ICore.BUTTON_R1 -> "R1"
+    ICore.BUTTON_L2 -> "L2"
+    ICore.BUTTON_R2 -> "R2"
+    ICore.BUTTON_L3 -> "L3"
+    ICore.BUTTON_R3 -> "R3"
+    ICore.BUTTON_START -> "Start"
+    else -> "Select"
 }
 
 /** Nome à esquerda; o valor é um botão que passa pro próximo. */

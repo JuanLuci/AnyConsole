@@ -9,6 +9,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import com.anyconsole.core.ICore
+import kotlin.math.hypot
 
 /**
  * Controle na tela, por cima do jogo. Multitoque: cada dedo fica com o que
@@ -30,6 +31,29 @@ class TouchControlsView(context: Context) : View(context) {
 
     /** Vibrar ao apertar (ver [TouchSettings]). */
     var haptics = true
+
+    /** Layout editado de um console numa orientação (ver [TouchSettings.edits]). */
+    var editsFor: (console: String, portrait: Boolean) -> Map<String, ControlEdit> = { _, _ -> emptyMap() }
+
+    /** Saiu da edição com "Pronto": guardar o layout desta orientação. */
+    var onEditDone: (portrait: Boolean, edits: Map<String, ControlEdit>) -> Unit = { _, _ -> }
+
+    /** Textos da barra de edição: diminuir, aumentar, restaurar, pronto. */
+    var editLabels = listOf("−", "+", "Restaurar", "Pronto")
+
+    /** Modo de edição: arrastar move, a barra no alto muda o tamanho. */
+    var editing = false
+        private set
+
+    /** Layout padrão (sem as mudanças) e as mudanças do usuário. */
+    private var base: List<TouchLayout.Control> = emptyList()
+    private var edits: Map<String, ControlEdit> = emptyMap()
+    private var selected: String? = null
+    private var dragId = -1
+    private var dragX = 0f
+    private var dragY = 0f
+    private var dragStart = ControlEdit()
+    private val toolbar = ArrayList<RectF>()
 
     private fun buzz() {
         if (haptics) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -62,14 +86,97 @@ class TouchControlsView(context: Context) : View(context) {
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = relayout()
 
+    private val portrait get() = height > width
+
     private fun relayout() {
         if (width == 0 || height == 0) return
-        controls = TouchLayout.layout(console, width.toFloat(), height.toFloat(), dp)
-        tracker.controls = controls
+        base = TouchLayout.layout(console, width.toFloat(), height.toFloat(), dp)
+        edits = editsFor(console, portrait)
+        applyEdits()
         update()
     }
 
+    private fun applyEdits() {
+        controls = TouchEdits.apply(base, edits, width.toFloat(), height.toFloat())
+        tracker.controls = controls
+    }
+
+    /** Entra no modo de edição (o jogo deve estar pausado). */
+    fun startEditing() {
+        tracker.clear()
+        update()
+        editing = true
+        selected = null
+        dragId = -1
+        invalidate()
+    }
+
+    /** Sai da edição guardando o layout. */
+    fun finishEditing() {
+        if (!editing) return
+        editing = false
+        selected = null
+        dragId = -1
+        onEditDone(portrait, edits)
+        invalidate()
+    }
+
+    private fun editAction(i: Int) {
+        val key = selected
+        when (i) {
+            0, 1 -> if (key != null) {
+                val e = edits[key] ?: ControlEdit()
+                val s = (e.scale + if (i == 0) -0.1f else 0.1f).coerceIn(TouchEdits.MIN_SCALE, TouchEdits.MAX_SCALE)
+                edits = edits + (key to e.copy(scale = s))
+            }
+            2 -> edits = emptyMap()
+            3 -> return finishEditing()
+        }
+        applyEdits()
+        invalidate()
+    }
+
+    private fun onEditTouch(event: MotionEvent) {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                if (dragId != -1) return
+                val i = event.actionIndex
+                val x = event.getX(i)
+                val y = event.getY(i)
+                val tool = toolbar.indexOfFirst { it.contains(x, y) }
+                if (tool >= 0) return editAction(tool)
+                val hit = controls.filter(TouchEdits::editable)
+                    .minByOrNull { hypot(x - it.cx, y - it.cy) / it.r }
+                    ?.takeIf { hypot(x - it.cx, y - it.cy) <= maxOf(it.r, 24 * dp) * 1.3f }
+                selected = hit?.let(TouchEdits::key)
+                if (hit != null) {
+                    dragId = event.getPointerId(i)
+                    dragX = x
+                    dragY = y
+                    dragStart = edits[selected] ?: ControlEdit()
+                }
+                invalidate()
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val key = selected ?: return
+                val i = event.findPointerIndex(dragId).takeIf { it >= 0 } ?: return
+                edits = edits + (key to dragStart.copy(
+                    dx = dragStart.dx + (event.getX(i) - dragX) / width,
+                    dy = dragStart.dy + (event.getY(i) - dragY) / height,
+                ))
+                applyEdits()
+                invalidate()
+            }
+            MotionEvent.ACTION_POINTER_UP -> if (event.getPointerId(event.actionIndex) == dragId) dragId = -1
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> dragId = -1
+        }
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (editing) {
+            onEditTouch(event)
+            return true
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = event.actionIndex
@@ -118,6 +225,7 @@ class TouchControlsView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         val active = tracker.activeSticks()
         for (c in controls) {
+            if (editing && c.kind == TouchLayout.Kind.MENU) continue
             val on = c in pressedControls || (c.bits != 0 && state.bits and c.bits == c.bits)
             fill.color = if (on) 0x66FFFFFF else 0x26FFFFFF
             when (c.kind) {
@@ -138,6 +246,46 @@ class TouchControlsView(context: Context) : View(context) {
                     canvas.drawText(c.label, c.cx, c.cy - (text.ascent() + text.descent()) / 2, text)
                 }
             }
+        }
+        if (editing) drawEditing(canvas)
+    }
+
+    private val highlight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0xFFFFC107.toInt()
+    }
+
+    /** Contorno no controle escolhido e a barra de botões no alto. */
+    private fun drawEditing(canvas: Canvas) {
+        highlight.strokeWidth = 3 * dp
+        controls.firstOrNull { TouchEdits.key(it) == selected }?.let { c ->
+            if (c.kind == TouchLayout.Kind.PILL) {
+                rect.set(c.cx - c.r, c.cy - c.halfH, c.cx + c.r, c.cy + c.halfH)
+                rect.inset(-4 * dp, -4 * dp)
+                canvas.drawRoundRect(rect, c.halfH + 4 * dp, c.halfH + 4 * dp, highlight)
+            } else {
+                canvas.drawCircle(c.cx, c.cy, c.r + 4 * dp, highlight)
+            }
+        }
+        text.textSize = 15 * dp
+        val pad = 14 * dp
+        val h = 40 * dp
+        val gap = 8 * dp
+        val widths = editLabels.map { maxOf(text.measureText(it) + 2 * pad, h) }
+        var x = (width - widths.sum() - gap * (widths.size - 1)) / 2
+        val top = 12 * dp
+        toolbar.clear()
+        for ((i, label) in editLabels.withIndex()) {
+            val r = RectF(x, top, x + widths[i], top + h)
+            toolbar += r
+            fill.color = if (i == 3) 0xE6FFC107.toInt() else 0xCC202020.toInt()
+            canvas.drawRoundRect(r, h / 2, h / 2, fill)
+            canvas.drawRoundRect(r, h / 2, h / 2, stroke)
+            val old = text.color
+            if (i == 3) text.color = 0xFF000000.toInt()
+            canvas.drawText(label, r.centerX(), r.centerY() - (text.ascent() + text.descent()) / 2, text)
+            text.color = old
+            x += widths[i] + gap
         }
     }
 

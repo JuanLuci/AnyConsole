@@ -26,4 +26,23 @@
     <string name="options_core_old">This core is too old to list its options.</string>
     <string name="options_core_reset">Restore defaults</string>
     <string name="options_core_reset_done">Defaults restored from the next game on</string>
+    <string name="options_edit_touch">Edit layout</string>
+    <string name="edit_smaller">−</string>
+    <string name="edit_bigger">+</string>
+    <string name="edit_restore">Restore</string>
+    <string name="edit_done">Done</string>
+    <string name="options_pad">Physical controller</string>
+    <string name="options_pad_remap">Remap buttons</string>
+    <string name="pad_hint">Pick a button, then press the controller key for it.</string>
+    <string name="pad_press">Press a key…</string>
+    <string name="pad_none">—</string>
+    <string name="pad_reset">Restore defaults</string>
+    <string name="pad_a">A (bottom)</string>
+    <string name="pad_b">B (right)</string>
+    <string name="pad_x">X (left)</string>
+    <string name="pad_y">Y (top)</string>
+    <string name="pad_up">Up</string>
+    <string name="pad_down">Down</string>
+    <string name="pad_left">Left</string>
+    <string name="pad_right">Right</string>
 </resources>

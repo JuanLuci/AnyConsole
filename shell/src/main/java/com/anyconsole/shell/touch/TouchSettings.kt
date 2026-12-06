@@ -18,6 +18,18 @@ class TouchSettings(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean("haptics", true)
         set(value) = prefs.edit().putBoolean("haptics", value).apply()
 
+    /** Layout editado de um console numa orientação (vazio: o padrão). */
+    fun edits(console: String, portrait: Boolean): Map<String, ControlEdit> =
+        TouchEdits.decode(prefs.getString(layoutKey(console, portrait), null))
+
+    fun saveEdits(console: String, portrait: Boolean, edits: Map<String, ControlEdit>) {
+        val key = layoutKey(console, portrait)
+        val text = TouchEdits.encode(edits)
+        prefs.edit().apply { if (text == "{}") remove(key) else putString(key, text) }.apply()
+    }
+
+    private fun layoutKey(console: String, portrait: Boolean) = "layout.$console." + if (portrait) "portrait" else "landscape"
+
     /** A opacidade seguinte, voltando à primeira no fim. */
     fun nextOpacity(): Float = OPACITIES[(OPACITIES.indexOf(opacity) + 1) % OPACITIES.size]
 

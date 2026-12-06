@@ -37,6 +37,8 @@ import com.anyconsole.shell.game.GameMenu
 import com.anyconsole.shell.game.GameMenuActions
 import com.anyconsole.shell.game.MenuPage
 import com.anyconsole.shell.game.OptionsState
+import com.anyconsole.shell.game.PadMapping
+import com.anyconsole.shell.game.PadState
 import com.anyconsole.shell.game.SaveStates
 import com.anyconsole.shell.touch.TouchControlsView
 import com.anyconsole.shell.touch.TouchSettings
@@ -77,6 +79,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     private var touchShown by mutableStateOf(true)
     private var menuPage by mutableStateOf(MenuPage.MAIN)
     private var options by mutableStateOf(OptionsState())
+    private var pad by mutableStateOf(PadState())
     /** Versão do contrato do core: 4 tem reset, 5 lista as opções. */
     @Volatile private var apiVersion = 0
     /** O core: o baixado, ou pacote/serviço do plugin. */
@@ -87,6 +90,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     private val states by lazy { SaveStates(java.io.File(filesDir, "states"), intent.data.toString(), coreKey) }
     private val coreOptions by lazy { CoreOptionStore(this, coreKey) }
     private val touchSettings by lazy { TouchSettings(this) }
+    private val padMapping by lazy { PadMapping(this) }
+    /** keyCode -> bit do controle físico ([PadMapping]). */
+    private var keyMap: Map<Int, Int> = PadMapping.DEFAULT
 
     /** Escrito só na main thread. */
     private var input: InputChannel? = null
@@ -128,6 +134,18 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             onMenu = { openMenu() }
             haptics = touchSettings.haptics
             alpha = touchSettings.opacity
+            editsFor = touchSettings::edits
+            editLabels = listOf(
+                getString(R.string.edit_smaller),
+                getString(R.string.edit_bigger),
+                getString(R.string.edit_restore),
+                getString(R.string.edit_done),
+            )
+            onEditDone = { portrait, edits ->
+                touchSettings.saveEdits(console, portrait, edits)
+                // Volta pras opções, com o jogo ainda pausado.
+                menuView.visibility = View.VISIBLE
+            }
             // Com controle físico conectado, o da tela começa escondido; volta no primeiro toque.
             visibility = if (hasGamepad()) View.GONE else View.VISIBLE
         }
@@ -142,6 +160,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                             canReset = apiVersion >= 4,
                             touchVisible = touchShown,
                             options = options,
+                            pad = pad,
                             actions = menuActions,
                         )
                     }
@@ -163,6 +182,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         )
         surfaceView.requestFocus()
 
+        keyMap = padMapping.map()
         input = InputChannel.create()
         if (input == null) Log.e(TAG, "Não foi possível criar o canal de input")
 
@@ -205,6 +225,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     private fun closeMenu() {
         if (!menuOpen) return
+        touchControls.finishEditing()
+        pad = pad.copy(capturing = null)
         menuOpen = false
         menuView.visibility = View.GONE
         surfaceView.requestFocus()
@@ -214,7 +236,13 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     /** Voltar no menu: da página de opções pra principal; da principal pro jogo. */
     private fun menuBack() {
-        if (menuPage != MenuPage.MAIN) menuPage = MenuPage.MAIN else closeMenu()
+        when {
+            touchControls.editing -> touchControls.finishEditing()
+            pad.capturing != null -> pad = pad.copy(capturing = null)
+            menuPage == MenuPage.PAD -> menuPage = MenuPage.OPTIONS
+            menuPage == MenuPage.OPTIONS -> menuPage = MenuPage.MAIN
+            else -> closeMenu()
+        }
     }
 
     /** Pede ao core a lista de opções (API 5) e mostra. */
@@ -304,6 +332,28 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             touchSettings.opacity = touchSettings.nextOpacity()
             touchControls.alpha = touchSettings.opacity
             options = options.copy(opacity = touchSettings.opacity)
+        }
+
+        override fun editTouch() {
+            menuView.visibility = View.GONE
+            touchControls.visibility = View.VISIBLE
+            touchShown = true
+            touchControls.startEditing()
+        }
+
+        override fun openPad() {
+            pad = PadState(keyMap)
+            menuPage = MenuPage.PAD
+        }
+
+        override fun capturePad(bit: Int) {
+            pad = pad.copy(capturing = bit)
+        }
+
+        override fun resetPad() {
+            padMapping.reset()
+            keyMap = padMapping.map()
+            pad = PadState(keyMap)
         }
 
         override fun toggleHaptics() {
@@ -475,6 +525,16 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             }
             return true
         }
+        val capturing = pad.capturing
+        if (menuOpen && capturing != null && !PadMapping.reserved(event.keyCode)) {
+            // Remapeando: a tecla vai pro botão escolhido, não pro menu.
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                padMapping.assign(capturing, event.keyCode)
+                keyMap = padMapping.map()
+                pad = PadState(keyMap)
+            }
+            return true
+        }
         if (menuOpen) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_START ->
@@ -492,7 +552,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (menuOpen) return super.onKeyDown(keyCode, event)
-        val bit = KEY_MAP[keyCode] ?: return super.onKeyDown(keyCode, event)
+        val bit = keyMap[keyCode] ?: return super.onKeyDown(keyCode, event)
         physicalInput(event)
         if (event.repeatCount == 0) {
             buttons = buttons or bit
@@ -502,7 +562,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        val bit = KEY_MAP[keyCode] ?: return super.onKeyUp(keyCode, event)
+        val bit = keyMap[keyCode] ?: return super.onKeyUp(keyCode, event)
         buttons = buttons and bit.inv()
         sendInput()
         return true
@@ -569,25 +629,6 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         private const val EXTRA_SERVICE = "com.anyconsole.extra.CORE_SERVICE"
         private const val EXTRA_RUNTIME = "com.anyconsole.extra.CORE_RUNTIME"
         private const val EXTRA_CONSOLE = "com.anyconsole.extra.CONSOLE"
-
-        private val KEY_MAP = mapOf(
-            KeyEvent.KEYCODE_DPAD_UP to ICore.BUTTON_UP,
-            KeyEvent.KEYCODE_DPAD_DOWN to ICore.BUTTON_DOWN,
-            KeyEvent.KEYCODE_DPAD_LEFT to ICore.BUTTON_LEFT,
-            KeyEvent.KEYCODE_DPAD_RIGHT to ICore.BUTTON_RIGHT,
-            KeyEvent.KEYCODE_BUTTON_A to ICore.BUTTON_A,
-            KeyEvent.KEYCODE_BUTTON_B to ICore.BUTTON_B,
-            KeyEvent.KEYCODE_BUTTON_X to ICore.BUTTON_X,
-            KeyEvent.KEYCODE_BUTTON_Y to ICore.BUTTON_Y,
-            KeyEvent.KEYCODE_BUTTON_L1 to ICore.BUTTON_L1,
-            KeyEvent.KEYCODE_BUTTON_R1 to ICore.BUTTON_R1,
-            KeyEvent.KEYCODE_BUTTON_L2 to ICore.BUTTON_L2,
-            KeyEvent.KEYCODE_BUTTON_R2 to ICore.BUTTON_R2,
-            KeyEvent.KEYCODE_BUTTON_THUMBL to ICore.BUTTON_L3,
-            KeyEvent.KEYCODE_BUTTON_THUMBR to ICore.BUTTON_R3,
-            KeyEvent.KEYCODE_BUTTON_START to ICore.BUTTON_START,
-            KeyEvent.KEYCODE_BUTTON_SELECT to ICore.BUTTON_SELECT,
-        )
 
         /**
          * `extras`: os outros arquivos do jogo, entregues ao core por
