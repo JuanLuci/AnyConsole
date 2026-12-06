@@ -12,9 +12,12 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
+# NDK r29, como o buildbot: a libc++ do r28 recusa um unique_ptr de tipo
+# incompleto em Source/Core/DiscIO/VolumeWad.cpp.
 
 & (Join-Path $here "../source-core.ps1") -Name dolphin -Repo https://github.com/libretro/dolphin.git -Commit $Commit `
     -Module $here -Library libdolphin_libretro.so -Jobs $Jobs -Deps $Deps `
+    -NdkVersion "29.0.14206865" `
     -Submodules -SkipSubmodules "Externals/Qt", "Externals/FFmpeg-bin" -CMakeArgs "-DLIBRETRO=ON", "-DENABLE_LTO=ON" -Target dolphin_libretro -Output dolphin_libretro_android.so
 
 # Arquivos de dados do emulador (não são BIOS), do mesmo projeto, pra pasta

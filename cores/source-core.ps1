@@ -30,6 +30,8 @@ param(
     # Submódulos que não interessam ao Android (ex.: o Qt do Dolphin).
     [string[]]$SkipSubmodules = @(),
     [string]$Platform = "android-21",
+    # Versão do NDK (a do projeto, salvo core que só compila com outra).
+    [string]$NdkVersion = "28.2.13676358",
     [int]$Jobs = 1,
     [string]$Deps = "",
     [string]$Ndk = ""
@@ -48,7 +50,7 @@ if (-not $Ndk) {
         $sdk = (Get-Content $props | Where-Object { $_ -match "^sdk.dir=" }) -replace "^sdk.dir=", "" -replace "\\:", ":" -replace "\\\\", "\"
     }
     if (-not $sdk) { $sdk = $env:ANDROID_HOME }
-    $Ndk = Join-Path $sdk "ndk/28.2.13676358"
+    $Ndk = Join-Path $sdk "ndk/$NdkVersion"
 }
 if (-not (Test-Path $Ndk)) { throw "NDK não encontrado em $Ndk" }
 
