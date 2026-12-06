@@ -45,6 +45,14 @@ abstract class LibretroCoreService : Service() {
      */
     protected open val defaultOptions: Map<String, String> get() = emptyMap()
 
+    /**
+     * Arquivos de sistema que vêm no APK (não são BIOS: fontes, shaders,
+     * tabelas do próprio emulador), em `assets/system/`. Copiados pra
+     * [systemDir] antes do primeiro jogo e de novo quando o APK muda. Ex.: o
+     * Dolphin lê `dolphin-emu/Sys` e o PPSSPP lê `PPSSPP/` da pasta de sistema.
+     */
+    protected open val hasSystemAssets: Boolean get() = false
+
     /** Chaves que o shell já definiu nesta sessão (ganham dos padrões). */
     private val shellOptions = java.util.Collections.synchronizedSet(HashSet<String>())
 
@@ -71,6 +79,7 @@ abstract class LibretroCoreService : Service() {
             caller.enforce()
             requireNotNull(rom) { "ROM ausente" }
             val lib = debugCore ?: coreLibrary
+            if (hasSystemAssets) copySystemAssets()
             for ((key, value) in defaultOptions) {
                 if (key !in shellOptions) RetroNative.setOption(key, value)
             }
@@ -118,6 +127,31 @@ abstract class LibretroCoreService : Service() {
                 check(name != null && RetroNative.addFile(name, it.fd)) { "arquivo extra recusado: $name" }
             }
         }
+    }
+
+    /** Copia `assets/system/` pra [systemDir] se o APK mudou desde a última cópia. */
+    private fun copySystemAssets() {
+        val stamp = File(systemDir, ".anyconsole-assets")
+        @Suppress("DEPRECATION")
+        val version = packageManager.getPackageInfo(packageName, 0).lastUpdateTime.toString()
+        if (stamp.isFile && stamp.readText() == version) return
+        fun copy(asset: String, to: File) {
+            val children = assets.list(asset).orEmpty()
+            if (children.isEmpty()) {
+                // Pasta vazia ou arquivo: list() não diferencia; abrir resolve.
+                runCatching {
+                    assets.open(asset).use { input ->
+                        to.parentFile?.mkdirs()
+                        to.outputStream().use { input.copyTo(it) }
+                    }
+                }
+                return
+            }
+            for (c in children) copy("$asset/$c", File(to, c))
+        }
+        copy("system", systemDir)
+        systemDir.mkdirs()
+        stamp.writeText(version)
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
