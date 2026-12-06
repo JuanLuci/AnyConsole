@@ -15,6 +15,9 @@ $run = Join-Path $here "run-android.ps1"
 $mgba = "com.anyconsole.core.mgba/com.anyconsole.core.mgba.MgbaCoreService"
 $sameboy = "com.anyconsole.core.sameboy/com.anyconsole.core.sameboy.SameBoyCoreService"
 $nestopia = "com.anyconsole.core.nestopia/com.anyconsole.core.nestopia.NestopiaCoreService"
+# .exe e .cue também abrem no DOSBox, no Saturn e no PC Engine (o shell
+# separa pelo conteúdo; o runner só olha a extensão).
+$pcsx = "com.anyconsole.core.pcsx/com.anyconsole.core.pcsx.PcsxCoreService"
 
 # Cada caso: ROM, frames, referência (ou vazio) e roteiro de botões.
 $cases = @(
@@ -39,10 +42,10 @@ $cases = @(
     @{ Name = "nes-nova"; Needs = "com.anyconsole.core.fceumm"; Rom = "$Roms\nes\nova.nes"; Frames = 900; Buttons = "300:+START,306:-START,500:+START,506:-START"; Dump = "250" },
     @{ Name = "nes-240p"; Needs = "com.anyconsole.core.fceumm"; Rom = "$Roms\nes\240pee.nes"; Frames = 400; Buttons = "200:+A,206:-A"; Dump = "150" },
     # PS1 (PCSX ReARMed): exemplos do PSn00bSDK compilados por nós (ver README).
-    @{ Name = "psx-gte"; Needs = "com.anyconsole.core.pcsx"; Rom = "$Roms\psx\gte.exe"; Frames = 600; Dump = "300" },
+    @{ Name = "psx-gte"; Needs = "com.anyconsole.core.pcsx"; Core = $pcsx; Rom = "$Roms\psx\gte.exe"; Frames = 600; Dump = "300" },
     # Jogo de dois arquivos: o .cue vai pelo loadGame e a trilha por addFile (API 3).
-    @{ Name = "psx-cue"; Needs = "com.anyconsole.core.pcsx"; Rom = "$Roms\psx\cdbrowse.cue"; Files = "cdbrowse.bin"; Frames = 400; Dump = "300" },
-    @{ Name = "psx-pads"; Needs = "com.anyconsole.core.pcsx"; Rom = "$Roms\psx\pads.exe"; Frames = 300; Buttons = "100:+A,100:+RIGHT,100:+START,200:-A,200:-RIGHT,200:-START"; Dump = "150" },
+    @{ Name = "psx-cue"; Needs = "com.anyconsole.core.pcsx"; Core = $pcsx; Rom = "$Roms\psx\cdbrowse.cue"; Files = "cdbrowse.bin"; Frames = 400; Dump = "300" },
+    @{ Name = "psx-pads"; Needs = "com.anyconsole.core.pcsx"; Core = $pcsx; Rom = "$Roms\psx\pads.exe"; Frames = 300; Buttons = "100:+A,100:+RIGHT,100:+START,200:-A,200:-RIGHT,200:-START"; Dump = "150" },
     # SNES (bsnes): undisbeliever/snes-test-roms.
     @{ Name = "snes-hdma"; Needs = "com.anyconsole.core.bsnes"; Rom = "$Roms\snes\hdma-2100-glitch.sfc"; Frames = 300; Dump = "150" },
     # ROM nossa (cores/bsnes/testrom): uma faixa por botão. Posicional: A do

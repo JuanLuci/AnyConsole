@@ -101,13 +101,6 @@ impl Rom {
             copies: Vec::new(),
             virtual_path: false,
         };
-        if !need_fullpath {
-            // SAFETY: fd próprio, aberto acima.
-            rom.data = unsafe { read_at(own, size, 0) }?;
-            rom.id = rom_id(&rom.data, size);
-            return Ok(rom);
-        }
-
         let name = with_options(|o| o.rom_name.clone());
         let file_name = copy_name(name.as_deref(), valid_extensions);
         let dir = PathBuf::from(cache_dir.to_string_lossy().as_ref());
@@ -116,6 +109,21 @@ impl Rom {
         std::fs::create_dir_all(&dir).map_err(|e| format!("cache da ROM: {e}"))?;
         let target = dir.join(&file_name);
         let target_c = CString::new(target.to_string_lossy().as_bytes()).map_err(|_| "caminho inválido".to_string())?;
+
+        if !need_fullpath {
+            // SAFETY: fd próprio, aberto acima.
+            rom.data = unsafe { read_at(own, size, 0) }?;
+            rom.id = rom_id(&rom.data, size);
+            // Mesmo com os bytes na mão, tem core que olha o nome do caminho:
+            // o Stella valida a extensão, o Gearsystem e o SameBoy escolhem o
+            // console por ela. O caminho leva o nome do jogo e é um link pro
+            // fd da ROM, então quem abrir lê o mesmo arquivo, sem cópia.
+            match std::os::unix::fs::symlink(format!("/proc/self/fd/{own}"), &target) {
+                Ok(()) => rom.path = target_c,
+                Err(e) => log(LOG_WARN, &format!("link com o nome da ROM: {e}")),
+            }
+            return Ok(rom);
+        }
         // O mesmo nome da ROM não pode vir de novo como extra.
         let extras: Vec<_> = extras.into_iter().filter(|(n, _)| !n.eq_ignore_ascii_case(&file_name)).collect();
 

@@ -117,6 +117,18 @@ class CoreMatchTest {
     }
 
     @Test
+    fun cueGoesByFirstTrack() {
+        fun cue(text: String) = CoreMatch.sniff("Jogo (Disc 1).cue", mem(text.toByteArray()))
+        assertEquals("ps1", cue("FILE \"Jogo (Track 1).bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n"))
+        assertEquals("saturn", cue("FILE \"Jogo (Track 1).bin\" BINARY\r\n  TRACK 01 MODE1/2352\r\n  TRACK 02 AUDIO\r\n"))
+        assertEquals("pce", cue("FILE \"a.bin\" BINARY\n  TRACK 01 AUDIO\nFILE \"b.bin\" BINARY\n  TRACK 02 MODE1/2352\n"))
+        // Folha grande (várias faixas antes de acabar o primeiro pedaço) e minúsculas.
+        assertEquals("ps1", cue("rem " + "x".repeat(700) + "\nfile a.bin binary\n track 1 mode2/2352\n"))
+        assertNull(cue("nada aqui"))
+        assertEquals(listOf(pcsx), CoreMatch.candidates("Jogo.cue", cores, "ps1"))
+    }
+
+    @Test
     fun otherExtensionsAreNotSniffed() {
         assertNull(sniff("jogo.zip", 0L to "PS-X EXE".toByteArray()))
         assertEquals(listOf(pcsx, dosbox), CoreMatch.candidates("x.exe", cores, null))

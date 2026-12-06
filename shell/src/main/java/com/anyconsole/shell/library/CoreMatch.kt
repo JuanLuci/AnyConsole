@@ -10,7 +10,7 @@ object CoreMatch {
     fun extensionOf(fileName: String): String = fileName.substringAfterLast('.', "").lowercase()
 
     /** Extensões que mais de um console usa: só essas passam por [sniff]. */
-    val AMBIGUOUS = setOf("exe", "iso", "pbp", "elf", "zip")
+    val AMBIGUOUS = setOf("exe", "iso", "pbp", "elf", "zip", "cue")
 
     private fun ByteArray.text(n: Int) = if (size >= n) String(this, 0, n, Charsets.ISO_8859_1) else ""
     private fun ByteArray.u16le(i: Int) = (this[i].toInt() and 0xff) or ((this[i + 1].toInt() and 0xff) shl 8)
@@ -29,10 +29,27 @@ object CoreMatch {
      *   "PSISOIMG" ou "PSTITLEIMG"; sem isso é de PSP;
      * - `.elf`: PowerPC é GameCube, MIPS é PSP;
      * - `.zip`: com .exe/.com/.bat é DOS; só chips é romset de arcade.
+     *
+     * Só no Android:
+     * - `.cue`: o tipo da primeira faixa. Disco de PS1 é todo MODE2 (XA), o
+     *   de Saturn começa pela faixa de dados MODE1 e o de PC Engine CD por
+     *   uma faixa de áudio (o aviso de "use num CD-ROM²"). O Windows lê a
+     *   trilha de dados (`catalog::cue_console`); aqui a folha chega por URI,
+     *   sem acesso à trilha.
+     *
      * Outras extensões, ou conteúdo desconhecido, dão null.
      */
     fun sniff(fileName: String, read: (offset: Long, n: Int) -> ByteArray?): String? {
         return when (extensionOf(fileName)) {
+            "cue" -> {
+                val track = CUE_TRACK.find(readText(read, MAX_CUE))?.groupValues?.get(1)?.uppercase() ?: return null
+                when {
+                    track.startsWith("MODE2") -> "ps1"
+                    track.startsWith("MODE1") -> "saturn"
+                    track == "AUDIO" -> "pce"
+                    else -> null
+                }
+            }
             "elf" -> {
                 val h = read(0, 0x14) ?: return null
                 if (h.text(4) != "\u007fELF") return null
@@ -82,6 +99,29 @@ object CoreMatch {
             }
             else -> null
         }
+    }
+
+    private const val MAX_CUE = 16 * 1024
+    private val CUE_TRACK = Regex("""(?im)^\s*TRACK\s+\d+\s+(\S+)""")
+
+    /**
+     * Começo de um arquivo de texto, até [max] bytes. [read] só devolve
+     * pedaços inteiros, então no fim do arquivo os pedaços vão diminuindo.
+     */
+    private fun readText(read: (Long, Int) -> ByteArray?, max: Int): String {
+        val out = StringBuilder()
+        var off = 0L
+        var step = 512
+        while (step > 0 && off < max) {
+            val chunk = read(off, step)
+            if (chunk == null) {
+                step /= 2
+                continue
+            }
+            out.append(String(chunk, Charsets.ISO_8859_1))
+            off += chunk.size
+        }
+        return out.toString()
     }
 
     /** Arquivo na raiz de um volume ISO 9660 (até 4 KB), pelo nome sem a versão (";1"). */
