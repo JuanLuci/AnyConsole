@@ -73,7 +73,8 @@ $result | Where-Object { $_ -match "INSTRUMENTATION_STATUS: stream=|^[a-z_]+=|IN
 # Baixa os PNGs e o resumo (cmd /c: o redirecionamento do PowerShell estraga binário).
 $localDir = Join-Path $Dest $Out
 New-Item -ItemType Directory -Force $localDir | Out-Null
-$files = & $adb @devArgs shell "run-as $pkg ls files/headless/$Out" 2>$null
+# Separa por qualquer espaço: o `ls` de alguns aparelhos põe tudo numa linha.
+$files = (& $adb @devArgs shell "run-as $pkg ls -1 files/headless/$Out" 2>$null) -join "`n" -split "\s+"
 foreach ($f in $files) {
     $f = $f.Trim()
     if (-not $f) { continue }
