@@ -25,6 +25,10 @@ pub struct Options {
     pub capture: bool,
     /// Nome do arquivo do jogo, pra saber a extensão (o fd não diz).
     pub rom_name: Option<String>,
+    /// Copia a ROM pro cache mesmo se o core pediu a VFS. Do plugin, não do
+    /// shell: pra cores que abrem a pasta do jogo por fora da VFS (o DOSBox
+    /// Pure monta a pasta como drive C: com o sistema de arquivos normal).
+    pub copy_rom: bool,
     /// Valores pedidos pelo shell pra variáveis do core.
     overrides: HashMap<String, String>,
     declared: HashMap<String, Variable>,
@@ -41,6 +45,7 @@ impl Default for Options {
             throttle: true,
             capture: false,
             rom_name: None,
+            copy_rom: false,
             overrides: HashMap::new(),
             declared: HashMap::new(),
             answers: HashMap::new(),
@@ -61,6 +66,7 @@ impl Options {
             "anyconsole.throttle" => self.throttle = on(value),
             "anyconsole.capture" => self.capture = on(value),
             "anyconsole.rom_name" => self.rom_name = Some(value.to_owned()).filter(|v| !v.is_empty()),
+            "anyconsole.copy_rom" => self.copy_rom = on(value),
             _ if key.starts_with("anyconsole.") => {} // chave futura do contrato
             _ => {
                 self.overrides.insert(key.to_owned(), value.to_owned());
@@ -159,6 +165,9 @@ mod tests {
         assert!(!o.audio && !o.throttle && o.capture);
         o.set("anyconsole.futuro", "x");
         assert!(!o.take_updated(), "chave do contrato não é variável do core");
+        assert!(!o.copy_rom);
+        o.set("anyconsole.copy_rom", "on");
+        assert!(o.copy_rom && !o.take_updated());
     }
 
     #[test]

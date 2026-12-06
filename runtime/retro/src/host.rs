@@ -295,7 +295,8 @@ pub fn load(
         let extensions = cstr_or(info.valid_extensions, "");
         // O core pede a VFS no retro_set_environment ou no retro_init: a
         // esta altura já se sabe se ele abre a ROM por ela.
-        let rom = match Rom::open(rom_fd, extras, info.need_fullpath, vfs::requested(), &extensions, cache_dir) {
+        let use_vfs = vfs::requested() && !with_options(|o| o.copy_rom);
+        let rom = match Rom::open(rom_fd, extras, info.need_fullpath, use_vfs, &extensions, cache_dir) {
             Ok(rom) => rom,
             Err(e) => {
                 (lib.deinit)();
