@@ -21,6 +21,8 @@ class StoreState(private val context: Context, private val scope: CoroutineScope
     sealed interface Catalog {
         data object Loading : Catalog
         data class Failed(val message: String) : Catalog
+        /** Não há catálogo publicado no endereço (404): a loja ainda não está no ar. */
+        data object Unpublished : Catalog
         data class Ready(val catalog: CoreCatalog) : Catalog
     }
 
@@ -54,6 +56,8 @@ class StoreState(private val context: Context, private val scope: CoroutineScope
             installed = withContext(Dispatchers.IO) { CoreStore.installed(context) }
             catalog = try {
                 Catalog.Ready(withContext(Dispatchers.IO) { CoreStore.fetchCatalog() })
+            } catch (e: CoreStore.HttpError) {
+                if (e.code == 404) Catalog.Unpublished else Catalog.Failed(e.message ?: e.toString())
             } catch (e: Exception) {
                 Catalog.Failed(e.message ?: e.toString())
             }

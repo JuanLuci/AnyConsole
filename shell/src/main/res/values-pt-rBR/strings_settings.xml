@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tela de opções (settings/SettingsScreen). -->
+<resources>
+    <string name="nav_options">Opções</string>
+    <string name="settings_title">Opções</string>
+    <string name="settings_subtitle">Tema, controle na tela e controle físico. Valem pra todos os jogos.</string>
+    <string name="settings_appearance">Aparência</string>
+    <string name="settings_theme">Tema</string>
+    <string name="settings_open">Abrir</string>
+    <string name="settings_ingame">As opções de cada core e a posição dos botões na tela ficam no menu do jogo: ≡ no alto do controle ou Voltar durante o jogo.</string>
+</resources>

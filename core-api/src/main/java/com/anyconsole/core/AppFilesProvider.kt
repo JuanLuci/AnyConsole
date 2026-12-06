@@ -36,7 +36,11 @@ open class AppFilesProvider : DocumentsProvider() {
     /** Linha de baixo do local no app Arquivos. */
     protected open fun summary(context: Context): String? = null
 
-    private lateinit var authority: String
+    /** Nome do local no app Arquivos (por padrão o nome do app). */
+    protected open fun title(context: Context): String = context.applicationInfo.loadLabel(context.packageManager).toString()
+
+    protected lateinit var authority: String
+        private set
 
     override fun attachInfo(context: Context, info: ProviderInfo) {
         authority = info.authority
@@ -45,7 +49,7 @@ open class AppFilesProvider : DocumentsProvider() {
 
     override fun onCreate(): Boolean = true
 
-    private val base: File get() = baseDir.canonicalFile.also { b -> folders.forEach { File(b, it).mkdirs() } }
+    protected val base: File get() = baseDir.canonicalFile.also { b -> folders.forEach { File(b, it).mkdirs() } }
 
     override fun queryRoots(projection: Array<out String>?): Cursor {
         val c = MatrixCursor(projection ?: ROOT_COLUMNS)
@@ -54,7 +58,7 @@ open class AppFilesProvider : DocumentsProvider() {
         c.newRow().apply {
             add(Root.COLUMN_ROOT_ID, ROOT_ID)
             add(Root.COLUMN_DOCUMENT_ID, docId(b, b))
-            add(Root.COLUMN_TITLE, ctx.applicationInfo.loadLabel(ctx.packageManager).toString())
+            add(Root.COLUMN_TITLE, title(ctx))
             add(Root.COLUMN_SUMMARY, summary(ctx))
             add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_CREATE or Root.FLAG_LOCAL_ONLY or Root.FLAG_SUPPORTS_IS_CHILD)
             add(Root.COLUMN_ICON, ctx.applicationInfo.icon)
@@ -126,7 +130,7 @@ open class AppFilesProvider : DocumentsProvider() {
 
     override fun getDocumentType(documentId: String): String = mimeOf(fileOf(documentId))
 
-    private fun fileOf(documentId: String): File =
+    protected fun fileOf(documentId: String): File =
         resolve(base, documentId) ?: throw FileNotFoundException("fora da pasta do app: $documentId")
 
     private fun addRow(c: MatrixCursor, f: File) {
@@ -138,7 +142,7 @@ open class AppFilesProvider : DocumentsProvider() {
         }
         c.newRow().apply {
             add(Document.COLUMN_DOCUMENT_ID, docId(b, f))
-            add(Document.COLUMN_DISPLAY_NAME, if (f == b) requireContext().applicationInfo.loadLabel(requireContext().packageManager) else f.name)
+            add(Document.COLUMN_DISPLAY_NAME, if (f == b) title(requireContext()) else f.name)
             add(Document.COLUMN_MIME_TYPE, mimeOf(f))
             add(Document.COLUMN_SIZE, if (f.isFile) f.length() else null)
             add(Document.COLUMN_LAST_MODIFIED, f.lastModified())
@@ -146,18 +150,18 @@ open class AppFilesProvider : DocumentsProvider() {
         }
     }
 
-    private fun notifyChildren(dir: File) {
+    protected fun notifyChildren(dir: File) {
         requireContext().contentResolver.notifyChange(DocumentsContract.buildChildDocumentsUri(authority, docId(base, dir)), null)
     }
 
     companion object {
         const val ROOT_ID = "app"
 
-        private val ROOT_COLUMNS = arrayOf(
+        val ROOT_COLUMNS = arrayOf(
             Root.COLUMN_ROOT_ID, Root.COLUMN_DOCUMENT_ID, Root.COLUMN_TITLE, Root.COLUMN_SUMMARY,
             Root.COLUMN_FLAGS, Root.COLUMN_ICON, Root.COLUMN_AVAILABLE_BYTES, Root.COLUMN_MIME_TYPES,
         )
-        private val DOC_COLUMNS = arrayOf(
+        val DOC_COLUMNS = arrayOf(
             Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE,
             Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED, Document.COLUMN_FLAGS,
         )

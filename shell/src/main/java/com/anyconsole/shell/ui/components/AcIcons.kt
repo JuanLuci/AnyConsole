@@ -57,14 +57,12 @@ object AcIcons {
 
     val Refresh: ImageVector by lazy {
         icon("refresh") {
-            moveTo(19.5f, 12f)
-            arcTo(7.5f, 7.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 12f, 4.5f)
-            moveTo(12f, 4.5f)
-            arcTo(7.5f, 7.5f, 0f, isMoreThanHalf = false, isPositiveArc = false, 5.2f, 9f)
-            moveTo(19.5f, 12f)
-            arcTo(7.5f, 7.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 12f, 19.5f)
-            arcTo(7.5f, 7.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 4.5f, 12f)
-            moveTo(5.2f, 4.5f); lineTo(5.2f, 9f); lineTo(9.7f, 9f)
+            // Volta quase inteira no sentido anti-horário, com a seta no alto à esquerda.
+            moveTo(4.5f, 12f)
+            arcTo(7.5f, 7.5f, 0f, isMoreThanHalf = true, isPositiveArc = false, 12f, 4.5f)
+            arcTo(8.1f, 8.1f, 0f, isMoreThanHalf = false, isPositiveArc = false, 6.4f, 6.8f)
+            lineTo(4.5f, 8.7f)
+            moveTo(4.5f, 4.5f); lineTo(4.5f, 8.7f); lineTo(8.7f, 8.7f)
         }
     }
 
@@ -113,6 +111,15 @@ object AcIcons {
             circle(7.8f, 11f, 1.1f)
             circle(10.2f, 7.4f, 1.1f)
             circle(14.6f, 7.6f, 1.1f)
+        }
+    }
+
+    /** Três controles deslizantes: o destino "Opções". */
+    val Sliders: ImageVector by lazy {
+        icon("sliders") {
+            line(4f, 7f, 7f, 7f); circle(9f, 7f, 2f); line(11f, 7f, 20f, 7f)
+            line(4f, 12f, 13f, 12f); circle(15f, 12f, 2f); line(17f, 12f, 20f, 12f)
+            line(4f, 17f, 5f, 17f); circle(7f, 17f, 2f); line(9f, 17f, 20f, 17f)
         }
     }
 

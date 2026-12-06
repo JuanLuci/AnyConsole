@@ -110,6 +110,9 @@ object CoreStore {
         input.readBytes().also { progress(it.size.toLong(), it.size.toLong()) }
     }
 
+    /** Resposta HTTP de erro (404: o catálogo ainda não foi publicado). */
+    class HttpError(val code: Int, url: String) : IOException("HTTP $code em $url")
+
     private class Opened(val input: java.io.InputStream, val length: Long, val close: () -> Unit) : AutoCloseable {
         operator fun component1() = input
         operator fun component2() = length
@@ -125,7 +128,7 @@ object CoreStore {
             val code = c.responseCode
             if (code !in 200..299) {
                 c.disconnect()
-                throw IOException("HTTP $code em $url")
+                throw HttpError(code, url)
             }
         }
         val input = c.getInputStream()

@@ -52,6 +52,9 @@ fun LazyGridScope.coreStoreItems(store: StoreState) {
                 AcButton(stringResource(R.string.store_retry), onClick = { store.refresh() })
             }
         }
+        StoreState.Catalog.Unpublished -> item(span = { GridItemSpan(maxLineSpan) }) {
+            Text(stringResource(R.string.store_unpublished), style = AcTheme.type.body, color = AcTheme.colors.textMuted)
+        }
         is StoreState.Catalog.Ready -> items(cat.catalog.cores, key = { "store/" + it.id }) { StoreCard(it, store) }
     }
 }

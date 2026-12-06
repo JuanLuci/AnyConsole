@@ -180,8 +180,9 @@ private fun PadPage(pad: PadState, actions: GameMenuActions, first: FocusRequest
     AcButton(stringResource(R.string.pad_reset), onClick = actions::resetPad)
 }
 
+/** Nome de um botão do [ICore] no editor do controle físico. */
 @Composable
-private fun padLabel(bit: Int): String = when (bit) {
+internal fun padLabel(bit: Int): String = when (bit) {
     ICore.BUTTON_A -> stringResource(R.string.pad_a)
     ICore.BUTTON_B -> stringResource(R.string.pad_b)
     ICore.BUTTON_X -> stringResource(R.string.pad_x)

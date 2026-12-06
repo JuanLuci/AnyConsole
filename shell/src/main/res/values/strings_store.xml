@@ -14,4 +14,5 @@
     <string name="store_downloading_pct">Downloading %1$d%%</string>
     <string name="store_size">%1$.1f MB</string>
     <string name="store_empty_body">No emulator yet. Download the cores for the consoles you play; they run inside the app.</string>
+    <string name="store_unpublished">The core store is not online yet. Cores installed as apps keep working.</string>
 </resources>
