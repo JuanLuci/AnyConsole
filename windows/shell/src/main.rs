@@ -18,6 +18,7 @@ mod session;
 #[cfg(test)]
 mod snapshots;
 mod states;
+mod store;
 mod style;
 mod theme;
 mod view;

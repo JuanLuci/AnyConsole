@@ -40,20 +40,36 @@ import com.anyconsole.shell.ui.components.AcIcons
 import com.anyconsole.shell.ui.theme.AcTheme
 
 @Composable
-fun NoCoresState(onRescan: () -> Unit, modifier: Modifier = Modifier, primaryFocus: FocusRequester? = null) {
+fun NoCoresState(
+    onRescan: () -> Unit,
+    modifier: Modifier = Modifier,
+    primaryFocus: FocusRequester? = null,
+    /** Versão GitHub: leva pra loja de cores, no lugar de procurar de novo. */
+    onDownload: (() -> Unit)? = null,
+) {
     EmptyLayout(
         primaryFocus = primaryFocus,
         title = stringResource(R.string.empty_no_cores_title),
-        body = stringResource(R.string.empty_no_cores_body),
+        body = stringResource(if (onDownload != null) R.string.store_empty_body else R.string.empty_no_cores_body),
         modifier = modifier,
     ) { fr ->
-        AcButton(
-            stringResource(R.string.action_rescan),
-            onClick = onRescan,
-            icon = AcIcons.Refresh,
-            style = AcButtonStyle.Primary,
-            focusRequester = fr,
-        )
+        if (onDownload != null) {
+            AcButton(
+                stringResource(R.string.store_title),
+                onClick = onDownload,
+                icon = AcIcons.Cores,
+                style = AcButtonStyle.Primary,
+                focusRequester = fr,
+            )
+        } else {
+            AcButton(
+                stringResource(R.string.action_rescan),
+                onClick = onRescan,
+                icon = AcIcons.Refresh,
+                style = AcButtonStyle.Primary,
+                focusRequester = fr,
+            )
+        }
     }
 }
 

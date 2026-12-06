@@ -24,9 +24,7 @@ pub fn view(app: &App) -> El<'_> {
     .spacing(8)
     .padding(page_padding());
     // Instalados primeiro, na ordem da tabela.
-    let mut specs: Vec<&catalog::CoreSpec> = catalog::CORES.iter().collect();
-    specs.sort_by_key(|s| !app.cores.iter().any(|k| k.file == s.file));
-    for spec in specs {
+    for spec in app.core_order() {
         let installed = app.cores.iter().find(|k| k.file == spec.file);
         let mut consoles: Vec<&str> = Vec::new();
         for (_, id) in spec.exts {
@@ -48,7 +46,9 @@ pub fn view(app: &App) -> El<'_> {
             .spacing(16)
             .align_y(Alignment::Center)
             .into(),
-            None => label("Não instalado", size::LABEL, BOLD, c.text_muted).into(),
+            None if app.installing.contains(&spec.file) => label("Baixando…", size::LABEL, BOLD, c.text_secondary).into(),
+            // Baixa a DLL do buildbot do libretro pra pasta do usuário (ver store.rs).
+            None => action(app, Target::InstallCore(spec.file), Some(Icon::Add), "Baixar", Kind::Primary),
         };
         col = col.push(
             container(

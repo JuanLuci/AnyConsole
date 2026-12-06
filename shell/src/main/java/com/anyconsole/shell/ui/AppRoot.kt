@@ -63,6 +63,7 @@ import com.anyconsole.shell.ui.components.RailItem
 import com.anyconsole.shell.ui.components.rememberToastState
 import com.anyconsole.shell.ui.cores.CoresScreen
 import com.anyconsole.shell.ui.empty.NoCoresState
+import com.anyconsole.shell.store.CoreStore
 import com.anyconsole.shell.ui.empty.NoGamesState
 import com.anyconsole.shell.ui.library.ChooseCoreDialog
 import com.anyconsole.shell.ui.library.GameDetailsDialog
@@ -256,7 +257,11 @@ fun AppRoot() {
                             onDetails = { detailsFor = it.id },
                             primaryFocus = primaryFocus,
                         )
-                        cores.isEmpty() -> NoCoresState(onRescan = { cores = CoreRegistry.query(context) }, primaryFocus = primaryFocus)
+                        cores.isEmpty() -> NoCoresState(
+                            onRescan = { cores = CoreRegistry.query(context) },
+                            primaryFocus = primaryFocus,
+                            onDownload = if (CoreStore.enabled) ({ destination = Destination.Cores }) else null,
+                        )
                         else -> NoGamesState(
                             extensions = extensionsSummary(context, cores),
                             onAdd = { pickGame.launch(arrayOf("*/*")) },

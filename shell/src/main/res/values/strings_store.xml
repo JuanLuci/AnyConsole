@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Loja de cores (versão GitHub). Separado do strings_ui.xml da interface. -->
+<resources>
+    <string name="store_title">Download cores</string>
+    <string name="store_subtitle">Cores from AnyConsole\'s releases. They run inside the app, no extra install.</string>
+    <string name="store_loading">Loading the list…</string>
+    <string name="store_failed">Couldn\'t load the list: %1$s</string>
+    <string name="store_retry">Try again</string>
+    <string name="store_install">Install</string>
+    <string name="store_update">Update</string>
+    <string name="store_remove">Remove</string>
+    <string name="store_installed">Installed</string>
+    <string name="store_downloading">Downloading…</string>
+    <string name="store_downloading_pct">Downloading %1$d%%</string>
+    <string name="store_size">%1$.1f MB</string>
+    <string name="store_empty_body">No emulator yet. Download the cores for the consoles you play; they run inside the app.</string>
+</resources>

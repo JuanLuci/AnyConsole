@@ -24,6 +24,9 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -34,7 +37,10 @@ import androidx.compose.ui.unit.dp
 import com.anyconsole.shell.CoreInfo
 import com.anyconsole.shell.R
 import com.anyconsole.shell.library.Consoles
+import com.anyconsole.shell.store.CoreStore
+import com.anyconsole.shell.store.StoreState
 import com.anyconsole.shell.ui.components.AcButton
+import com.anyconsole.shell.ui.components.AcButtonStyle
 import com.anyconsole.shell.ui.components.AcIcons
 import com.anyconsole.shell.ui.empty.NoCoresState
 import com.anyconsole.shell.ui.library.ConsoleBadge
@@ -42,7 +48,12 @@ import com.anyconsole.shell.ui.theme.AcTheme
 
 @Composable
 fun CoresScreen(cores: List<CoreInfo>, onRescan: () -> Unit, modifier: Modifier = Modifier) {
-    if (cores.isEmpty()) {
+    // Versão GitHub: loja de cores na mesma tela (ver CoreStoreSection).
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val store = remember { if (CoreStore.enabled) StoreState(context, scope, onRescan) else null }
+    LaunchedEffect(store) { store?.refresh() }
+    if (cores.isEmpty() && store == null) {
         NoCoresState(onRescan = onRescan, modifier = modifier)
         return
     }
@@ -74,13 +85,14 @@ fun CoresScreen(cores: List<CoreInfo>, onRescan: () -> Unit, modifier: Modifier 
                 )
             }
         }
-        items(cores, key = { it.id }) { CoreCard(it) }
+        items(cores, key = { it.id }) { CoreCard(it, onRemove = { id -> store?.remove(id) }) }
+        if (store != null) coreStoreItems(store)
         item(span = { GridItemSpan(maxLineSpan) }) { AboutCores() }
     }
 }
 
 @Composable
-private fun CoreCard(core: CoreInfo) {
+private fun CoreCard(core: CoreInfo, onRemove: (String) -> Unit) {
     val c = AcTheme.colors
     val context = LocalContext.current
     Column(
@@ -115,17 +127,24 @@ private fun CoreCard(core: CoreInfo) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(core.packageName, style = AcTheme.type.caption, color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (core.runtimeId == null) {
+            Text(core.packageName, style = AcTheme.type.caption, color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         Spacer(Modifier.height(14.dp))
-        AcButton(
-            stringResource(R.string.action_app_info),
-            icon = AcIcons.OpenExternal,
-            onClick = {
-                context.startActivity(
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", core.packageName, null)),
-                )
-            },
-        )
+        if (core.runtimeId != null) {
+            // Core baixado: roda dentro do app, não tem tela de app pra abrir.
+            AcButton(stringResource(R.string.store_remove), onClick = { onRemove(core.runtimeId) }, style = AcButtonStyle.Danger)
+        } else {
+            AcButton(
+                stringResource(R.string.action_app_info),
+                icon = AcIcons.OpenExternal,
+                onClick = {
+                    context.startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", core.packageName, null)),
+                    )
+                },
+            )
+        }
     }
 }
 

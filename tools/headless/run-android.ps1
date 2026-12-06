@@ -22,12 +22,17 @@ param(
     [string]$Files = "",
     [switch]$Throttle,
     [string]$Dest = "",
-    [string]$Device = ""
+    [string]$Device = "",
+    # App a usar: com.anyconsole (Play) ou com.anyconsole.github.
+    [string]$Package = "com.anyconsole",
+    # Pacote de core (.zip, versão GitHub) pra instalar antes de rodar; com
+    # -Core "runtime/<id>/<console>" roda esse core baixado.
+    [string]$Install = ""
 )
 $ErrorActionPreference = "Stop"
 if (-not $Dest) { $Dest = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "out" }
 $adb = Join-Path $env:LOCALAPPDATA "Android\Sdk\platform-tools\adb.exe"
-$pkg = "com.anyconsole"
+$pkg = $Package
 $devArgs = if ($Device) { @("-s", $Device) } else { @() }
 
 function Invoke-Adb { & $adb @devArgs @args; if ($LASTEXITCODE) { throw "adb $args falhou" } }
@@ -60,13 +65,18 @@ if ($Dump) { $extra += @("-e", "dump", $Dump) }
 if ($Core) { $extra += @("-e", "core", $Core) }
 if ($Options) { $extra += @("-e", "options", "'$Options'") }
 if ($Throttle) { $extra += @("-e", "throttle", "on") }
+if ($Install) {
+    $zipName = Split-Path $Install -Leaf
+    Send-ToApp $Install "headless/cores/$zipName"
+    $extra += @("-e", "install", "headless/cores/$zipName")
+}
 if ($Ref) {
     $refName = Split-Path $Ref -Leaf
     Send-ToApp $Ref "headless/refs/$refName"
     $extra += @("-e", "ref", "headless/refs/$refName")
 }
 
-$result = & $adb @devArgs shell am instrument -w -r @extra "$pkg/$pkg.shell.debug.HeadlessRunner" 2>&1
+$result = & $adb @devArgs shell am instrument -w -r @extra "$pkg/com.anyconsole.shell.debug.HeadlessRunner" 2>&1
 $result | Where-Object { $_ -match "INSTRUMENTATION_STATUS: stream=|^[a-z_]+=|INSTRUMENTATION_CODE|ERRO|TIMEOUT|core |tempo=|frames=|diferencas" } |
     ForEach-Object { $_ -replace "^INSTRUMENTATION_(STATUS|RESULT): stream=", "" }
 

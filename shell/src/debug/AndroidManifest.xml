@@ -20,5 +20,5 @@
     <instrumentation
         android:name="com.anyconsole.shell.debug.HeadlessRunner"
         android:label="AnyConsole headless"
-        android:targetPackage="com.anyconsole" />
+        android:targetPackage="${applicationId}" />
 </manifest>

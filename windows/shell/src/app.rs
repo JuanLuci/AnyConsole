@@ -26,7 +26,7 @@ use crate::library::{self, Added, Game, Library};
 use crate::session::{self, Feed, Session};
 use crate::states;
 use crate::theme::{self, Colors, Palette, Slot};
-use crate::{cover, paths, style, view};
+use crate::{cover, paths, store, style, view};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Screen {
@@ -85,6 +85,8 @@ pub enum Target {
     Rescan,
     OpenCoresFolder,
     ShowCore(&'static str),
+    /// Baixa o core do buildbot pra pasta do usuário (ver `store`).
+    InstallCore(&'static str),
     // Tema
     ThemeMain,
     ThemeDelete,
@@ -220,6 +222,8 @@ pub struct App {
     pub now: Instant,
     pub input: Arc<input::Shared>,
     next_feed: u64,
+    /// Cores baixando agora (`file` do catálogo).
+    pub installing: Vec<&'static str>,
 }
 
 #[derive(Clone)]
@@ -244,6 +248,8 @@ pub enum Message {
     Brightness(f32),
     /// Clique fora do diálogo.
     CloseDialog,
+    /// Download de um core terminou (com o caminho da DLL ou o erro).
+    CoreInstalled(&'static str, Result<PathBuf, String>),
 }
 
 /// Valor que não é `Clone` (a sessão) dentro de uma mensagem, que o iced
@@ -306,6 +312,13 @@ pub fn text_input_id(t: &Target) -> &'static str {
 }
 
 impl App {
+    /// Cores na ordem da tela de cores: instalados primeiro, na ordem da tabela.
+    pub fn core_order(&self) -> Vec<&'static catalog::CoreSpec> {
+        let mut specs: Vec<&'static catalog::CoreSpec> = catalog::CORES.iter().collect();
+        specs.sort_by_key(|s| !self.cores.iter().any(|k| k.file == s.file));
+        specs
+    }
+
     pub fn new() -> (App, Task<Message>) {
         let input = Arc::new(input::Shared::default());
         let shared = input.clone();
@@ -347,6 +360,7 @@ impl App {
             now,
             input,
             next_feed: 0,
+            installing: Vec::new(),
         };
         app.refresh_covers();
         app.selected = app.library.featured().map(|g| g.path.clone());
@@ -501,7 +515,14 @@ impl App {
             }
             Screen::Cores => {
                 let mut g = vec![vec![Target::Rescan, Target::OpenCoresFolder]];
-                g.extend(self.cores.iter().map(|c| vec![Target::ShowCore(c.file)]));
+                // Na ordem da tela: instalados (mostrar arquivo), depois os pra baixar.
+                for spec in self.core_order() {
+                    if self.cores.iter().any(|k| k.file == spec.file) {
+                        g.push(vec![Target::ShowCore(spec.file)]);
+                    } else if !self.installing.contains(&spec.file) {
+                        g.push(vec![Target::InstallCore(spec.file)]);
+                    }
+                }
                 g
             }
             Screen::Theme => {
@@ -687,6 +708,24 @@ impl App {
                 let dir = paths::user_cores_dir();
                 let _ = std::fs::create_dir_all(&dir);
                 let _ = std::process::Command::new("explorer").arg(&dir).spawn();
+            }
+            Target::InstallCore(file) => {
+                if self.installing.contains(&file) {
+                    return Task::none();
+                }
+                self.installing.push(file);
+                let name = catalog::spec(file).map_or(file, |s| s.name);
+                self.show(format!("Baixando {name}…"));
+                return Task::perform(
+                    async move {
+                        let (tx, rx) = oneshot::channel();
+                        std::thread::spawn(move || {
+                            let _ = tx.send(store::install(file, &paths::user_cores_dir(), &paths::data_dir()));
+                        });
+                        rx.await.unwrap_or_else(|_| Err("o download parou no meio".into()))
+                    },
+                    move |r| Message::CoreInstalled(file, r),
+                );
             }
             Target::ShowCore(file) => {
                 if let Some(c) = self.cores.iter().find(|c| c.file == file) {
@@ -1205,6 +1244,18 @@ impl App {
                 } else {
                     Task::none()
                 }
+            }
+            Message::CoreInstalled(file, r) => {
+                self.installing.retain(|f| *f != file);
+                let name = catalog::spec(file).map_or(file, |s| s.name);
+                match r {
+                    Ok(_) => {
+                        self.cores = catalog::scan(&paths::core_dirs(), &paths::emulator_dirs());
+                        self.show(format!("{name} instalado"));
+                    }
+                    Err(e) => self.show(format!("{name}: {e}")),
+                }
+                Task::none()
             }
             Message::Started(p, r) => {
                 if let Some(r) = r.take() {

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="store_title">Baixar cores</string>
+    <string name="store_subtitle">Cores das releases do AnyConsole. Rodam dentro do app, sem instalar nada a mais.</string>
+    <string name="store_loading">Carregando a lista…</string>
+    <string name="store_failed">Não deu pra carregar a lista: %1$s</string>
+    <string name="store_retry">Tentar de novo</string>
+    <string name="store_install">Instalar</string>
+    <string name="store_update">Atualizar</string>
+    <string name="store_remove">Remover</string>
+    <string name="store_installed">Instalado</string>
+    <string name="store_downloading">Baixando…</string>
+    <string name="store_downloading_pct">Baixando %1$d%%</string>
+    <string name="store_size">%1$.1f MB</string>
+    <string name="store_empty_body">Nenhum emulador ainda. Baixe os cores dos consoles que você joga; eles rodam dentro do app.</string>
+</resources>
