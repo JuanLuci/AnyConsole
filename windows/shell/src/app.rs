@@ -22,7 +22,7 @@ use iced::{Element, Event, Subscription, Task, Theme, event, keyboard, window};
 
 use crate::catalog::{self, Core};
 use crate::input::{self, Repeat, button};
-use crate::library::{Added, Game, Library};
+use crate::library::{self, Added, Game, Library};
 use crate::session::{self, Feed, Session};
 use crate::states;
 use crate::theme::{self, Colors, Palette, Slot};
@@ -74,11 +74,13 @@ impl MenuItem {
 pub enum Target {
     Rail(Screen),
     RailAdd,
+    RailAddFolder,
     // Biblioteca
     Play,
     Details,
     Tile(PathBuf),
     AddGame,
+    AddFolder,
     // Cores
     Rescan,
     OpenCoresFolder,
@@ -233,6 +235,8 @@ pub enum Message {
     /// Da thread dos controles: botões apertados agora (também é o relógio).
     Pad(u32),
     Picked(Vec<PathBuf>),
+    /// Jogos achados numa pasta escolhida (`None`: o seletor foi cancelado).
+    FolderScanned(Option<Vec<PathBuf>>),
     EditorName(String),
     EditorHex(String),
     Hue(f32),
@@ -489,7 +493,7 @@ impl App {
                     return vec![vec![Target::Rescan]];
                 }
                 if self.library.games.is_empty() {
-                    return vec![vec![Target::AddGame]];
+                    return vec![vec![Target::AddGame, Target::AddFolder]];
                 }
                 let mut g = vec![vec![Target::Play, Target::Details]];
                 g.extend(self.rows().into_iter().map(|(_, games)| games.into_iter().map(|g| Target::Tile(g.path.clone())).collect()));
@@ -552,9 +556,9 @@ impl App {
     fn nav(&mut self, dx: i32, dy: i32) -> Task<Message> {
         // Trilho: sobe e desce entre as telas; direita volta pro conteúdo.
         if self.rail_mode()
-            && let Some(Target::Rail(_) | Target::RailAdd) = &self.cursor
+            && let Some(Target::Rail(_) | Target::RailAdd | Target::RailAddFolder) = &self.cursor
         {
-            let items: Vec<Target> = SCREENS.iter().map(|&s| Target::Rail(s)).chain([Target::RailAdd]).collect();
+            let items: Vec<Target> = SCREENS.iter().map(|&s| Target::Rail(s)).chain([Target::RailAdd, Target::RailAddFolder]).collect();
             let i = items.iter().position(|t| Some(t) == self.cursor.as_ref()).unwrap_or(0);
             if dx > 0 {
                 let first = self.grid().first().and_then(|r| r.first().cloned());
@@ -652,6 +656,7 @@ impl App {
                 self.cursor = kb.then_some(Target::Rail(s));
             }
             Target::RailAdd | Target::AddGame => return self.pick_files(),
+            Target::RailAddFolder | Target::AddFolder => return self.pick_folder(),
             Target::Play => {
                 if let Some(p) = self.featured().map(|g| g.path.clone()) {
                     return self.play(p);
@@ -778,6 +783,19 @@ impl App {
                 dialog.pick_files().await.unwrap_or_default().into_iter().map(|f| f.path().to_path_buf()).collect()
             },
             Message::Picked,
+        )
+    }
+
+    /// Escolhe uma pasta e procura os jogos nela e nas subpastas (fora da
+    /// thread da interface: uma pasta grande demora).
+    fn pick_folder(&self) -> Task<Message> {
+        let cores = self.cores.clone();
+        Task::perform(
+            async move {
+                let dir = rfd::AsyncFileDialog::new().set_title("Adicionar uma pasta de jogos").pick_folder().await?;
+                Some(library::games_in(dir.path(), &cores))
+            },
+            Message::FolderScanned,
         )
     }
 
@@ -1223,6 +1241,15 @@ impl App {
                 self.add_files(files);
                 Task::none()
             }
+            Message::FolderScanned(None) => Task::none(),
+            Message::FolderScanned(Some(files)) => {
+                if files.is_empty() {
+                    self.show("Nenhum jogo que os cores instalados abrem nessa pasta");
+                } else {
+                    self.add_files(files);
+                }
+                Task::none()
+            }
             Message::EditorName(s) => self.edit(|e| e.name = s.chars().take(32).collect()),
             Message::EditorHex(s) => self.edit(|e| e.set_hex(&s)),
             Message::Hue(h) => self.edit(|e| e.set_hsv([h, e.hsv[1], e.hsv[2]])),
@@ -1349,6 +1376,13 @@ impl App {
             Event::Window(window::Event::Unfocused) => {
                 // Tecla solta fora da janela não chega: solta tudo.
                 self.input.keyboard.store(0, Ordering::Relaxed);
+            }
+            Event::Window(window::Event::FileDropped(p)) if p.is_dir() => {
+                let files = library::games_in(&p, &self.cores);
+                if files.is_empty() {
+                    self.show("Nenhum jogo que os cores instalados abrem nessa pasta");
+                }
+                self.add_files(files);
             }
             Event::Window(window::Event::FileDropped(p)) => self.add_files(vec![p]),
             Event::Window(window::Event::CloseRequested) => {

@@ -258,7 +258,7 @@ pub fn extension(path: &Path) -> String {
 
 /// Console de um arquivo cuja extensão serve a mais de um console, pelo
 /// conteúdo (ver [`sniff_with`]). Outras extensões dão `None`.
-fn sniff(path: &Path) -> Option<&'static str> {
+pub fn sniff(path: &Path) -> Option<&'static str> {
     use std::io::{Read, Seek, SeekFrom};
     let ext = extension(path);
     if ext == "cue" {

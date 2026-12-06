@@ -2,6 +2,7 @@
 //! (`%APPDATA%\AnyConsole\library.json`). No Windows o jogo é só um caminho:
 //! o corehost abre o arquivo direto, e um `.cue` acha as trilhas na pasta.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -150,6 +151,139 @@ pub fn played_ago(last: Option<u64>, now: u64) -> String {
     }
 }
 
+/// Extensões que uma pasta não traz como jogo: programas de DOS (uma pasta
+/// de jogo de DOS tem vários .exe, e o jogo é um deles) e executáveis
+/// internos de PSP/PS3. Esses entram um por um, pelo seletor de arquivo.
+const NOT_FROM_FOLDERS: &[&str] = &["exe", "com", "bat", "conf", "elf", "prx", "self"];
+const MAX_DEPTH: usize = 8;
+const MAX_ENTRIES: usize = 50_000;
+
+/// Jogos em `dir` e nas subpastas que algum core instalado abre. Fica de fora
+/// o que outro arquivo já traz: as trilhas de um `.cue` ou `.gdi`, os discos
+/// de um `.m3u`, o `.img`/`.sub` de um `.ccd`. Pastas ocultas (".") e links
+/// não são seguidos.
+pub fn games_in(dir: &Path, cores: &[catalog::Core]) -> Vec<PathBuf> {
+    let exts = catalog::extensions(cores);
+    let mut walk = Walk { exts, cores, budget: MAX_ENTRIES, inside: HashSet::new(), found: Vec::new() };
+    walk.dir(dir, 0);
+    let Walk { inside, mut found, .. } = walk;
+    // Um .m3u pode vir depois dos discos na mesma pasta: filtra de novo no fim.
+    found.retain(|f| !inside.contains(&key(f)));
+    found.sort();
+    found
+}
+
+struct Walk<'a> {
+    exts: Vec<&'static str>,
+    cores: &'a [catalog::Core],
+    budget: usize,
+    /// Arquivos que outro arquivo traz (chave de [`key`]).
+    inside: HashSet<String>,
+    found: Vec<PathBuf>,
+}
+
+impl Walk<'_> {
+    fn dir(&mut self, dir: &Path, depth: usize) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        let (mut files, mut subdirs) = (Vec::new(), Vec::new());
+        for e in entries.flatten() {
+            if self.budget == 0 {
+                return;
+            }
+            self.budget -= 1;
+            if e.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            match e.file_type() {
+                Ok(t) if t.is_dir() => subdirs.push(e.path()),
+                Ok(t) if t.is_file() => files.push(e.path()),
+                _ => {}
+            }
+        }
+        files.sort();
+        for f in &files {
+            self.inside.extend(referenced(f).into_iter().map(|p| key(&p)));
+        }
+        for f in files {
+            let ext = catalog::extension(&f);
+            if !self.exts.contains(&ext.as_str()) || NOT_FROM_FOLDERS.contains(&ext.as_str()) || self.inside.contains(&key(&f)) {
+                continue;
+            }
+            // .bin solto só se o conteúdo disser o console (EBOOT.BIN de PS3 ou
+            // PS4); senão é trilha sem .cue ou BIOS.
+            if ext == "bin" && catalog::sniff(&f).is_none() {
+                continue;
+            }
+            if catalog::match_core(self.cores, &f).is_some() {
+                self.found.push(f);
+            }
+        }
+        if depth < MAX_DEPTH {
+            subdirs.sort();
+            for d in subdirs {
+                self.dir(&d, depth + 1);
+            }
+        }
+    }
+}
+
+/// Caminho comparável: o Windows não diferencia maiúsculas nem barras.
+fn key(p: &Path) -> String {
+    p.to_string_lossy().to_lowercase().replace('/', "\\")
+}
+
+/// Arquivos que `f` traz junto (trilhas, discos), já com a pasta de `f`.
+fn referenced(f: &Path) -> Vec<PathBuf> {
+    let ext = catalog::extension(f);
+    let Some(dir) = f.parent() else { return Vec::new() };
+    if ext == "ccd" {
+        let stem = f.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        return vec![dir.join(format!("{stem}.img")), dir.join(format!("{stem}.sub"))];
+    }
+    if !matches!(ext.as_str(), "cue" | "gdi" | "m3u") || std::fs::metadata(f).map_or(true, |m| m.len() > 1 << 20) {
+        return Vec::new();
+    }
+    let Ok(text) = std::fs::read(f) else { return Vec::new() };
+    String::from_utf8_lossy(&text).lines().filter_map(|l| referenced_name(&ext, l.trim())).map(|n| dir.join(n)).collect()
+}
+
+/// O arquivo citado numa linha de `.cue` (`FILE "x.bin" BINARY`), `.gdi`
+/// (`1 0 4 2352 "x.bin" 0`, o 5º campo) ou `.m3u` (a linha toda).
+fn referenced_name(ext: &str, line: &str) -> Option<String> {
+    let name = match ext {
+        "cue" => {
+            if !line.get(..5)?.eq_ignore_ascii_case("FILE ") {
+                return None;
+            }
+            fields(&line[5..]).into_iter().next()?
+        }
+        "gdi" => fields(line).into_iter().nth(4)?,
+        _ if line.is_empty() || line.starts_with('#') => return None,
+        _ => line.to_string(),
+    };
+    (!name.is_empty() && !name.split(['/', '\\']).any(|p| p == "..")).then_some(name)
+}
+
+/// Campos separados por espaço, com aspas juntando um campo com espaços.
+fn fields(s: &str) -> Vec<String> {
+    let (mut out, mut cur, mut quoted) = (Vec::new(), String::new(), false);
+    for c in s.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            c if c.is_whitespace() && !quoted => {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+            }
+            c => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -201,5 +335,51 @@ mod tests {
         assert_eq!(played_ago(Some(0), 7200), "jogado há 2 h");
         assert_eq!(played_ago(Some(0), 90_000), "jogado ontem");
         assert_eq!(played_ago(None, 5), "nunca jogado");
+    }
+
+    #[test]
+    fn folder_scan_skips_tracks_and_junk() {
+        let dir = std::env::temp_dir().join(format!("anyconsole-scan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for sub in ["GBA", "PS1/Jogo", "PS1/Duplo", ".oculta", "DOS"] {
+            std::fs::create_dir_all(dir.join(sub)).unwrap();
+        }
+        let put = |name: &str, data: &[u8]| std::fs::write(dir.join(name), data).unwrap();
+        put("GBA/a.gba", b"");
+        put("GBA/leia.txt", b"");
+        put(".oculta/b.gba", b"");
+        put("solta.a26", b"");
+        put("bios.bin", b"nada");
+        put("DOS/JOGO.EXE", b"MZ");
+        put("PS1/Jogo/Jogo.cue", b"FILE \"Jogo (Track 1).bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\nfile Jogo2.img binary\r\n");
+        put("PS1/Jogo/Jogo (Track 1).bin", b"");
+        put("PS1/Jogo/Jogo2.img", b"");
+        put("PS1/Duplo/Duplo.m3u", b"#EXTM3U\nDuplo (Disc 1).cue\nDuplo (Disc 2).cue\n");
+        put("PS1/Duplo/Duplo (Disc 1).cue", b"");
+        put("PS1/Duplo/Duplo (Disc 2).cue", b"");
+        put("PS1/Duplo/Outro.ccd", b"");
+        put("PS1/Duplo/Outro.img", b"");
+
+        let mut cs = cores();
+        cs.push(catalog::Core { file: "swanstation_libretro", name: "SwanStation", path: "swanstation_libretro.dll".into() });
+        cs.push(catalog::Core { file: "dosbox_pure_libretro", name: "DOSBox Pure", path: "dosbox_pure_libretro.dll".into() });
+        cs.push(catalog::Core { file: "rpcs3", name: "RPCS3", path: "rpcs3.exe".into() });
+        let found: Vec<String> = games_in(&dir, &cs)
+            .iter()
+            .map(|p| p.strip_prefix(&dir).unwrap().to_string_lossy().replace('\\', "/"))
+            .collect();
+        assert_eq!(found, ["GBA/a.gba", "PS1/Duplo/Duplo.m3u", "PS1/Jogo/Jogo.cue", "solta.a26"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn referenced_names() {
+        assert_eq!(referenced_name("cue", "FILE \"A B.bin\" BINARY").as_deref(), Some("A B.bin"));
+        assert_eq!(referenced_name("cue", "TRACK 01 AUDIO"), None);
+        assert_eq!(referenced_name("gdi", "3"), None);
+        assert_eq!(referenced_name("gdi", "2 600 0 2352 \"track 02.raw\" 0").as_deref(), Some("track 02.raw"));
+        assert_eq!(referenced_name("m3u", "#EXTM3U"), None);
+        assert_eq!(referenced_name("m3u", "../fora.cue"), None);
+        assert_eq!(referenced_name("cue", "FILÉ"), None);
     }
 }

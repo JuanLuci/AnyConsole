@@ -38,8 +38,13 @@ pub fn view(app: &App) -> El<'_> {
         return empty_state(
             app,
             "Adicione seu primeiro jogo",
-            format!("Escolha um arquivo ou arraste pra janela. Os cores instalados abrem {}.", exts.join(" ")),
-            action(app, Target::AddGame, Some(Icon::Add), "Adicionar jogo", Kind::Primary),
+            format!("Escolha um arquivo ou uma pasta, ou arraste pra janela. Os cores instalados abrem {}.", exts.join(" ")),
+            row![
+                action(app, Target::AddGame, Some(Icon::Add), "Adicionar jogo", Kind::Primary),
+                action(app, Target::AddFolder, Some(Icon::Folder), "Adicionar pasta", Kind::Ghost),
+            ]
+            .spacing(12)
+            .into(),
         );
     }
 

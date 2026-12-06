@@ -143,6 +143,7 @@ fn rail(app: &App) -> El<'_> {
             item(Icon::Theme, "Tema", Target::Rail(Screen::Theme), app.screen == Screen::Theme),
             Space::new().height(Length::Fill),
             item(Icon::Add, "Adicionar", Target::RailAdd, false),
+            item(Icon::Folder, "Pasta", Target::RailAddFolder, false),
         ]
         .spacing(8)
         .padding(Padding { top: 24.0, bottom: 16.0, left: 0.0, right: 2.0 }),
