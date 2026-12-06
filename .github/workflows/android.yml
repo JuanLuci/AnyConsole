@@ -144,7 +144,7 @@ jobs:
         shell: pwsh
         # Só os plugins cujo core compilou (os outros ficam pra próxima).
         run: |
-          $tasks = @(":shell:testPlayDebugUnitTest", ":shell:assembleDebug")
+          $tasks = @(":shell:testPlayDebugUnitTest", ":shell:testGithubDebugUnitTest", ":shell:assembleDebug")
           foreach ($d in Get-ChildItem cores -Directory) {
             $needsSo = Test-Path "$($d.FullName)/build-core.ps1"
             if (-not $needsSo -or (Get-ChildItem "$($d.FullName)/src/main/jniLibs/arm64-v8a/*.so" -ErrorAction SilentlyContinue)) {
@@ -163,4 +163,16 @@ jobs:
         with:
           name: apks
           path: apks
+          retention-days: 14
+
+      # Versão GitHub: os mesmos cores em pacote (.zip + catalog.json), que o
+      # app baixa e roda sem APK extra.
+      - name: Pacotes de core
+        shell: pwsh
+        run: ./tools/package-cores.ps1 -Out runtime-cores
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-cores
+          path: runtime-cores
           retention-days: 14

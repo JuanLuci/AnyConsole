@@ -160,6 +160,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                     runOnUiThread { fail(getString(R.string.error_api_version, version, ICore.API_VERSION)) }
                     return@execute
                 }
+                // Core baixado (versão GitHub): diz ao serviço do app qual carregar, antes de tudo.
+                intent.getStringExtra(EXTRA_RUNTIME)?.let { c.setOption(ICore.OPTION_RUNTIME_CORE, it) }
                 if (version >= 2) displayName(rom)?.let { c.setOption(ICore.OPTION_ROM_NAME, it) }
                 val extras = extraFiles()
                 if (extras.isNotEmpty() && version < 3) {
@@ -342,6 +344,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         private const val TAG = "AnyConsole"
         private const val EXTRA_PACKAGE = "com.anyconsole.extra.CORE_PACKAGE"
         private const val EXTRA_SERVICE = "com.anyconsole.extra.CORE_SERVICE"
+        private const val EXTRA_RUNTIME = "com.anyconsole.extra.CORE_RUNTIME"
         private const val EXTRA_CONSOLE = "com.anyconsole.extra.CONSOLE"
 
         private val KEY_MAP = mapOf(
@@ -380,6 +383,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 .putExtra(EXTRA_PACKAGE, core.packageName)
                 .putExtra(EXTRA_SERVICE, core.serviceName)
+                .putExtra(EXTRA_RUNTIME, core.runtimeId)
                 .putExtra(EXTRA_CONSOLE, console)
                 .apply {
                     if (extras.isNotEmpty()) {

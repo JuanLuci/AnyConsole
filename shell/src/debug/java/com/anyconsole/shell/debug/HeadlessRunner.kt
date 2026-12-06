@@ -22,6 +22,8 @@ import com.anyconsole.core.InputChannel
 import com.anyconsole.shell.CoreInfo
 import com.anyconsole.shell.CoreRegistry
 import com.anyconsole.shell.library.CoreMatch
+import com.anyconsole.core.pkg.CorePackage
+import com.anyconsole.shell.store.CoreStore
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -43,7 +45,8 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * Argumentos (todos opcionais menos rom):
  * - rom: caminho relativo a files/ (ou absoluto, se o app puder ler);
- * - core: "pacote/serviço" (padrão: escolhido pela extensão, como na biblioteca);
+ * - core: "pacote/serviço" ou "runtime/<id>/<console>" pra core baixado (padrão: escolhido pela extensão, como na biblioteca);
+ * - install: pacote de core (versão GitHub) pra instalar antes: .zip nos arquivos do app ou endereço do catalog.json;
  * - frames: quantos frames rodar (padrão 300);
  * - input: "frame:+BOTÃO" / "frame:-BOTÃO" separados por vírgula; botões como
  *   em ICore (A, B, X, Y, UP, DOWN, LEFT, RIGHT, L1, R1, L2, R2, L3, R3,
@@ -96,6 +99,10 @@ class HeadlessRunner : Instrumentation() {
             mkdirs()
         }
 
+        // Pacote de core (versão GitHub) pra instalar antes: um .zip nos arquivos
+        // do app ou o endereço de um catálogo (instala todos os cores dele).
+        args.getString("install")?.let { install(context, it) }
+
         val core = pickCore(context, rom.name)
         log("core ${core.id} pra ${rom.name}, $totalFrames frames")
 
@@ -119,6 +126,7 @@ class HeadlessRunner : Instrumentation() {
             val c = binder!!
             val version = c.apiVersion
             check(version >= 2) { "core com API $version não aceita modo sem som (precisa de 2)" }
+            core.runtimeId?.let { c.setOption(ICore.OPTION_RUNTIME_CORE, it) }
             c.setOption(ICore.OPTION_AUDIO, "off")
             c.setOption(ICore.OPTION_CAPTURE, "on")
             c.setOption(ICore.OPTION_THROTTLE, args.getString("throttle") ?: "off")
@@ -196,6 +204,20 @@ class HeadlessRunner : Instrumentation() {
         } finally {
             context.unbindService(connection)
         }
+    }
+
+    private fun install(context: Context, what: String) {
+        if (what.startsWith("http://") || what.startsWith("https://") || what.startsWith("file:")) {
+            val catalog = CoreStore.fetchCatalog(what)
+            for (e in catalog.cores) {
+                val m = CoreStore.install(context, e, what)
+                log("instalado ${m.id} ${m.version} (catálogo)")
+            }
+            return
+        }
+        val zip = File(what).let { if (it.isAbsolute) it else File(context.filesDir, what) }
+        val m = CorePackage.install(zip, CoreStore.coresDir(context))
+        log("instalado ${m.id} ${m.version} de ${zip.name}")
     }
 
     private fun pickCore(context: Context, fileName: String): CoreInfo {

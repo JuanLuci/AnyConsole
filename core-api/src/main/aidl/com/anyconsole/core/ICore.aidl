@@ -22,12 +22,22 @@ interface ICore {
     // Chaves de <meta-data> dentro do <service> do core.
     const String META_CONSOLE = "com.anyconsole.core.CONSOLE";       // ex.: "ps2", "gba"
     const String META_EXTENSIONS = "com.anyconsole.core.EXTENSIONS"; // ex.: "iso,chd,bin" ou "*"
+    // Opcionais, lidas pelo próprio core (LibretroCoreService) e pelo pacote
+    // de core baixado (tools/package-cores.ps1).
+    // Opções libretro com valor nosso, "chave=valor;chave=valor".
+    const String META_OPTIONS = "com.anyconsole.core.OPTIONS";
+    // Variáveis de ambiente antes do load, "NOME=valor;...". $saves e $system
+    // viram as pastas do core.
+    const String META_ENV = "com.anyconsole.core.ENV";
 
     // Chaves de setOption (API_VERSION 2) definidas pelo contrato.
     const String OPTION_AUDIO = "anyconsole.audio";
     const String OPTION_THROTTLE = "anyconsole.throttle";
     const String OPTION_CAPTURE = "anyconsole.capture";
     const String OPTION_ROM_NAME = "anyconsole.rom_name";
+    // Só o serviço de core do próprio shell (versão GitHub) entende: qual core
+    // baixado carregar. Vem antes de tudo.
+    const String OPTION_RUNTIME_CORE = "anyconsole.runtime_core";
 
     // Bitmask de botões do canal de input (InputChannel / anyconsole_ipc.h).
     const int BUTTON_UP     = 1;

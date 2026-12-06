@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Versão GitHub: baixa cores das releases e roda no processo :core. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application>
+        <!-- Core baixado: processo próprio (:core), separado da interface, e
+             encerrado no fim de cada sessão, como os plugins APK. -->
+        <service
+            android:name=".runtime.RuntimeCoreService"
+            android:exported="false"
+            android:process=":core" />
+    </application>
+</manifest>

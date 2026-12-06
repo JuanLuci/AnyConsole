@@ -24,11 +24,21 @@ android {
     productFlavors {
         create("play") {
             dimension = "distribution"
+            // A Play não deixa baixar código: cores só pelos plugins APK.
+            buildConfigField("boolean", "RUNTIME_CORES", "false")
+            buildConfigField("String", "CORE_CATALOG_URL", "\"\"")
         }
         create("github") {
             dimension = "distribution"
             applicationIdSuffix = ".github"
             versionNameSuffix = "-github"
+            // Cores baixados das releases, rodando no processo :core do app.
+            buildConfigField("boolean", "RUNTIME_CORES", "true")
+            buildConfigField(
+                "String",
+                "CORE_CATALOG_URL",
+                "\"https://github.com/JuanLuci/AnyConsole/releases/download/cores/catalog.json\"",
+            )
         }
     }
 
@@ -45,6 +55,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -56,6 +67,8 @@ kotlin {
 
 dependencies {
     implementation(project(":core-api"))
+    // O adaptador libretro (MIT) pro serviço de core da versão GitHub.
+    "githubImplementation"(project(":libretro-host"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -68,4 +81,6 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)
+    // O org.json do Android é só esqueleto nos testes da JVM.
+    testImplementation(libs.json)
 }

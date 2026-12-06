@@ -18,6 +18,10 @@
             <meta-data
                 android:name="com.anyconsole.core.EXTENSIONS"
                 android:value="nes,fds,unf,unif" />
+            <!-- O filtro NTSC vem ligado: borra a imagem e pesa no celular. -->
+            <meta-data
+                android:name="com.anyconsole.core.OPTIONS"
+                android:value="nestopia_blargg_ntsc_filter=disabled" />
         </service>
     </application>
 </manifest>

@@ -18,6 +18,10 @@
             <meta-data
                 android:name="com.anyconsole.core.EXTENSIONS"
                 android:value="cue,m3u,chd,pbp,iso,img,exe" />
+            <!-- Renderização por software: a de hardware pede contexto que o adaptador não dá. -->
+            <meta-data
+                android:name="com.anyconsole.core.OPTIONS"
+                android:value="swanstation_GPU_Renderer=Software" />
         </service>
     </application>
 </manifest>

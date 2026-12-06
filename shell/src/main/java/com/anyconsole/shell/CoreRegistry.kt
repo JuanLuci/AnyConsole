@@ -7,8 +7,13 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import com.anyconsole.core.ICore
+import com.anyconsole.shell.store.CoreStore
 
-/** Um core instalado no aparelho, descoberto pela action [ICore.ACTION]. */
+/**
+ * Um core no aparelho: um plugin APK (descoberto pela action [ICore.ACTION])
+ * ou, na versão GitHub, um core baixado ([runtimeId]), que roda no serviço de
+ * core do próprio app.
+ */
 data class CoreInfo(
     val packageName: String,
     val serviceName: String,
@@ -16,8 +21,11 @@ data class CoreInfo(
     val console: String,
     val extensions: List<String>,
     val versionName: String?,
+    /** Id do core baixado (ver [com.anyconsole.shell.store.CoreStore]); null nos plugins APK. */
+    val runtimeId: String? = null,
 ) {
-    val id: String get() = "$packageName/$serviceName"
+    /** Fica salvo na biblioteca como o core de cada jogo. */
+    val id: String get() = if (runtimeId != null) "runtime/$runtimeId/$console" else "$packageName/$serviceName"
     val component: ComponentName get() = ComponentName(packageName, serviceName)
 }
 
@@ -39,6 +47,7 @@ object CoreRegistry {
             .mapNotNull { it.serviceInfo }
             .filter { it.exported }
             .map { toCoreInfo(pm, it) }
+            .plus(CoreStore.coreInfos(context))
             .sortedWith(compareBy({ it.console }, { it.label }))
     }
 

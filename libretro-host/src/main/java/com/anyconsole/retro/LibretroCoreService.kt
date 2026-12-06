@@ -2,11 +2,16 @@
 package com.anyconsole.retro
 
 import android.app.Service
-import android.content.pm.ApplicationInfo
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.os.Process
+import android.system.Os
 import android.view.Surface
 import com.anyconsole.core.CallerCheck
 import com.anyconsole.core.ICore
@@ -22,13 +27,18 @@ import java.io.File
  * }
  * ```
  *
+ * O resto vem do `<meta-data>` do serviço: opções com valor nosso
+ * ([ICore.META_OPTIONS]) e variáveis de ambiente ([ICore.META_ENV]). O mesmo
+ * manifesto vira o `core.json` do pacote baixado pela versão GitHub
+ * (tools/package-cores.ps1), então os dois caminhos rodam o core igual.
+ *
  * Vídeo, áudio, input e saves ficam no adaptador nativo (runtime/retro). Cada
  * plugin roda no próprio processo, que é encerrado no fim da sessão: cores
  * libretro não são confiáveis pra reiniciar dentro do mesmo processo.
  */
 abstract class LibretroCoreService : Service() {
 
-    /** Nome do arquivo do core dentro do APK, ex.: "libmgba_libretro.so". */
+    /** O core: nome do .so dentro do APK (ex.: "libmgba_libretro.so") ou caminho absoluto. */
     protected abstract val coreLibrary: String
 
     /** BIOS e arquivos de sistema que o usuário fornecer. */
@@ -40,10 +50,13 @@ abstract class LibretroCoreService : Service() {
     /**
      * Opções libretro com valor nosso, aplicadas antes do load quando o
      * shell não mandou outro valor pra mesma chave. Ex.: o Nestopia liga o
-     * filtro NTSC por padrão, que borra a imagem e pesa no celular. As mesmas
-     * do `options` do catálogo do Windows (`windows/shell/src/catalog.rs`).
+     * filtro NTSC por padrão, que borra a imagem e pesa no celular. Por
+     * padrão vêm do [ICore.META_OPTIONS] do serviço.
      */
-    protected open val defaultOptions: Map<String, String> get() = emptyMap()
+    protected open val defaultOptions: Map<String, String> get() = parsePairs(serviceMeta?.getString(ICore.META_OPTIONS))
+
+    /** Variáveis de ambiente antes do load; por padrão do [ICore.META_ENV] do serviço. */
+    protected open val environment: Map<String, String> get() = parsePairs(serviceMeta?.getString(ICore.META_ENV))
 
     /**
      * Arquivos de sistema que vêm no APK (não são BIOS: fontes, shaders,
@@ -52,6 +65,17 @@ abstract class LibretroCoreService : Service() {
      * Dolphin lê `dolphin-emu/Sys` e o PPSSPP lê `PPSSPP/` da pasta de sistema.
      */
     protected open val hasSystemAssets: Boolean get() = false
+
+    /**
+     * Chave `anyconsole.*` que o adaptador não conhece. Devolve true se tratou
+     * (aí ela não vai pro core). Ex.: o serviço do shell escolhe o core por aqui.
+     */
+    protected open fun onShellOption(key: String, value: String): Boolean = false
+
+    /** Prepara a pasta de sistema antes do load. */
+    protected open fun prepareSystem() {
+        if (hasSystemAssets) copySystemAssets()
+    }
 
     /** Chaves que o shell já definiu nesta sessão (ganham dos padrões). */
     private val shellOptions = java.util.Collections.synchronizedSet(HashSet<String>())
@@ -66,6 +90,19 @@ abstract class LibretroCoreService : Service() {
     private val debuggable: Boolean
         get() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
 
+    /** O `<meta-data>` deste serviço no manifesto. */
+    private val serviceMeta: Bundle? by lazy {
+        val component = ComponentName(this, javaClass)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 33) {
+                packageManager.getServiceInfo(component, PackageManager.ComponentInfoFlags.of(PackageManager.GET_META_DATA.toLong()))
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getServiceInfo(component, PackageManager.GET_META_DATA)
+            }
+        }.getOrNull()?.metaData
+    }
+
     /** Só o shell do AnyConsole pode chamar (o Service é exportado). */
     private val caller by lazy { CallerCheck(this) }
 
@@ -79,7 +116,12 @@ abstract class LibretroCoreService : Service() {
             caller.enforce()
             requireNotNull(rom) { "ROM ausente" }
             val lib = debugCore ?: coreLibrary
-            if (hasSystemAssets) copySystemAssets()
+            prepareSystem()
+            systemDir.mkdirs()
+            saveDir.mkdirs()
+            for ((name, value) in environment) {
+                Os.setenv(name, value.replace("\$saves", saveDir.path).replace("\$system", systemDir.path), true)
+            }
             for ((key, value) in defaultOptions) {
                 if (key !in shellOptions) RetroNative.setOption(key, value)
             }
@@ -116,6 +158,7 @@ abstract class LibretroCoreService : Service() {
                 debugCore = value.takeIf { debuggable && it.startsWith(filesDir.path + "/") && File(it).isFile }
                 return
             }
+            if (key.startsWith("anyconsole.") && onShellOption(key, value)) return
             shellOptions += key
             RetroNative.setOption(key, value)
         }
@@ -167,7 +210,14 @@ abstract class LibretroCoreService : Service() {
         Process.killProcess(Process.myPid())
     }
 
-    private companion object {
-        const val OPTION_DEBUG_CORE = "anyconsole.debug.core"
+    companion object {
+        private const val OPTION_DEBUG_CORE = "anyconsole.debug.core"
+
+        /** "a=1;b=2" -> {a: 1, b: 2}. O valor pode ter "=". */
+        fun parsePairs(text: String?): Map<String, String> = text.orEmpty()
+            .split(';')
+            .map { it.trim() }
+            .filter { '=' in it }
+            .associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }
     }
 }

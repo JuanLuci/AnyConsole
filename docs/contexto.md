@@ -63,6 +63,9 @@ Jogo de vários arquivos (API 3): o arquivo principal (`.m3u`, `.cue`, `.gdi`, `
 ### Distribuição
 - **Play Store**: o shell e cada core são apps da loja. Driver Turnip é **importado pelo usuário** pelo seletor de arquivos. O app recomenda qual driver usar e linka a release, mas não baixa sozinho (política da Play contra baixar código executável de fora da loja).
 - **GitHub**: o mesmo app com package ID diferente (`com.anyconsole.github`). Baixa cores e drivers automaticamente das releases.
+  - Cores sem APK extra: o app baixa um pacote por core (`.zip` com `core.json`, o `.so`, `system/` e o README com a licença; formato em `core-api/.../pkg/CorePackage.kt`), confere o SHA-256 do `catalog.json` e roda o core no serviço do próprio app (`RuntimeCoreService`, processo `:core`, encerrado no fim da sessão como os plugins). A interface nunca carrega o core.
+  - O código que roda no processo `:core` é só MIT (o serviço, `libretro-host`, `core-api`). O dex do app inteiro fica mapeado ali, com o código Shield sem uso; entra na revisão de propriedade intelectual.
+  - Os pacotes saem dos plugins (`tools/package-cores.ps1` lê o `AndroidManifest.xml` de cada um: console, extensões, `OPTIONS` e `ENV` do `<meta-data>`), então plugin e pacote rodam o core igual. O CI gera o artefato `runtime-cores`; falta publicar numa release (tag `cores`, endereço em `CORE_CATALOG_URL`) quando decidirmos onde ficam os binários (o repositório é privado).
 - Na versão da Play, linkar o código-fonte dos cores é permitido e até obrigatório pela GPL. O que não pode é chamar o usuário pra "baixar a versão completa fora da loja" ou pra pagar por fora.
 - Registrar todos os pacotes na mesma conta verificada do Android Developer Verification (já em vigor no Brasil desde 30/09/2026; hoje o download direto do GitHub ainda passa sem aviso).
 

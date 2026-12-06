@@ -18,6 +18,10 @@
             <meta-data
                 android:name="com.anyconsole.core.EXTENSIONS"
                 android:value="zip,dosz,exe,com,bat,conf" />
+            <!-- O DOSBox Pure monta a pasta do jogo como drive C: pelo sistema de arquivos normal, sem a VFS: a ROM (e os extras) vão copiados. -->
+            <meta-data
+                android:name="com.anyconsole.core.OPTIONS"
+                android:value="anyconsole.copy_rom=on" />
         </service>
     </application>
 </manifest>
