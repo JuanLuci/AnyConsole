@@ -233,6 +233,27 @@ impl CoreLib {
     pub fn handle(&self) -> *mut c_void {
         self.handle
     }
+
+    /// Entrega a JavaVM do processo a um core que usa JNI por conta própria.
+    /// O Play! cria a thread de emulação no `retro_init` e a prende na VM
+    /// (`Framework::CJavaVM::AttachCurrentThread`); sem a VM, a thread lê um
+    /// ponteiro nulo. No app do Play! a VM chega pelo JNI_OnLoad dele, que o
+    /// build libretro não tem. Core sem o símbolo não é tocado.
+    pub fn give_java_vm(&self, vm: *mut c_void) {
+        use crate::android::dlsym;
+        if vm.is_null() {
+            return;
+        }
+        // SAFETY: handle válido; o símbolo é `void SetJavaVM(JavaVM*)` do
+        // framework do Play! (Framework/Android/JavaVM.h).
+        unsafe {
+            let p = dlsym(self.handle, c"_ZN9Framework7CJavaVM9SetJavaVMEP7_JavaVM".as_ptr());
+            if !p.is_null() {
+                let set = core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void)>(p);
+                set(vm);
+            }
+        }
+    }
 }
 
 /// Windows: o core é uma DLL (ex.: `mgba_libretro.dll`), carregada pelo

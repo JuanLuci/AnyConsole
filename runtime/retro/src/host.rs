@@ -264,6 +264,7 @@ pub fn load(
     save_dir: &CStr,
     cache_dir: &CStr,
     rom_fd: c_int,
+    java_vm: *mut c_void,
 ) -> Result<(), String> {
     // Troca de jogo: encerra a sessão anterior mas fica com a Surface e o
     // canal de input, que o shell pode ter entregue antes do loadGame.
@@ -278,6 +279,7 @@ pub fn load(
     }
 
     let lib = CoreLib::open(lib_name)?;
+    lib.give_java_vm(java_vm);
     // SAFETY: funções do core, chamadas na ordem exigida por libretro.h.
     unsafe {
         let api = (lib.api_version)();

@@ -43,7 +43,14 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_load(
         (to_cstring(env, lib_name), to_cstring(env, system_dir), to_cstring(env, save_dir), to_cstring(env, cache_dir))
     };
     let (Some(lib), Some(system), Some(save), Some(cache)) = args else { return 0 };
-    match host::load(&lib, &system, &save, &cache, rom_fd) {
+    let mut vm: *mut jni_sys::JavaVM = core::ptr::null_mut();
+    // SAFETY: env válido durante a chamada JNI.
+    unsafe {
+        if let Some(get_vm) = (**env).GetJavaVM {
+            get_vm(env, &mut vm);
+        }
+    }
+    match host::load(&lib, &system, &save, &cache, rom_fd, vm.cast()) {
         Ok(()) => 1,
         Err(e) => {
             log(LOG_ERROR, &format!("falha ao carregar: {e}"));

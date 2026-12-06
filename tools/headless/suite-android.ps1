@@ -25,7 +25,8 @@ $cases = @(
     @{ Name = "acid2-cgb"; Core = $mgba; Rom = "$Roms\acid2\cgb-acid2.gbc"; Frames = 300; Ref = "$Roms\acid2\reference-cgb.png" },
     # SameBoy: a animação da boot ROM dele vai até perto do frame 300.
     @{ Name = "sameboy-acid2-dmg"; Needs = "com.anyconsole.core.sameboy"; Core = $sameboy; Rom = "$Roms\acid2\dmg-acid2.gb"; Frames = 500; Ref = "$Roms\acid2\reference-dmg.png" },
-    @{ Name = "sameboy-acid2-cgb"; Needs = "com.anyconsole.core.sameboy"; Core = $sameboy; Rom = "$Roms\acid2\cgb-acid2.gbc"; Frames = 500; Ref = "$Roms\acid2\reference-cgb.png" },
+    # A referência do acid2 é sem a correção de cor do GBC, que o SameBoy liga por padrão.
+    @{ Name = "sameboy-acid2-cgb"; Needs = "com.anyconsole.core.sameboy"; Core = $sameboy; Rom = "$Roms\acid2\cgb-acid2.gbc"; Frames = 500; Ref = "$Roms\acid2\reference-cgb.png"; Options = "sameboy_color_correction_mode=off" },
     @{ Name = "nestopia-240p"; Needs = "com.anyconsole.core.nestopia"; Core = $nestopia; Rom = "$Roms\nes\240pee.nes"; Frames = 400; Buttons = "200:+A,206:-A"; Dump = "150" },
     # jsmolka/gba-tests: a tela "All tests passed" é igual em todos. arm e thumb
     # falham no caso de STM com a base na lista (testes 522 e 230), que é do
@@ -78,6 +79,7 @@ foreach ($c in $cases) {
     if ($c.Buttons) { $a += @("-Buttons", $c.Buttons) }
     if ($c.Dump) { $a += @("-Dump", $c.Dump) }
     if ($c.Files) { $a += @("-Files", $c.Files) }
+    if ($c.Options) { $a += @("-Options", $c.Options) }
     $out = powershell -ExecutionPolicy Bypass -File $run @a 2>&1
     $text = $out -join "`n"
     $ok = $text -match "INSTRUMENTATION_CODE: -1"
