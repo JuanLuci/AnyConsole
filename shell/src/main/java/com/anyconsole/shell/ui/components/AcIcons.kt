@@ -116,6 +116,18 @@ object AcIcons {
         }
     }
 
+    val Folder: ImageVector by lazy {
+        icon("folder") {
+            moveTo(3.5f, 7f); lineTo(3.5f, 17.5f)
+            arcTo(1.5f, 1.5f, 0f, false, false, 5f, 19f)
+            lineTo(19f, 19f); arcTo(1.5f, 1.5f, 0f, false, false, 20.5f, 17.5f)
+            lineTo(20.5f, 9.5f); arcTo(1.5f, 1.5f, 0f, false, false, 19f, 8f)
+            lineTo(12f, 8f); lineTo(10f, 5f); lineTo(5f, 5f)
+            arcTo(1.5f, 1.5f, 0f, false, false, 3.5f, 6.5f)
+            close()
+        }
+    }
+
     val Check: ImageVector by lazy {
         icon("check") { moveTo(5f, 12.5f); lineTo(9.8f, 17f); lineTo(19f, 7.5f) }
     }

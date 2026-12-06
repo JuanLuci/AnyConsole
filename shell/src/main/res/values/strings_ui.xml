@@ -38,7 +38,7 @@
     <string name="empty_no_cores_title">Install your first core</string>
     <string name="empty_no_cores_body">Each emulator is a separate app, called a core. AnyConsole finds the cores installed on this device and runs them for you.</string>
     <string name="empty_no_games_title">Add your first game</string>
-    <string name="empty_no_games_body">Pick a game file you own. Your cores open: %1$s.</string>
+    <string name="empty_no_games_body">Pick a game file you own, or a folder with many. Your cores open: %1$s.</string>
     <string name="empty_any_file">any file</string>
 
     <string name="cores_title">Cores</string>
@@ -100,4 +100,10 @@
     <string name="issue_text_unreadable">Text can\'t be read on this background. Change the text or background color to save.</string>
     <string name="issue_text_low">Text is hard to read on this background.</string>
     <string name="issue_focus">The focus outline barely shows on this background. Try an accent that stands out more.</string>
+    <string name="nav_add_folder">Folder</string>
+    <string name="action_add_folder">Add folder</string>
+    <string name="toast_folder_scanning">Looking for games in the folder…</string>
+    <string name="toast_folder_added">%1$d games added</string>
+    <string name="toast_folder_nothing_new">The games in this folder are already in the library.</string>
+    <string name="toast_folder_empty">No game your cores open in this folder.</string>
 </resources>

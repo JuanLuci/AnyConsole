@@ -37,7 +37,7 @@
     <string name="empty_no_cores_title">Instale seu primeiro core</string>
     <string name="empty_no_cores_body">Cada emulador é um app separado, chamado core. O AnyConsole encontra os cores instalados neste aparelho e roda eles pra você.</string>
     <string name="empty_no_games_title">Adicione seu primeiro jogo</string>
-    <string name="empty_no_games_body">Escolha um arquivo de jogo seu. Seus cores abrem: %1$s.</string>
+    <string name="empty_no_games_body">Escolha um arquivo de jogo seu, ou uma pasta com vários. Seus cores abrem: %1$s.</string>
     <string name="empty_any_file">qualquer arquivo</string>
 
     <string name="cores_title">Cores</string>
@@ -98,4 +98,10 @@
     <string name="issue_text_unreadable">O texto não dá pra ler sobre esse fundo. Mude a cor do texto ou do fundo pra salvar.</string>
     <string name="issue_text_low">O texto fica difícil de ler sobre esse fundo.</string>
     <string name="issue_focus">O contorno de foco quase não aparece nesse fundo. Tente um destaque que chame mais atenção.</string>
+    <string name="nav_add_folder">Pasta</string>
+    <string name="action_add_folder">Adicionar pasta</string>
+    <string name="toast_folder_scanning">Procurando jogos na pasta…</string>
+    <string name="toast_folder_added">%1$d jogos adicionados</string>
+    <string name="toast_folder_nothing_new">Os jogos desta pasta já estão na biblioteca.</string>
+    <string name="toast_folder_empty">Nenhum jogo que seus cores abrem nesta pasta.</string>
 </resources>

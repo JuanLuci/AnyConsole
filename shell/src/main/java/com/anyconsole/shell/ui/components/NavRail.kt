@@ -26,9 +26,9 @@ import com.anyconsole.shell.ui.theme.AcTheme
 
 data class RailItem(val label: String, val icon: ImageVector, val active: Boolean, val onClick: () -> Unit)
 
-/** Trilho de 72 dp à esquerda: destinos em cima, ação "Adicionar jogo" embaixo. */
+/** Trilho de 72 dp à esquerda: destinos em cima, ações ("Adicionar", "Pasta") embaixo. */
 @Composable
-fun NavRail(items: List<RailItem>, action: RailItem?, modifier: Modifier = Modifier) {
+fun NavRail(items: List<RailItem>, actions: List<RailItem>, modifier: Modifier = Modifier) {
     Column(
         modifier
             .fillMaxHeight()
@@ -39,7 +39,7 @@ fun NavRail(items: List<RailItem>, action: RailItem?, modifier: Modifier = Modif
     ) {
         items.forEach { RailButton(it) }
         Spacer(Modifier.weight(1f))
-        if (action != null) RailButton(action)
+        actions.forEach { RailButton(it) }
     }
 }
 

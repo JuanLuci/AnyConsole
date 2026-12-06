@@ -1,6 +1,7 @@
 package com.anyconsole.shell.ui
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
@@ -27,6 +28,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,6 +50,8 @@ import com.anyconsole.shell.CoreRegistry
 import com.anyconsole.shell.GameActivity
 import com.anyconsole.shell.R
 import com.anyconsole.shell.library.CoreMatch
+import com.anyconsole.shell.library.DocumentTree
+import com.anyconsole.shell.library.FolderScan
 import com.anyconsole.shell.library.Game
 import com.anyconsole.shell.library.GameFiles
 import com.anyconsole.shell.library.GameLibrary
@@ -67,7 +71,10 @@ import com.anyconsole.shell.ui.library.Selection
 import com.anyconsole.shell.ui.theme.AcMotion
 import com.anyconsole.shell.ui.theme.AcTheme
 import com.anyconsole.shell.ui.theme.ThemeStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class Destination { Library, Cores, Theme }
 
@@ -140,6 +147,53 @@ fun AppRoot() {
         pendingAdds = pendingAdds + ambiguous
     }
 
+    val strFolderScanning = stringResource(R.string.toast_folder_scanning)
+    val strFolderAdded = stringResource(R.string.toast_folder_added)
+    val strFolderNothingNew = stringResource(R.string.toast_folder_nothing_new)
+    val strFolderEmpty = stringResource(R.string.toast_folder_empty)
+    val scope = rememberCoroutineScope()
+
+    // Uma pasta inteira: a varredura roda fora da thread da interface, e cada
+    // jogo entra com o primeiro core que abre (sem perguntar um por um).
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree == null) return@rememberLauncherForActivityResult
+        // A permissão da pasta vale pros arquivos dentro dela, também depois de reiniciar.
+        runCatching { context.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        cores = CoreRegistry.query(context)
+        val installed = cores
+        toast.show(strFolderScanning)
+        scope.launch {
+            val found = withContext(Dispatchers.IO) {
+                val resolver = context.contentResolver
+                FolderScan.folders(DocumentTree.root(tree)) { DocumentTree.list(resolver, tree, it) }.flatMap { files ->
+                    FolderScan.games(
+                        files,
+                        // Só cores com a extensão: o genérico ("*") abriria a pasta toda.
+                        opens = { name -> CoreMatch.extensionOf(name).let { e -> e.isNotEmpty() && installed.any { e in it.extensions } } },
+                        knownConsole = { library.sniffConsole(it.ref, it.name) != null },
+                        read = { library.readSheet(it) },
+                    ).mapNotNull { g ->
+                        val console = library.sniffConsole(g.main.ref, g.main.name)
+                        CoreMatch.candidates(g.main.name, installed, console).firstOrNull()?.let { g to it }
+                    }
+                }
+            }
+            if (found.isEmpty()) {
+                toast.show(strFolderEmpty)
+                return@launch
+            }
+            val before = library.games.value.map { it.id }.toSet()
+            var last: Game? = null
+            for ((g, core) in found) {
+                last = library.add(g.main.ref, g.main.name, core.console, core.id, g.extras.map { it.ref })
+            }
+            val added = found.count { (g, _) -> g.main.ref.toString() !in before }
+            last?.let { selection = Selection("console:${it.console}", it.id).encode() }
+            destination = Destination.Library
+            toast.show(if (added == 0) strFolderNothingNew else strFolderAdded.format(added))
+        }
+    }
+
     fun launch(game: Game) {
         val core = CoreMatch.resolve(game, cores)
         if (core == null) {
@@ -180,9 +234,10 @@ fun AppRoot() {
                         destination = Destination.Theme
                     },
                 ),
-                action = RailItem(stringResource(R.string.nav_add), AcIcons.Add, false) {
-                    pickGame.launch(arrayOf("*/*"))
-                },
+                actions = listOf(
+                    RailItem(stringResource(R.string.nav_add), AcIcons.Add, false) { pickGame.launch(arrayOf("*/*")) },
+                    RailItem(stringResource(R.string.nav_add_folder), AcIcons.Folder, false) { pickFolder.launch(null) },
+                ),
             )
             AnimatedContent(
                 targetState = destination,
@@ -205,6 +260,7 @@ fun AppRoot() {
                         else -> NoGamesState(
                             extensions = extensionsSummary(context, cores),
                             onAdd = { pickGame.launch(arrayOf("*/*")) },
+                            onAddFolder = { pickFolder.launch(null) },
                             primaryFocus = primaryFocus,
                         )
                     }
