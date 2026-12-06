@@ -21,32 +21,35 @@ env:
 jobs:
   core:
     name: core ${{ matrix.core }}
-    runs-on: windows-latest
-    timeout-minutes: 150
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        core:
-          - mgba
-          - fceumm
-          - nestopia
-          - bsnes
-          - sameboy
-          - melonds
-          - pcsx
-          - swanstation
-          - pcefast
-          - gearsystem
-          - stella
-          - blastem
-          - dosbox
-          - ppsspp
-          - flycast
-          - mupen64plus
-          - dolphin
-          - saturn
-          - lrps2
-          - play
+        include:
+          # Scripts feitos pro Windows (os mesmos do PC).
+          - { core: mgba, os: windows-latest }
+          - { core: fceumm, os: windows-latest }
+          - { core: nestopia, os: windows-latest }
+          - { core: bsnes, os: windows-latest }
+          - { core: sameboy, os: windows-latest }
+          - { core: melonds, os: windows-latest }
+          - { core: pcsx, os: windows-latest }
+          - { core: swanstation, os: windows-latest }
+          - { core: pcefast, os: windows-latest }
+          - { core: gearsystem, os: windows-latest }
+          - { core: stella, os: windows-latest }
+          - { core: blastem, os: windows-latest }
+          - { core: dosbox, os: windows-latest }
+          # Cores grandes: do código-fonte pelo source-core.ps1, no Linux
+          # (mais rápido, e a receita do buildbot do libretro é de Linux).
+          - { core: ppsspp, os: ubuntu-latest }
+          - { core: flycast, os: ubuntu-latest }
+          - { core: mupen64plus, os: ubuntu-latest }
+          - { core: dolphin, os: ubuntu-latest }
+          - { core: saturn, os: ubuntu-latest }
+          - { core: lrps2, os: ubuntu-latest }
+          - { core: play, os: ubuntu-latest }
     steps:
       - uses: actions/checkout@v4
 
@@ -56,14 +59,15 @@ jobs:
           path: |
             cores/${{ matrix.core }}/src/main/jniLibs
             cores/${{ matrix.core }}/src/main/assets
-          key: core-${{ matrix.core }}-${{ hashFiles(format('cores/{0}/build-core.ps1', matrix.core), 'cores/*.ps1') }}
+          key: core-${{ matrix.core }}-${{ hashFiles(format('cores/{0}/build-core.ps1', matrix.core), 'cores/source-*.ps1') }}
 
       - name: NDK
         if: steps.cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
-          & "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" "ndk;$env:NDK_VERSION" | Select-Object -Last 2
-          $sdk = $env:ANDROID_HOME -replace '\\', '\\' -replace ':', '\:'
+          $sdkmanager = Join-Path $env:ANDROID_HOME "cmdline-tools/latest/bin/sdkmanager$(if ($IsWindows) { '.bat' })"
+          & $sdkmanager "ndk;$env:NDK_VERSION" | Select-Object -Last 2
+          $sdk = if ($IsWindows) { $env:ANDROID_HOME -replace '\\', '\\' -replace ':', '\:' } else { $env:ANDROID_HOME }
           "sdk.dir=$sdk" | Set-Content local.properties
 
       - name: Compilar o core

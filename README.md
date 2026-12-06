@@ -19,11 +19,11 @@ Shell que junta emuladores open source (cada um num processo/APK separado) em An
 | `cores/testpattern` | Core de referência que não emula nada (`com.anyconsole.core.testpattern`) | MIT |
 | `cores/mgba` | Plugin GBA/GB/GBC com o core libretro do mGBA (`com.anyconsole.core.mgba`); o `.so` é compilado por `build-core.ps1` | MIT (o mGBA é MPL 2.0) |
 | `cores/<core>` | Os outros plugins, um por core libretro, cada um com `build-core.ps1` e um README com licença e commit: `fceumm`, `nestopia` (NES), `bsnes` (SNES), `sameboy` (GB/GBC), `melonds` (DS), `pcsx`, `swanstation` (PS1), `pcefast` (PC Engine), `gearsystem` (SMS/GG), `stella` (2600), `blastem` (Mega Drive), `dosbox` (DOS) | MIT (cada core com a licença dele) |
-| `cores/<core>` (buildbot) | Plugins cujo `.so` vem pronto do buildbot do libretro, conferido por SHA-256 (`cores/buildbot-core.ps1`), com o commit de origem no README: `ppsspp` (PSP), `flycast` (Dreamcast), `mupen64plus` (N64), `dolphin` (GameCube/Wii), `saturn` (Saturn), `lrps2` e `play` (PS2). Ainda não rodaram num aparelho | MIT (cada core com a licença dele) |
+| `cores/<core>` (grandes) | Plugins de cores grandes, compilados do código-fonte no CI do GitHub (`cores/source-core.ps1`, `.github/workflows/android.yml`): `ppsspp` (PSP), `flycast` (Dreamcast), `mupen64plus` (N64), `dolphin` (GameCube/Wii), `saturn` (Saturn), `lrps2` e `play` (PS2) | MIT (cada core com a licença dele) |
 | `windows/shell` | Shell do Windows (`anyconsole.exe`) em Rust + [iced](https://github.com/iced-rs/iced): biblioteca, cores, tema e o jogo na mesma janela | PolyForm Shield |
 | `windows/cores/mgba` | Script que compila o `mgba_libretro.dll` (x64, MSVC) pro Windows | MIT (o mGBA é MPL 2.0) |
 
-O código dos emuladores não vai neste repositório: cores GPL ficam no próprio fork, que depende do `core-api`; cores libretro são compilados do repositório deles por um script (ex.: `cores/mgba/build-core.ps1`), ou baixados prontos do buildbot do libretro quando não cabem pra compilar aqui, e não são versionados.
+O código dos emuladores não vai neste repositório: cores GPL ficam no próprio fork, que depende do `core-api`; cores libretro são compilados do repositório deles por um script (ex.: `cores/mgba/build-core.ps1`) (os grandes, no CI do GitHub), e não são versionados.
 
 ## Compilar e testar
 

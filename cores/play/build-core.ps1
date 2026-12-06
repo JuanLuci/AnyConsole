@@ -1,13 +1,18 @@
 ﻿# SPDX-License-Identifier: MIT
-# Pega o core libretro do Play! pra arm64-v8a (build do buildbot do
-# libretro, conferido pelo SHA-256) e copia pro jniLibs do plugin.
-# O build corresponde ao commit 1f27232772e484bfb79364b751b84f41f4c87481
-# de https://github.com/jpd002/Play- (ver README).
+# Compila o core libretro do Play! pra arm64-v8a a partir do código-fonte
+# (https://github.com/jpd002/Play-, commit fixo abaixo) e copia pro jniLibs do
+# plugin. Mesma receita do buildbot do libretro. É um build grande: roda no CI
+# do GitHub (.github/workflows/android.yml), não no PC.
 #
-#   powershell -ExecutionPolicy Bypass -File cores\play\build-core.ps1
-param([string]$Deps = "")
+#   pwsh -File cores/play/build-core.ps1 -Jobs 4
+param(
+    [string]$Commit = "1f27232772e484bfb79364b751b84f41f4c87481",
+    [int]$Jobs = 1,
+    [string]$Deps = ""
+)
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 
-& (Join-Path $here "..\buildbot-core.ps1") -Core play -Library libplay_libretro.so -Module $here -Deps $Deps `
-    -Sha256 821b76232a7773adf6cefad6844a02d1750da485ed7d35f0d367ec933563b714
+& (Join-Path $here "../source-core.ps1") -Name play -Repo https://github.com/jpd002/Play-.git -Commit $Commit `
+    -Module $here -Library libplay_libretro.so -Jobs $Jobs -Deps $Deps `
+    -Submodules -CMakeArgs "-DBUILD_LIBRETRO_CORE=ON", "-DBUILD_PLAY=OFF", "-DENABLE_AMAZON_S3=off", "-DBUILD_TESTS=OFF" -Target play_libretro -Output Source/ui_libretro/play_libretro_android.so

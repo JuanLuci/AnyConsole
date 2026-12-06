@@ -1,13 +1,18 @@
 ﻿# SPDX-License-Identifier: MIT
-# Pega o core libretro do LRPS2 pra arm64-v8a (build do buildbot do
-# libretro, conferido pelo SHA-256) e copia pro jniLibs do plugin.
-# O build corresponde ao commit 528014fc3fc4e462856777ba9ea2aa033cf82abc
-# de https://github.com/libretro/ps2 (ver README).
+# Compila o core libretro do LRPS2 pra arm64-v8a a partir do código-fonte
+# (https://github.com/libretro/ps2, commit fixo abaixo) e copia pro jniLibs do
+# plugin. Mesma receita do buildbot do libretro. É um build grande: roda no CI
+# do GitHub (.github/workflows/android.yml), não no PC.
 #
-#   powershell -ExecutionPolicy Bypass -File cores\lrps2\build-core.ps1
-param([string]$Deps = "")
+#   pwsh -File cores/lrps2/build-core.ps1 -Jobs 4
+param(
+    [string]$Commit = "528014fc3fc4e462856777ba9ea2aa033cf82abc",
+    [int]$Jobs = 1,
+    [string]$Deps = ""
+)
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 
-& (Join-Path $here "..\buildbot-core.ps1") -Core pcsx2 -Library libpcsx2_libretro.so -Module $here -Deps $Deps `
-    -Sha256 fe3e0a19893932b39a3ba9d255acab251e72933700da505645bde2ac8fd5be28
+& (Join-Path $here "../source-core.ps1") -Name lrps2 -Repo https://github.com/libretro/ps2.git -Commit $Commit `
+    -Module $here -Library libpcsx2_libretro.so -Jobs $Jobs -Deps $Deps `
+    -CMakeArgs "-DCMAKE_POLICY_VERSION_MINIMUM=3.18" -Target pcsx2_libretro -Output bin/pcsx2_libretro.so
