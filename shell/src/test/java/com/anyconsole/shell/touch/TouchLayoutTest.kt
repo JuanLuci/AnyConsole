@@ -106,6 +106,9 @@ class TouchLayoutTest {
         // Na borda de um, fora do meio: só ele.
         assertEquals(ICore.BUTTON_B, bitsAt(cs, a.cx + a.r * 1.1f, a.cy))
         assertEquals(0, bitsAt(cs, w / 2, h / 3))
+        // Errou o botão por meio raio pra fora: ainda é ele.
+        assertEquals(ICore.BUTTON_B, bitsAt(cs, a.cx, a.cy - a.r * 1.5f))
+        assertEquals(ICore.BUTTON_A, bitsAt(cs, b.cx - b.r * 1.5f, b.cy))
     }
 
     @Test
@@ -127,6 +130,19 @@ class TouchLayoutTest {
         assertEquals(ICore.BUTTON_RIGHT, TouchLayout.dpadBits(d, d.cx + r * 0.8f, d.cy + r * 0.1f, anywhere = false))
         assertEquals(ICore.BUTTON_UP, TouchLayout.dpadBits(d, d.cx, d.cy - r * 0.8f, anywhere = false))
         assertEquals(ICore.BUTTON_DOWN or ICore.BUTTON_LEFT, TouchLayout.dpadBits(d, d.cx - r * 0.6f, d.cy + r * 0.6f, anywhere = false))
+        // A diagonal é mais larga que as retas: 30° do eixo já é diagonal, 15° ainda é reta.
+        fun at(deg: Double) = TouchLayout.dpadBits(
+            d,
+            d.cx + r * 0.7f * kotlin.math.cos(Math.toRadians(deg)).toFloat(),
+            d.cy - r * 0.7f * kotlin.math.sin(Math.toRadians(deg)).toFloat(),
+            anywhere = false,
+        )
+        assertEquals(ICore.BUTTON_RIGHT or ICore.BUTTON_UP, at(30.0))
+        assertEquals(ICore.BUTTON_RIGHT or ICore.BUTTON_UP, at(60.0))
+        assertEquals(ICore.BUTTON_RIGHT, at(15.0))
+        assertEquals(ICore.BUTTON_UP, at(75.0))
+        // O dedo pega o direcional um pouco fora do desenho.
+        assertTrue(TouchLayout.isOnDpad(d, d.cx + r * 1.5f, d.cy))
         // Longe do direcional: só conta se o dedo começou nele.
         assertEquals(0, TouchLayout.dpadBits(d, d.cx + r * 3, d.cy, anywhere = false))
         assertEquals(ICore.BUTTON_RIGHT, TouchLayout.dpadBits(d, d.cx + r * 3, d.cy, anywhere = true))

@@ -201,10 +201,21 @@ object TouchLayout {
         }
 
         // Direita: botões de ação embaixo, espelhando o controle principal.
-        val fx = w - m - 64 * u
-        val fy = mainCy
-        val btnR = 28 * u
+        // Com poucos botões, maiores (Celeste no NES é pulo e dash o tempo todo).
+        val btnR = when (s.style) {
+            Face.ONE, Face.TWO -> 34 * u
+            Face.THREE -> 31 * u
+            else -> 28 * u
+        }
         val gap = btnR * 1.9f
+        // Centro dos botões: os grandes encostam na borda com a mesma folga.
+        val fx = when (s.style) {
+            Face.ONE -> w - m - 1.3f * btnR - 12 * u
+            Face.TWO -> w - 8 * u - (0.75f * gap + btnR)
+            Face.THREE -> w - 8 * u - (1.05f * gap + btnR)
+            else -> w - m - 64 * u
+        }
+        val fy = mainCy
         var rightTop = fy - gap - btnR
         val f = s.face
         when (s.style) {
@@ -327,10 +338,11 @@ object TouchLayout {
         val dx = x - c.cx
         val dy = y - c.cy
         val dist = hypot(dx, dy)
-        if (dist < c.r * 0.2f) return 0
-        if (!anywhere && dist > c.r * 1.3f) return 0
-        // sen(22,5°): fora dessa faixa em torno do eixo, a diagonal aperta os dois.
-        val t = 0.38f * dist
+        if (dist < c.r * 0.15f) return 0
+        if (!anywhere && dist > DPAD_REACH * c.r) return 0
+        // Diagonal mais larga que as retas (54° contra 36°): no dedo a diagonal
+        // é o que mais escapa, e jogo de plataforma vive dela. sen(18°) = 0,31.
+        val t = 0.31f * dist
         var bits = 0
         if (dx > t) bits = bits or ICore.BUTTON_RIGHT
         if (dx < -t) bits = bits or ICore.BUTTON_LEFT
@@ -350,7 +362,8 @@ object TouchLayout {
      * Os botões apertados por um dedo em ([x], [y]). Entre dois botões
      * vizinhos do mesmo grupo (fora dos dois círculos, perto da linha que liga
      * os centros) aperta os dois; senão o mais perto, com uma margem pra dedo
-     * gordo (20% do raio; 15% na largura das pílulas).
+     * gordo (70% do raio nos botões de ação, 20% nos outros, 15% na largura
+     * das pílulas).
      */
     fun buttonsAt(controls: List<Control>, x: Float, y: Float): List<Control> {
         val rounds = controls.filter { it.kind == Kind.ROUND && it.group != 0 }
@@ -373,13 +386,22 @@ object TouchLayout {
             }
         }
         val best = controls.minByOrNull { reach(it, x, y) } ?: return emptyList()
-        val limit = if (best.kind == Kind.PILL) 1.15f else 1.2f
+        // Os botões de ação pegam bem além do desenho (o dedo não vê onde
+        // encosta); os pequenos (C, Z, pílulas) só um pouco.
+        val limit = when {
+            best.kind == Kind.PILL -> 1.15f
+            best.group == FACE -> 1.7f
+            else -> 1.2f
+        }
         return if (reach(best, x, y) <= limit) listOf(best) else emptyList()
     }
 
     fun dpadOf(controls: List<Control>): Control? = controls.firstOrNull { it.kind == Kind.DPAD }
 
-    fun isOnDpad(c: Control, x: Float, y: Float) = hypot(x - c.cx, y - c.cy) <= c.r * 1.3f
+    fun isOnDpad(c: Control, x: Float, y: Float) = hypot(x - c.cx, y - c.cy) <= c.r * DPAD_REACH
+
+    /** Até onde (em raios) um dedo que encosta pega o direcional. */
+    private const val DPAD_REACH = 1.6f
 
     /**
      * O analógico que pega um dedo que encostou em ([x], [y]): a área dele vai
