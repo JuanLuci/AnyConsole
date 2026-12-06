@@ -5,4 +5,5 @@
     <string name="error_api_version_multi">Este jogo tem mais de um arquivo (.cue/.m3u), e este core (API v%1$d) só lê um. Atualize o core.</string>
     <string name="error_rom">Não foi possível abrir o arquivo do jogo.</string>
     <string name="core_crashed">O core parou de forma inesperada.</string>
+    <string name="files_summary">Jogos em games; BIOS em cada core</string>
 </resources>
