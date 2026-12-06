@@ -196,6 +196,8 @@ class HeadlessRunner : Instrumentation() {
                 result.putInt("mismatch", diff)
             }
             if (!ok) summary.append("TIMEOUT: só chegaram $count frames\n")
+            // Opções que o core declarou (API 5), pra conferir o menu de opções sem tela.
+            if (version >= 5) File(outDir, "options.json").writeText(c.options)
             File(outDir, "summary.txt").writeText(summary.toString())
             result.putInt("frames", count)
             result.putString("summary", summary.toString())

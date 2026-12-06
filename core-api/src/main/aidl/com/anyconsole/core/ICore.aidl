@@ -15,7 +15,7 @@ import android.view.Surface;
 interface ICore {
     // ---- Constantes compartilhadas (geradas pra Java, Kotlin e C++/NDK) ----
 
-    const int API_VERSION = 4;
+    const int API_VERSION = 5;
 
     const String ACTION = "com.anyconsole.CORE";
 
@@ -108,4 +108,12 @@ interface ICore {
     // Reinicia o jogo, como o botão de reset do console. False se o core não
     // tem como (sem jogo, ou sem retro_reset).
     boolean reset();
+
+    // ---- API_VERSION 5 ----
+
+    // Opções que o próprio core oferece, pro menu do shell, depois de
+    // loadGame. JSON: [{"key","desc","value","values":["a","b"]}], na ordem
+    // do core; "value" é o atual. Mudar uma é setOption(key, valor) — vale na
+    // hora ou só no próximo jogo, conforme o core. "[]" se não tem nenhuma.
+    String getOptions();
 }

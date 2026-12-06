@@ -26,6 +26,7 @@ import com.anyconsole.shell.ui.components.AcButton
 import com.anyconsole.shell.ui.components.AcButtonStyle
 import com.anyconsole.shell.ui.theme.AcTheme
 import java.text.DateFormat
+import kotlin.math.roundToInt
 import java.util.Date
 
 /** O que o menu do jogo pode pedir à tela de jogo. */
@@ -36,7 +37,26 @@ interface GameMenuActions {
     fun reset()
     fun toggleTouch()
     fun exit()
+    fun openOptions()
+    fun back()
+    fun setCoreOption(key: String, value: String)
+    fun resetCoreOptions()
+    fun cycleOpacity()
+    fun toggleHaptics()
 }
+
+/** Página do menu: a principal ou a de opções. */
+enum class MenuPage { MAIN, OPTIONS }
+
+/** O que a página de opções mostra. */
+data class OptionsState(
+    /** null enquanto carrega; vazia se o core não tem opções. */
+    val core: List<CoreOption>? = null,
+    /** O core é de antes da API 5 (não lista opções). */
+    val coreTooOld: Boolean = false,
+    val opacity: Float = 1f,
+    val haptics: Boolean = true,
+)
 
 /**
  * Menu do jogo (jogo pausado por baixo): continuar, save states, reiniciar,
@@ -44,14 +64,16 @@ interface GameMenuActions {
  */
 @Composable
 fun GameMenu(
+    page: MenuPage,
     slots: List<SaveStates.Slot>,
     canReset: Boolean,
     touchVisible: Boolean,
+    options: OptionsState,
     actions: GameMenuActions,
 ) {
     val c = AcTheme.colors
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    val first = remember(page) { FocusRequester() }
+    LaunchedEffect(page) { runCatching { first.requestFocus() } }
     Box(
         Modifier
             .fillMaxSize()
@@ -67,6 +89,10 @@ fun GameMenu(
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            if (page == MenuPage.OPTIONS) {
+                OptionsPage(options, actions, first)
+                return@Column
+            }
             Text(stringResource(R.string.menu_paused), style = AcTheme.type.title, color = c.text)
             AcButton(
                 stringResource(R.string.menu_resume),
@@ -83,8 +109,46 @@ fun GameMenu(
                     onClick = actions::toggleTouch,
                 )
             }
+            AcButton(stringResource(R.string.menu_options), onClick = actions::openOptions)
             AcButton(stringResource(R.string.menu_exit), onClick = actions::exit, style = AcButtonStyle.Danger)
         }
+    }
+}
+
+@Composable
+private fun OptionsPage(options: OptionsState, actions: GameMenuActions, first: FocusRequester) {
+    val c = AcTheme.colors
+    Text(stringResource(R.string.menu_options), style = AcTheme.type.title, color = c.text)
+    AcButton(stringResource(R.string.menu_back), onClick = actions::back, style = AcButtonStyle.Primary, focusRequester = first)
+
+    Text(stringResource(R.string.options_touch), style = AcTheme.type.label, color = c.textSecondary)
+    OptionRow(stringResource(R.string.options_opacity), "${(options.opacity * 100).roundToInt()}%", actions::cycleOpacity)
+    OptionRow(
+        stringResource(R.string.options_haptics),
+        stringResource(if (options.haptics) R.string.options_on else R.string.options_off),
+        actions::toggleHaptics,
+    )
+
+    Text(stringResource(R.string.options_core), style = AcTheme.type.label, color = c.textSecondary)
+    val core = options.core
+    when {
+        options.coreTooOld -> Text(stringResource(R.string.options_core_old), color = c.textSecondary)
+        core == null -> Text("…", color = c.textSecondary)
+        core.isEmpty() -> Text(stringResource(R.string.options_core_none), color = c.textSecondary)
+        else -> {
+            Text(stringResource(R.string.options_core_hint), style = AcTheme.type.label, color = c.textSecondary)
+            for (o in core) OptionRow(o.desc, o.value) { actions.setCoreOption(o.key, o.next()) }
+            AcButton(stringResource(R.string.options_core_reset), onClick = actions::resetCoreOptions)
+        }
+    }
+}
+
+/** Nome à esquerda; o valor é um botão que passa pro próximo. */
+@Composable
+private fun OptionRow(label: String, value: String, onClick: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, Modifier.weight(1f), color = AcTheme.colors.text)
+        AcButton(value, onClick = onClick)
     }
 }
 

@@ -12,6 +12,8 @@ use std::ffi::{CStr, CString};
 
 /// Variável declarada pelo core: "Descrição; valor1|valor2|...".
 struct Variable {
+    /// O texto antes do "; " (ex.: "Pular a BIOS").
+    desc: String,
     default: String,
     values: Vec<String>,
 }
@@ -32,6 +34,8 @@ pub struct Options {
     /// Valores pedidos pelo shell pra variáveis do core.
     overrides: HashMap<String, String>,
     declared: HashMap<String, Variable>,
+    /// Ordem em que o core declarou (a do menu dele).
+    order: Vec<String>,
     /// Valor entregue ao core por GET_VARIABLE. O ponteiro precisa
     /// continuar válido depois da chamada, então a CString mora aqui.
     answers: HashMap<String, CString>,
@@ -48,6 +52,7 @@ impl Default for Options {
             copy_rom: false,
             overrides: HashMap::new(),
             declared: HashMap::new(),
+            order: Vec::new(),
             answers: HashMap::new(),
             updated: false,
         }
@@ -77,10 +82,35 @@ impl Options {
 
     /// SET_VARIABLES: o core declara uma variável. Redeclarar substitui.
     pub fn declare(&mut self, key: &str, spec: &str) {
-        let values_part = spec.split_once("; ").map(|(_, v)| v).unwrap_or(spec);
+        let (desc, values_part) = spec.split_once("; ").unwrap_or(("", spec));
         let values: Vec<String> = values_part.split('|').map(str::to_owned).collect();
         let default = values.first().cloned().unwrap_or_default();
-        self.declared.insert(key.to_owned(), Variable { default, values });
+        if !self.declared.contains_key(key) {
+            self.order.push(key.to_owned());
+        }
+        self.declared.insert(key.to_owned(), Variable { desc: desc.to_owned(), default, values });
+    }
+
+    /// As variáveis que o core declarou, em JSON, pro menu do shell:
+    /// `[{"key","desc","value","values":[...]}]`, na ordem do core.
+    pub fn describe(&self) -> String {
+        let mut items = Vec::new();
+        for key in &self.order {
+            let Some(var) = self.declared.get(key) else { continue };
+            let value = match self.overrides.get(key) {
+                Some(v) if var.values.iter().any(|x| x == v) => v,
+                _ => &var.default,
+            };
+            let values: Vec<String> = var.values.iter().map(|v| json(v)).collect();
+            items.push(format!(
+                "{{\"key\":{},\"desc\":{},\"value\":{},\"values\":[{}]}}",
+                json(key),
+                json(&var.desc),
+                json(value),
+                values.join(",")
+            ));
+        }
+        format!("[{}]", items.join(","))
     }
 
     /// GET_VARIABLE: o valor pedido pelo shell, se for um dos aceitos pelo
@@ -105,9 +135,29 @@ impl Options {
     /// Nova sessão: esquece o que o core anterior declarou.
     pub fn reset_core(&mut self) {
         self.declared.clear();
+        self.order.clear();
         self.answers.clear();
         self.updated = false;
     }
+}
+
+/// Texto como string JSON (com as aspas).
+fn json(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 /// Nome da cópia da ROM: o nome dado pelo shell, se a extensão for uma das
@@ -179,6 +229,22 @@ mod tests {
         assert!(o.take_updated());
         assert!(!o.take_updated());
         assert_eq!(o.get("mgba_skip_bios").unwrap().to_str().unwrap(), "ON");
+    }
+
+    #[test]
+    fn describe_lists_variables_in_order_with_current_value() {
+        let mut o = Options::default();
+        o.declare("b_opt", "Segunda \"aspas\"; x|y");
+        o.declare("a_opt", "Primeira; 1|2|3");
+        o.declare("b_opt", "Segunda \"aspas\"; x|y");
+        o.set("a_opt", "3");
+        o.set("b_opt", "inválido");
+        assert_eq!(
+            o.describe(),
+            r#"[{"key":"b_opt","desc":"Segunda \"aspas\"","value":"x","values":["x","y"]},{"key":"a_opt","desc":"Primeira","value":"3","values":["1","2","3"]}]"#
+        );
+        o.reset_core();
+        assert_eq!(o.describe(), "[]");
     }
 
     #[test]

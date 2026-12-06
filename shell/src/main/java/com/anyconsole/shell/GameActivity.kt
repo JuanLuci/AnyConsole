@@ -31,10 +31,15 @@ import androidx.core.view.WindowInsetsControllerCompat
 import android.util.Log
 import com.anyconsole.core.ICore
 import com.anyconsole.core.InputChannel
+import com.anyconsole.shell.game.CoreOption
+import com.anyconsole.shell.game.CoreOptionStore
 import com.anyconsole.shell.game.GameMenu
 import com.anyconsole.shell.game.GameMenuActions
+import com.anyconsole.shell.game.MenuPage
+import com.anyconsole.shell.game.OptionsState
 import com.anyconsole.shell.game.SaveStates
 import com.anyconsole.shell.touch.TouchControlsView
+import com.anyconsole.shell.touch.TouchSettings
 import com.anyconsole.shell.ui.theme.AnyConsoleTheme
 import com.anyconsole.shell.ui.theme.ThemeStore
 import com.anyconsole.shell.touch.TouchTracker
@@ -70,13 +75,18 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     private var menuOpen by mutableStateOf(false)
     private var slots by mutableStateOf(emptyList<SaveStates.Slot>())
     private var touchShown by mutableStateOf(true)
-    /** O core é da API 4 (tem reset). */
+    private var menuPage by mutableStateOf(MenuPage.MAIN)
+    private var options by mutableStateOf(OptionsState())
+    /** Versão do contrato do core: 4 tem reset, 5 lista as opções. */
     @Volatile private var apiVersion = 0
-    private val states by lazy {
-        val coreKey = intent.getStringExtra(EXTRA_RUNTIME)
+    /** O core: o baixado, ou pacote/serviço do plugin. */
+    private val coreKey by lazy {
+        intent.getStringExtra(EXTRA_RUNTIME)
             ?: "${intent.getStringExtra(EXTRA_PACKAGE)}/${intent.getStringExtra(EXTRA_SERVICE)}"
-        SaveStates(java.io.File(filesDir, "states"), intent.data.toString(), coreKey)
     }
+    private val states by lazy { SaveStates(java.io.File(filesDir, "states"), intent.data.toString(), coreKey) }
+    private val coreOptions by lazy { CoreOptionStore(this, coreKey) }
+    private val touchSettings by lazy { TouchSettings(this) }
 
     /** Escrito só na main thread. */
     private var input: InputChannel? = null
@@ -116,6 +126,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 sendInput()
             }
             onMenu = { openMenu() }
+            haptics = touchSettings.haptics
+            alpha = touchSettings.opacity
             // Com controle físico conectado, o da tela começa escondido; volta no primeiro toque.
             visibility = if (hasGamepad()) View.GONE else View.VISIBLE
         }
@@ -124,7 +136,14 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             setContent {
                 AnyConsoleTheme(ThemeStore.get(this@GameActivity).state.value.active) {
                     if (menuOpen) {
-                        GameMenu(slots, canReset = apiVersion >= 4, touchVisible = touchShown, actions = menuActions)
+                        GameMenu(
+                            page = menuPage,
+                            slots = slots,
+                            canReset = apiVersion >= 4,
+                            touchVisible = touchShown,
+                            options = options,
+                            actions = menuActions,
+                        )
                     }
                 }
             }
@@ -139,7 +158,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         onBackPressedDispatcher.addCallback(
             this,
             object : OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() = if (menuOpen) closeMenu() else openMenu()
+                override fun handleOnBackPressed() = if (menuOpen) menuBack() else openMenu()
             },
         )
         surfaceView.requestFocus()
@@ -177,6 +196,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         buttons = 0
         sendInput()
         menuOpen = true
+        menuPage = MenuPage.MAIN
         slots = states.slots()
         touchShown = touchControls.visibility == View.VISIBLE
         menuView.visibility = View.VISIBLE
@@ -190,6 +210,23 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         surfaceView.requestFocus()
         val s = surface
         if (s != null) onCore { it.setSurface(s) }
+    }
+
+    /** Voltar no menu: da página de opções pra principal; da principal pro jogo. */
+    private fun menuBack() {
+        if (menuPage != MenuPage.MAIN) menuPage = MenuPage.MAIN else closeMenu()
+    }
+
+    /** Pede ao core a lista de opções (API 5) e mostra. */
+    private fun refreshCoreOptions() {
+        if (apiVersion < 5) {
+            options = options.copy(core = emptyList(), coreTooOld = true)
+            return
+        }
+        onCore { c ->
+            val list = CoreOption.parse(c.options)
+            runOnUiThread { options = options.copy(core = list, coreTooOld = false) }
+        }
     }
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
@@ -241,6 +278,39 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
 
         override fun exit() = finish()
+
+        override fun openOptions() {
+            options = OptionsState(opacity = touchSettings.opacity, haptics = touchSettings.haptics)
+            menuPage = MenuPage.OPTIONS
+            refreshCoreOptions()
+        }
+
+        override fun back() = menuBack()
+
+        override fun setCoreOption(key: String, value: String) {
+            coreOptions.put(key, value)
+            // Mostra já; a lista volta do core com o valor que ele aceitou.
+            options = options.copy(core = options.core?.map { if (it.key == key) it.copy(value = value) else it })
+            onCore { it.setOption(key, value) }
+            refreshCoreOptions()
+        }
+
+        override fun resetCoreOptions() {
+            coreOptions.clear()
+            toast(getString(R.string.options_core_reset_done))
+        }
+
+        override fun cycleOpacity() {
+            touchSettings.opacity = touchSettings.nextOpacity()
+            touchControls.alpha = touchSettings.opacity
+            options = options.copy(opacity = touchSettings.opacity)
+        }
+
+        override fun toggleHaptics() {
+            touchSettings.haptics = !touchSettings.haptics
+            touchControls.haptics = touchSettings.haptics
+            options = options.copy(haptics = touchSettings.haptics)
+        }
     }
 
     override fun onDestroy() {
@@ -281,7 +351,11 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 }
                 // Core baixado (versão GitHub): diz ao serviço do app qual carregar, antes de tudo.
                 intent.getStringExtra(EXTRA_RUNTIME)?.let { c.setOption(ICore.OPTION_RUNTIME_CORE, it) }
-                if (version >= 2) displayName(rom)?.let { c.setOption(ICore.OPTION_ROM_NAME, it) }
+                if (version >= 2) {
+                    displayName(rom)?.let { c.setOption(ICore.OPTION_ROM_NAME, it) }
+                    // O que o usuário escolheu nas opções deste core (ganha dos padrões do plugin).
+                    for ((key, value) in coreOptions.saved()) c.setOption(key, value)
+                }
                 val extras = extraFiles()
                 if (extras.isNotEmpty() && version < 3) {
                     runOnUiThread { fail(getString(R.string.error_api_version_multi, version)) }
@@ -406,7 +480,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_START ->
                     return super.dispatchKeyEvent(KeyEvent(event.action, KeyEvent.KEYCODE_DPAD_CENTER))
                 KeyEvent.KEYCODE_BUTTON_B -> {
-                    if (event.action == KeyEvent.ACTION_UP) closeMenu()
+                    if (event.action == KeyEvent.ACTION_UP) menuBack()
                     return true
                 }
             }

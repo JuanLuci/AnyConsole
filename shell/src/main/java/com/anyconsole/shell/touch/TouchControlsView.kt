@@ -28,6 +28,13 @@ class TouchControlsView(context: Context) : View(context) {
     /** O botão de menu foi tocado. */
     var onMenu: () -> Unit = {}
 
+    /** Vibrar ao apertar (ver [TouchSettings]). */
+    var haptics = true
+
+    private fun buzz() {
+        if (haptics) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+    }
+
     private var controls: List<TouchLayout.Control> = emptyList()
     private val tracker = TouchTracker()
     private var state = TouchTracker.Output()
@@ -68,7 +75,7 @@ class TouchControlsView(context: Context) : View(context) {
                 val i = event.actionIndex
                 if (TouchLayout.menuAt(controls, event.getX(i), event.getY(i)) != null) {
                     // O dedo do menu não vira botão: o tracker nem fica sabendo dele.
-                    performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    buzz()
                     onMenu()
                     return true
                 }
@@ -98,7 +105,7 @@ class TouchControlsView(context: Context) : View(context) {
             // Vibra só quando entra botão novo (ou botão C), não quando solta nem no analógico.
             val newBits = next.bits and state.bits.inv() != 0
             val newC = (nextPressed - pressedControls).any { it.bits == 0 }
-            if (newBits || newC) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            if (newBits || newC) buzz()
             state = next
             onChange(next)
         }

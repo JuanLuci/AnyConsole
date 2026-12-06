@@ -32,4 +32,7 @@ internal object RetroNative {
 
     /** Reinicia o jogo (retro_reset). False se não há jogo ou o core não exporta. */
     @JvmStatic external fun reset(): Boolean
+
+    /** Variáveis que o core declarou, em JSON (ver ICore.getOptions). */
+    @JvmStatic external fun getOptions(): String
 }

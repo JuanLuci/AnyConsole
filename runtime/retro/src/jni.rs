@@ -159,6 +159,18 @@ pub extern "system" fn Java_com_anyconsole_retro_RetroNative_reset(_: *mut JNIEn
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_getOptions(env: *mut JNIEnv, _: jclass) -> jstring {
+    // UTF-16 (NewString) e não NewStringUTF: o "UTF-8 modificado" do JNI erra
+    // caracteres fora do BMP que algum core ponha na descrição.
+    let text: Vec<u16> = host::options_json().encode_utf16().collect();
+    // SAFETY: env válido durante a chamada; o buffer vive até o fim dela.
+    unsafe {
+        let Some(new) = (**env).NewString else { return core::ptr::null_mut() };
+        new(env, text.as_ptr(), text.len() as i32)
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_anyconsole_retro_RetroNative_unload(_: *mut JNIEnv, _: jclass) {
     host::unload();
 }

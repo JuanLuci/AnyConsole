@@ -432,6 +432,11 @@ pub fn save_state() -> Option<Vec<u8>> {
     }
 }
 
+/// As variáveis que o core declarou, em JSON (ver `Options::describe`).
+pub fn options_json() -> String {
+    with_options(|o| o.describe())
+}
+
 /// Reinicia o jogo (o botão de reset do console). Entre frames, com o lock da sessão.
 pub fn reset() -> bool {
     let guard = lock(&SESSION);

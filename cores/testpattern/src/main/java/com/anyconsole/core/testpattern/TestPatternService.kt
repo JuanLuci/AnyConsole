@@ -73,6 +73,11 @@ class TestPatternService : Service() {
             caller.enforce()
             return false
         }
+
+        override fun getOptions(): String {
+            caller.enforce()
+            return "[]"
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder = binder

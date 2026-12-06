@@ -13,4 +13,17 @@
     <string name="menu_loaded">Slot %1$d carregado</string>
     <string name="menu_state_failed">Este core não salva estado</string>
     <string name="menu_reset_done">Jogo reiniciado</string>
+    <string name="menu_options">Opções</string>
+    <string name="menu_back">Voltar</string>
+    <string name="options_touch">Controle na tela</string>
+    <string name="options_opacity">Opacidade</string>
+    <string name="options_haptics">Vibração</string>
+    <string name="options_on">Ligada</string>
+    <string name="options_off">Desligada</string>
+    <string name="options_core">Opções do core</string>
+    <string name="options_core_hint">Algumas opções só valem depois de reiniciar o jogo.</string>
+    <string name="options_core_none">Este core não tem opções.</string>
+    <string name="options_core_old">Este core é antigo demais pra listar as opções.</string>
+    <string name="options_core_reset">Restaurar padrão</string>
+    <string name="options_core_reset_done">Padrão restaurado a partir do próximo jogo</string>
 </resources>

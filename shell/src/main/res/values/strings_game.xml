@@ -13,4 +13,17 @@
     <string name="menu_loaded">Loaded slot %1$d</string>
     <string name="menu_state_failed">This core can’t save state</string>
     <string name="menu_reset_done">Game reset</string>
+    <string name="menu_options">Options</string>
+    <string name="menu_back">Back</string>
+    <string name="options_touch">On-screen controls</string>
+    <string name="options_opacity">Opacity</string>
+    <string name="options_haptics">Vibration</string>
+    <string name="options_on">On</string>
+    <string name="options_off">Off</string>
+    <string name="options_core">Core options</string>
+    <string name="options_core_hint">Some options only take effect after restarting the game.</string>
+    <string name="options_core_none">This core has no options.</string>
+    <string name="options_core_old">This core is too old to list its options.</string>
+    <string name="options_core_reset">Restore defaults</string>
+    <string name="options_core_reset_done">Defaults restored from the next game on</string>
 </resources>
