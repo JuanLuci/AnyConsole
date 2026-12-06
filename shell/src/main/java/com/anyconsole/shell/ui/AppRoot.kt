@@ -147,7 +147,7 @@ fun AppRoot() {
             return
         }
         library.markPlayed(game)
-        context.startActivity(GameActivity.intent(context, core, game.uri, game.extras))
+        context.startActivity(GameActivity.intent(context, core, game.uri, game.extras, game.console))
     }
 
     BackHandler(enabled = destination != Destination.Library) { destination = Destination.Library }

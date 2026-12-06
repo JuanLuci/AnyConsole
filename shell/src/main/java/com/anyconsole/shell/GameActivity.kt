@@ -15,7 +15,9 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.core.view.WindowCompat
@@ -24,6 +26,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import android.util.Log
 import com.anyconsole.core.ICore
 import com.anyconsole.core.InputChannel
+import com.anyconsole.shell.touch.TouchControlsView
 import java.io.IOException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -49,12 +52,15 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     private var surface: android.view.Surface? = null
     private var bound = false
     private lateinit var surfaceView: SurfaceView
+    private lateinit var touchControls: TouchControlsView
 
     /** Escrito só na main thread. */
     private var input: InputChannel? = null
     private var buttons = 0
     /** Direcional vindo de eixo (HAT ou analógico esquerdo), somado a [buttons]. */
     private var axisDpad = 0
+    /** Botões do controle na tela, somados a [buttons]. */
+    private var touchBits = 0
     private var stickX = 0f
     private var stickY = 0f
     private var rightX = 0f
@@ -79,7 +85,21 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             isFocusable = true
             isFocusableInTouchMode = true
         }
-        setContentView(surfaceView)
+        touchControls = TouchControlsView(this).apply {
+            console = intent.getStringExtra(EXTRA_CONSOLE).orEmpty()
+            onChange = { bits ->
+                touchBits = bits
+                sendInput()
+            }
+            // Com controle físico conectado, o da tela começa escondido; volta no primeiro toque.
+            visibility = if (hasGamepad()) View.GONE else View.VISIBLE
+        }
+        setContentView(
+            FrameLayout(this).apply {
+                addView(surfaceView)
+                addView(touchControls)
+            },
+        )
         surfaceView.requestFocus()
 
         input = InputChannel.create()
@@ -97,6 +117,11 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             BIND_AUTO_CREATE,
         )
         if (!bound) fail(getString(R.string.error_bind))
+    }
+
+    override fun onPause() {
+        touchControls.release()
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -217,27 +242,33 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     // ---- Input ----
 
+    /** Toque com o controle da tela escondido: mostra ele de volta. */
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        // Provisório até existir o controle na tela: tocar = A, posição = analógico.
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                buttons = buttons or ICore.BUTTON_A
-                stickX = (event.x / surfaceView.width * 2f - 1f).coerceIn(-1f, 1f)
-                stickY = (event.y / surfaceView.height * 2f - 1f).coerceIn(-1f, 1f)
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                buttons = buttons and ICore.BUTTON_A.inv()
-                stickX = 0f
-                stickY = 0f
-            }
-            else -> return super.onTouchEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && touchControls.visibility != View.VISIBLE) {
+            touchControls.visibility = View.VISIBLE
+            return true
         }
-        sendInput()
-        return true
+        return super.onTouchEvent(event)
+    }
+
+    /** Controle físico em uso: o da tela sai da frente. */
+    private fun physicalInput(event: android.view.InputEvent) {
+        val fromPad = event.isFromSource(InputDevice.SOURCE_GAMEPAD) || event.isFromSource(InputDevice.SOURCE_JOYSTICK)
+        if (fromPad && touchControls.visibility == View.VISIBLE) {
+            touchControls.release()
+            touchControls.visibility = View.GONE
+        }
+    }
+
+    private fun hasGamepad(): Boolean = InputDevice.getDeviceIds().any { id ->
+        val sources = InputDevice.getDevice(id)?.sources ?: 0
+        sources and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD ||
+            sources and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val bit = KEY_MAP[keyCode] ?: return super.onKeyDown(keyCode, event)
+        physicalInput(event)
         if (event.repeatCount == 0) {
             buttons = buttons or bit
             sendInput()
@@ -254,6 +285,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         if (event.isFromSource(InputDevice.SOURCE_JOYSTICK) && event.actionMasked == MotionEvent.ACTION_MOVE) {
+            physicalInput(event)
             stickX = event.getAxisValue(MotionEvent.AXIS_X)
             stickY = event.getAxisValue(MotionEvent.AXIS_Y)
             axisDpad = PadAxes.dpad(
@@ -275,7 +307,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     /** Escreve na shared memory; o core vê no próximo frame. Sem binder. */
     private fun sendInput() {
-        input?.write(0, buttons or axisDpad, stickX, stickY, rightX, rightY, l2, r2)
+        input?.write(0, buttons or axisDpad or touchBits, stickX, stickY, rightX, rightY, l2, r2)
     }
 
     /** Os outros arquivos do jogo (trilhas de um .cue, discos de um .m3u). */
@@ -297,6 +329,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         private const val TAG = "AnyConsole"
         private const val EXTRA_PACKAGE = "com.anyconsole.extra.CORE_PACKAGE"
         private const val EXTRA_SERVICE = "com.anyconsole.extra.CORE_SERVICE"
+        private const val EXTRA_CONSOLE = "com.anyconsole.extra.CONSOLE"
 
         private val KEY_MAP = mapOf(
             KeyEvent.KEYCODE_DPAD_UP to ICore.BUTTON_UP,
@@ -322,12 +355,19 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
          * [ICore.addFile]. Vão no ClipData (item 0 é a ROM) pra que a
          * permissão de leitura passe junto com a de [rom].
          */
-        fun intent(context: Context, core: CoreInfo, rom: Uri, extras: List<Uri> = emptyList()): Intent =
+        fun intent(
+            context: Context,
+            core: CoreInfo,
+            rom: Uri,
+            extras: List<Uri> = emptyList(),
+            console: String = core.console,
+        ): Intent =
             Intent(context, GameActivity::class.java)
                 .setData(rom)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 .putExtra(EXTRA_PACKAGE, core.packageName)
                 .putExtra(EXTRA_SERVICE, core.serviceName)
+                .putExtra(EXTRA_CONSOLE, console)
                 .apply {
                     if (extras.isNotEmpty()) {
                         val clip = ClipData.newRawUri("game", rom)
