@@ -1,0 +1,146 @@
+# SPDX-License-Identifier: MIT
+# Compila os cores libretro do código-fonte (o build-core.ps1 de cada plugin,
+# o mesmo que roda no PC), monta os APKs e roda os testes do shell.
+#
+# Cada core fica em cache pelo hash do script dele (que fixa o commit): só
+# recompila quando o script muda. Os APKs saem como artefato "apks".
+name: Android
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NDK_VERSION: "28.2.13676358"
+
+jobs:
+  core:
+    name: core ${{ matrix.core }}
+    runs-on: windows-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        core:
+          - mgba
+          - fceumm
+          - nestopia
+          - bsnes
+          - sameboy
+          - melonds
+          - pcsx
+          - swanstation
+          - pcefast
+          - gearsystem
+          - stella
+          - blastem
+          - dosbox
+          - ppsspp
+          - flycast
+          - mupen64plus
+          - dolphin
+          - saturn
+          - lrps2
+          - play
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            cores/${{ matrix.core }}/src/main/jniLibs
+            cores/${{ matrix.core }}/src/main/assets
+          key: core-${{ matrix.core }}-${{ hashFiles(format('cores/{0}/build-core.ps1', matrix.core), 'cores/*.ps1') }}
+
+      - name: NDK
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          & "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" "ndk;$env:NDK_VERSION" | Select-Object -Last 2
+          $sdk = $env:ANDROID_HOME -replace '\\', '\\' -replace ':', '\:'
+          "sdk.dir=$sdk" | Set-Content local.properties
+
+      - name: Compilar o core
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $script = "cores/${{ matrix.core }}/build-core.ps1"
+          $params = (Get-Command $script).Parameters.Keys
+          $opts = @{}
+          if ($params -contains "Jobs") { $opts.Jobs = 4 }
+          & $script @opts
+          if (-not (Get-ChildItem "cores/${{ matrix.core }}/src/main/jniLibs/arm64-v8a/*.so")) { throw "nenhum .so" }
+
+      - name: Separar pro artefato
+        shell: pwsh
+        run: |
+          $dst = "out/cores/${{ matrix.core }}/src/main"
+          New-Item -ItemType Directory -Force $dst | Out-Null
+          Copy-Item -Recurse "cores/${{ matrix.core }}/src/main/jniLibs" $dst
+          if (Test-Path "cores/${{ matrix.core }}/src/main/assets") { Copy-Item -Recurse "cores/${{ matrix.core }}/src/main/assets" $dst }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-${{ matrix.core }}
+          path: out
+          retention-days: 7
+
+  apks:
+    needs: core
+    if: ${{ !cancelled() }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: core-*
+          merge-multiple: true
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: NDK e Rust
+        shell: pwsh
+        run: |
+          & "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" "ndk;$env:NDK_VERSION" | Select-Object -Last 2
+          $sdk = $env:ANDROID_HOME -replace '\\', '\\' -replace ':', '\:'
+          "sdk.dir=$sdk" | Set-Content local.properties
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --locked
+
+      - name: Testes e APKs
+        shell: pwsh
+        # Só os plugins cujo core compilou (os outros ficam pra próxima).
+        run: |
+          $tasks = @(":shell:testPlayDebugUnitTest", ":shell:assembleDebug")
+          foreach ($d in Get-ChildItem cores -Directory) {
+            $needsSo = Test-Path "$($d.FullName)/build-core.ps1"
+            if (-not $needsSo -or (Get-ChildItem "$($d.FullName)/src/main/jniLibs/arm64-v8a/*.so" -ErrorAction SilentlyContinue)) {
+              $tasks += ":cores:$($d.Name):assembleDebug"
+            } else { Write-Host "sem core: $($d.Name)" }
+          }
+          ./gradlew.bat --no-daemon @tasks
+
+      - name: Juntar os APKs
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force apks | Out-Null
+          Get-ChildItem -Recurse -Filter *-debug.apk -Path shell/build/outputs, cores/*/build/outputs | Copy-Item -Destination apks
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apks
+          path: apks
+          retention-days: 14
