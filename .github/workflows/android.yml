@@ -118,6 +118,19 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # A mesma chave de debug do PC (secret DEBUG_KEYSTORE, o debug.keystore
+      # em base64), pra os APKs do CI instalarem por cima dos de lá. Sem o
+      # secret, o Gradle gera uma chave nova e os APKs só instalam limpos.
+      - name: Chave de assinatura
+        shell: pwsh
+        env:
+          DEBUG_KEYSTORE: ${{ secrets.DEBUG_KEYSTORE }}
+        run: |
+          if (-not $env:DEBUG_KEYSTORE) { Write-Host "sem DEBUG_KEYSTORE: chave de debug nova"; exit 0 }
+          $dir = Join-Path $env:USERPROFILE ".android"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          [IO.File]::WriteAllBytes((Join-Path $dir "debug.keystore"), [Convert]::FromBase64String($env:DEBUG_KEYSTORE))
+
       - name: NDK e Rust
         shell: pwsh
         run: |
