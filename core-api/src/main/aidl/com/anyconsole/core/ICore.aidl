@@ -35,6 +35,8 @@ interface ICore {
     const String OPTION_THROTTLE = "anyconsole.throttle";
     const String OPTION_CAPTURE = "anyconsole.capture";
     const String OPTION_ROM_NAME = "anyconsole.rom_name";
+    const String OPTION_SCALE = "anyconsole.scale";
+    const String OPTION_FILTER = "anyconsole.filter";
     // Só o serviço de core do próprio shell (versão GitHub) entende: qual core
     // baixado carregar. Vem antes de tudo.
     const String OPTION_RUNTIME_CORE = "anyconsole.runtime_core";
@@ -91,6 +93,11 @@ interface ICore {
     //                       (ImageReader RGBX_8888): frame sem tarjas, sempre RGBX
     //   anyconsole.rom_name nome do arquivo do jogo (ex.: "Jogo.nes"). O fd
     //                       não diz a extensão, e alguns cores precisam dela.
+    //   anyconsole.scale    "fit" (padrão) | "integer" | "stretch": a imagem
+    //                       cabe na tela com tarjas, em múltiplo inteiro, ou
+    //                       esticada. Vale também com o jogo rodando.
+    //   anyconsole.filter   "smooth" (padrão) | "sharp": pixels suaves ou
+    //                       nítidos ao ampliar. Vale também com o jogo rodando.
     void setOption(String key, String value);
 
     // ---- API_VERSION 3 ----

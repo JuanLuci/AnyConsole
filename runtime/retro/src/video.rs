@@ -4,6 +4,10 @@
 //! O buffer da janela recebe o tamanho do frame do core acrescido de tarjas
 //! pretas, na proporção da tela; o compositor escala esse buffer pra tela
 //! inteira. Assim a imagem mantém a proporção sem gastar CPU com escala.
+//! Com pixels nítidos o frame entra no buffer já ampliado por um fator
+//! inteiro (vizinho mais próximo), e o compositor só cobre a sobra.
+
+use crate::options::{Scale, View};
 
 #[cfg(target_os = "android")]
 use core::ffi::c_void;
@@ -53,18 +57,22 @@ impl Window {
     }
 
     /// Desenha um frame. `pitch` é em bytes, como em libretro.
-    pub fn present(&mut self, data: *const c_void, width: u32, height: u32, pitch: usize, pixel_format: u32) {
+    pub fn present(&mut self, data: *const c_void, width: u32, height: u32, pitch: usize, pixel_format: u32, view: View) {
         if data.is_null() || width == 0 || height == 0 {
             return;
         }
-        let (buf_w, buf_h) =
-            if self.capture { (width, height) } else { letterbox(width, height, self.surface_w, self.surface_h) };
+        let l = if self.capture {
+            Layout { buf_w: width, buf_h: height, x0: 0, y0: 0, m: 1 }
+        } else {
+            cpu_layout(width, height, self.surface_w, self.surface_h, view)
+        };
         let window_format = if self.capture || pixel_format == PIXEL_FORMAT_XRGB8888 {
             WINDOW_FORMAT_RGBX_8888
         } else {
             WINDOW_FORMAT_RGB_565
         };
-        let geometry = (buf_w as i32, buf_h as i32, window_format);
+        let geometry = (l.buf_w as i32, l.buf_h as i32, window_format);
+        let (fw, fh, m) = ((width * l.m) as usize, (height * l.m) as usize, l.m as usize);
 
         // SAFETY: ptr é uma janela válida até Drop; os acessos ao buffer
         // respeitam largura/altura/stride devolvidos por ANativeWindow_lock.
@@ -77,7 +85,9 @@ impl Window {
             if ANativeWindow_lock(self.ptr, &mut buffer, core::ptr::null_mut()) != 0 {
                 return;
             }
-            if buffer.width < width as i32 || buffer.height < height as i32 {
+            let (bw, bh) = (buffer.width as usize, buffer.height as usize);
+            let (x0, y0) = (l.x0 as usize, l.y0 as usize);
+            if bw < x0 + fw || bh < y0 + fh {
                 ANativeWindow_unlockAndPost(self.ptr);
                 return;
             }
@@ -86,45 +96,81 @@ impl Window {
             let wide = bpp == 4; // destino RGBX: formatos de 16 bits são expandidos
             let dst_stride = buffer.stride as usize * bpp;
             let dst = buffer.bits as *mut u8;
-            // Tarjas: zera o buffer inteiro (é pequeno: tamanho do frame do core).
-            core::ptr::write_bytes(dst, 0, dst_stride * buffer.height as usize);
+            // Tarjas: só o que fica fora do frame.
+            core::ptr::write_bytes(dst, 0, dst_stride * y0);
+            core::ptr::write_bytes(dst.add((y0 + fh) * dst_stride), 0, dst_stride * (bh - y0 - fh));
+            for y in y0..y0 + fh {
+                let row = dst.add(y * dst_stride);
+                core::ptr::write_bytes(row, 0, x0 * bpp);
+                core::ptr::write_bytes(row.add((x0 + fw) * bpp), 0, (bw - x0 - fw) * bpp);
+            }
 
-            let x0 = (buffer.width as usize - width as usize) / 2;
-            let y0 = (buffer.height as usize - height as usize) / 2;
             let src = data as *const u8;
             for y in 0..height as usize {
                 let s = src.add(y * pitch);
-                let d = dst.add((y0 + y) * dst_stride + x0 * bpp);
+                let d = dst.add((y0 + y * m) * dst_stride + x0 * bpp);
                 match pixel_format {
-                    PIXEL_FORMAT_RGB565 if !wide => core::ptr::copy_nonoverlapping(s, d, width as usize * 2),
+                    PIXEL_FORMAT_RGB565 if !wide && m == 1 => core::ptr::copy_nonoverlapping(s, d, width as usize * 2),
                     PIXEL_FORMAT_RGB565 | PIXEL_FORMAT_0RGB1555 if wide => {
                         let s = s as *const u16;
-                        let d = d as *mut u32;
                         let is565 = pixel_format == PIXEL_FORMAT_RGB565;
-                        for x in 0..width as usize {
+                        write_row32(d as *mut u32, width as usize, m, |x| {
                             let p = s.add(x).read_unaligned();
-                            let p = if is565 { p } else { rgb1555_to_565(p) };
-                            d.add(x).write_unaligned(rgb565_to_rgbx(p));
-                        }
+                            rgb565_to_rgbx(if is565 { p } else { rgb1555_to_565(p) })
+                        });
                     }
                     PIXEL_FORMAT_XRGB8888 => {
                         let s = s as *const u32;
-                        let d = d as *mut u32;
-                        for x in 0..width as usize {
-                            d.add(x).write_unaligned(xrgb8888_to_rgbx(s.add(x).read_unaligned()));
-                        }
+                        write_row32(d as *mut u32, width as usize, m, |x| xrgb8888_to_rgbx(s.add(x).read_unaligned()));
                     }
-                    PIXEL_FORMAT_0RGB1555 => {
+                    PIXEL_FORMAT_RGB565 | PIXEL_FORMAT_0RGB1555 => {
                         let s = s as *const u16;
-                        let d = d as *mut u16;
-                        for x in 0..width as usize {
-                            d.add(x).write_unaligned(rgb1555_to_565(s.add(x).read_unaligned()));
-                        }
+                        let is565 = pixel_format == PIXEL_FORMAT_RGB565;
+                        write_row16(d as *mut u16, width as usize, m, |x| {
+                            let p = s.add(x).read_unaligned();
+                            if is565 { p } else { rgb1555_to_565(p) }
+                        });
                     }
                     _ => {}
                 }
+                // Ampliado: as outras m-1 linhas são cópia da primeira.
+                for k in 1..m {
+                    core::ptr::copy_nonoverlapping(d, d.add(k * dst_stride), fw * bpp);
+                }
             }
             ANativeWindow_unlockAndPost(self.ptr);
+        }
+    }
+}
+
+/// Uma linha de pixels de 32 bits, cada um repetido `m` vezes.
+///
+/// # Safety
+/// `d` aponta pra `width * m` pixels graváveis.
+#[cfg(target_os = "android")]
+#[inline]
+unsafe fn write_row32(d: *mut u32, width: usize, m: usize, mut pixel: impl FnMut(usize) -> u32) {
+    for x in 0..width {
+        let p = pixel(x);
+        for k in 0..m {
+            // SAFETY: dentro da linha, pelo contrato da função.
+            unsafe { d.add(x * m + k).write_unaligned(p) };
+        }
+    }
+}
+
+/// Como [`write_row32`], pra pixels de 16 bits.
+///
+/// # Safety
+/// `d` aponta pra `width * m` pixels graváveis.
+#[cfg(target_os = "android")]
+#[inline]
+unsafe fn write_row16(d: *mut u16, width: usize, m: usize, mut pixel: impl FnMut(usize) -> u16) {
+    for x in 0..width {
+        let p = pixel(x);
+        for k in 0..m {
+            // SAFETY: idem.
+            unsafe { d.add(x * m + k).write_unaligned(p) };
         }
     }
 }
@@ -135,6 +181,57 @@ impl Drop for Window {
         // SAFETY: referência obtida em from_surface.
         unsafe { ANativeWindow_release(self.ptr) };
     }
+}
+
+/// Retângulo (x, y, largura, altura) da imagem `w`x`h` numa tela
+/// `screen_w`x`screen_h`, centralizado, conforme o [`Scale`].
+pub fn place(w: u32, h: u32, screen_w: u32, screen_h: u32, scale: Scale) -> (i32, i32, i32, i32) {
+    if w == 0 || h == 0 || screen_w == 0 || screen_h == 0 {
+        return (0, 0, screen_w as i32, screen_h as i32);
+    }
+    match scale {
+        Scale::Stretch => (0, 0, screen_w as i32, screen_h as i32),
+        Scale::Integer if (screen_w / w).min(screen_h / h) >= 1 => {
+            let k = (screen_w / w).min(screen_h / h);
+            let (vw, vh) = ((w * k) as i32, (h * k) as i32);
+            ((screen_w as i32 - vw) / 2, (screen_h as i32 - vh) / 2, vw, vh)
+        }
+        // Tela menor que a imagem: inteiro não cabe, então ajusta.
+        _ => crate::gl::fit(w, h, screen_w, screen_h),
+    }
+}
+
+/// Buffer da janela pro caminho por software: tamanho total, onde o frame
+/// fica e o fator `m` de ampliação dele (1 sem pixels nítidos).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Layout {
+    pub buf_w: u32,
+    pub buf_h: u32,
+    pub x0: u32,
+    pub y0: u32,
+    pub m: u32,
+}
+
+/// Maior lado do frame ampliado: acima disso o custo de CPU não compensa.
+const MAX_SHARP: u32 = 2048;
+
+/// O buffer inteiro cobre a tela; o frame (ampliado `m` vezes) cobre o
+/// retângulo de [`place`]. O compositor escala o buffer pra tela.
+pub fn cpu_layout(w: u32, h: u32, screen_w: u32, screen_h: u32, view: View) -> Layout {
+    let (x, y, vw, vh) = place(w, h, screen_w, screen_h, view.scale);
+    let (vw, vh) = (vw.max(1) as u32, vh.max(1) as u32);
+    let mut m = if view.sharp { (vw / w).min(vh / h).clamp(1, 8) } else { 1 };
+    while m > 1 && (w * m > MAX_SHARP || h * m > MAX_SHARP) {
+        m -= 1;
+    }
+    let (fw, fh) = (w * m, h * m);
+    // Pixels do buffer por pixel da tela, em cada eixo.
+    let (kx, ky) = (fw as f64 / vw as f64, fh as f64 / vh as f64);
+    let buf_w = ((screen_w as f64 * kx).round() as u32).max(fw);
+    let buf_h = ((screen_h as f64 * ky).round() as u32).max(fh);
+    let x0 = ((x as f64 * kx).round() as u32).min(buf_w - fw);
+    let y0 = ((y as f64 * ky).round() as u32).min(buf_h - fh);
+    Layout { buf_w, buf_h, x0, y0, m }
 }
 
 /// Tamanho do buffer (frame + tarjas) com a proporção da tela.
@@ -191,6 +288,39 @@ mod tests {
     #[test]
     fn letterbox_same_aspect_has_no_bars() {
         assert_eq!(letterbox(320, 240, 1600, 1200), (320, 240));
+    }
+
+    #[test]
+    fn fit_layout_matches_letterbox() {
+        // GBA numa tela 2400x1080, sem nitidez: o mesmo buffer de antes.
+        let l = cpu_layout(240, 160, 2400, 1080, View::default());
+        assert_eq!((l.buf_w, l.buf_h, l.m), (356, 160, 1));
+        assert_eq!((l.x0, l.y0), (58, 0));
+    }
+
+    #[test]
+    fn integer_and_stretch_places() {
+        // 240x160 cabe 6x em 2400x1080 (1440x960), centralizado.
+        assert_eq!(place(240, 160, 2400, 1080, Scale::Integer), (480, 60, 1440, 960));
+        assert_eq!(place(240, 160, 2400, 1080, Scale::Stretch), (0, 0, 2400, 1080));
+        // Tela menor que a imagem: inteiro vira ajustar.
+        assert_eq!(place(640, 480, 320, 240, Scale::Integer), (0, 0, 320, 240));
+    }
+
+    #[test]
+    fn sharp_layout_upscales_the_frame() {
+        let l = cpu_layout(240, 160, 2400, 1080, View { scale: Scale::Integer, sharp: true });
+        // Fator 6 cobre a área inteira: o buffer vira a tela, 1:1.
+        assert_eq!(l, Layout { buf_w: 2400, buf_h: 1080, x0: 480, y0: 60, m: 6 });
+        let l = cpu_layout(240, 160, 2400, 1080, View { scale: Scale::Fit, sharp: true });
+        assert_eq!(l.m, 6);
+        assert!(l.x0 + 240 * 6 <= l.buf_w && l.y0 + 160 * 6 <= l.buf_h);
+        // Frame grande não passa do limite.
+        let l = cpu_layout(1024, 768, 3200, 1440, View { scale: Scale::Fit, sharp: true });
+        assert!(1024 * l.m <= MAX_SHARP && l.m >= 1);
+        // Esticar: o frame é o buffer todo.
+        let l = cpu_layout(256, 224, 2400, 1080, View { scale: Scale::Stretch, sharp: false });
+        assert_eq!(l, Layout { buf_w: 256, buf_h: 224, x0: 0, y0: 0, m: 1 });
     }
 
     #[test]

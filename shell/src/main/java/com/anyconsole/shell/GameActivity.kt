@@ -40,6 +40,9 @@ import com.anyconsole.shell.game.OptionsState
 import com.anyconsole.shell.game.PadMapping
 import com.anyconsole.shell.game.PadState
 import com.anyconsole.shell.game.SaveStates
+import com.anyconsole.shell.settings.AppSettings
+import com.anyconsole.shell.settings.GameOverrides
+import com.anyconsole.shell.settings.GameView
 import com.anyconsole.shell.touch.TouchControlsView
 import com.anyconsole.shell.touch.TouchSettings
 import com.anyconsole.shell.ui.theme.AnyConsoleTheme
@@ -89,6 +92,11 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     }
     private val states by lazy { SaveStates(java.io.File(filesDir, "states"), intent.data.toString(), coreKey) }
     private val coreOptions by lazy { CoreOptionStore(this, coreKey) }
+    /** O jogo (mesmo id da biblioteca: o endereço da ROM). */
+    private val gameId by lazy { intent.data.toString() }
+    /** Opções do core só deste jogo, por cima de [coreOptions]. */
+    private val gameCoreOptions by lazy { CoreOptionStore(this, coreKey, gameId) }
+    private val appSettings by lazy { AppSettings(this) }
     private val touchSettings by lazy { TouchSettings(this) }
     private val padMapping by lazy { PadMapping(this) }
     /** keyCode -> bit do controle físico ([PadMapping]). */
@@ -147,7 +155,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 menuView.visibility = View.VISIBLE
             }
             // Com controle físico conectado, o da tela começa escondido; volta no primeiro toque.
-            visibility = if (hasGamepad()) View.GONE else View.VISIBLE
+            visibility = if (appSettings.autoHideTouch && hasGamepad()) View.GONE else View.VISIBLE
         }
         menuView = ComposeView(this).apply {
             visibility = View.GONE
@@ -257,6 +265,24 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
     }
 
+    /** Muda imagem pra todos os jogos ou só pra este ([OptionsState.perGame]) e aplica na hora. */
+    private fun setView(view: GameView) {
+        if (options.perGame) {
+            val o = appSettings.overrides(gameId)
+            appSettings.setOverrides(gameId, GameOverrides(view.scale, view.sharp, o.sound))
+        } else {
+            appSettings.view = appSettings.view.copy(scale = view.scale, sharp = view.sharp)
+        }
+        options = options.copy(view = view)
+        onCore { applyView(it, view) }
+    }
+
+    /** Só a imagem: o som vale a partir do próximo jogo. */
+    private fun applyView(c: ICore, view: GameView) {
+        if (apiVersion < 2) return
+        for ((key, value) in view.options()) if (key != ICore.OPTION_AUDIO) c.setOption(key, value)
+    }
+
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 
     private val menuActions = object : GameMenuActions {
@@ -308,7 +334,12 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         override fun exit() = finish()
 
         override fun openOptions() {
-            options = OptionsState(opacity = touchSettings.opacity, haptics = touchSettings.haptics)
+            options = OptionsState(
+                opacity = touchSettings.opacity,
+                haptics = touchSettings.haptics,
+                view = appSettings.viewFor(gameId),
+                perGame = !appSettings.overrides(gameId).isEmpty || gameCoreOptions.saved().isNotEmpty(),
+            )
             menuPage = MenuPage.OPTIONS
             refreshCoreOptions()
         }
@@ -316,7 +347,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         override fun back() = menuBack()
 
         override fun setCoreOption(key: String, value: String) {
-            coreOptions.put(key, value)
+            (if (options.perGame) gameCoreOptions else coreOptions).put(key, value)
             // Mostra já; a lista volta do core com o valor que ele aceitou.
             options = options.copy(core = options.core?.map { if (it.key == key) it.copy(value = value) else it })
             onCore { it.setOption(key, value) }
@@ -324,8 +355,33 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
 
         override fun resetCoreOptions() {
-            coreOptions.clear()
+            (if (options.perGame) gameCoreOptions else coreOptions).clear()
             toast(getString(R.string.options_core_reset_done))
+        }
+
+        override fun cycleScale() = setView(options.view.copy(scale = options.view.scale.next()))
+
+        override fun toggleSharp() = setView(options.view.copy(sharp = !options.view.sharp))
+
+        override fun setPerGame(perGame: Boolean) {
+            if (perGame == options.perGame) return
+            if (perGame) {
+                options = options.copy(perGame = true)
+                return
+            }
+            // Volta pras opções gerais: apaga o que o jogo mudou e reaplica o geral.
+            val gameKeys = gameCoreOptions.saved().keys
+            appSettings.clearOverrides(gameId)
+            gameCoreOptions.clear()
+            val view = appSettings.view
+            options = options.copy(perGame = false, view = view)
+            val global = coreOptions.saved()
+            onCore { c ->
+                applyView(c, view)
+                for (key in gameKeys) global[key]?.let { c.setOption(key, it) }
+            }
+            refreshCoreOptions()
+            toast(getString(R.string.game_restored))
         }
 
         override fun cycleOpacity() {
@@ -403,8 +459,11 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 intent.getStringExtra(EXTRA_RUNTIME)?.let { c.setOption(ICore.OPTION_RUNTIME_CORE, it) }
                 if (version >= 2) {
                     displayName(rom)?.let { c.setOption(ICore.OPTION_ROM_NAME, it) }
-                    // O que o usuário escolheu nas opções deste core (ganha dos padrões do plugin).
-                    for ((key, value) in coreOptions.saved()) c.setOption(key, value)
+                    // Imagem e som deste jogo (core antigo ignora).
+                    for ((key, value) in appSettings.viewFor(gameId).options()) c.setOption(key, value)
+                    // O que o usuário escolheu nas opções deste core (ganha dos padrões do
+                    // plugin), e por cima o que mudou só pra este jogo.
+                    for ((key, value) in coreOptions.saved() + gameCoreOptions.saved()) c.setOption(key, value)
                 }
                 val extras = extraFiles()
                 if (extras.isNotEmpty() && version < 3) {
@@ -501,7 +560,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     /** Controle físico em uso: o da tela sai da frente. */
     private fun physicalInput(event: android.view.InputEvent) {
         val fromPad = event.isFromSource(InputDevice.SOURCE_GAMEPAD) || event.isFromSource(InputDevice.SOURCE_JOYSTICK)
-        if (fromPad && touchControls.visibility == View.VISIBLE) {
+        if (fromPad && appSettings.autoHideTouch && touchControls.visibility == View.VISIBLE) {
             touchControls.release()
             touchControls.visibility = View.GONE
         }

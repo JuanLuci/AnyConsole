@@ -269,7 +269,7 @@ fun AppRoot() {
                         )
                     }
                     Destination.Cores -> CoresScreen(cores, onRescan = { cores = CoreRegistry.query(context) })
-                    Destination.Settings -> SettingsScreen(onMessage = toast::show, primaryFocus = primaryFocus)
+                    Destination.Settings -> SettingsScreen(games = games, onMessage = toast::show, primaryFocus = primaryFocus)
                 }
             }
         }

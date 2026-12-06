@@ -494,7 +494,8 @@ fn emu_loop() {
         };
         if let Some(hw) = hw.as_mut() {
             // Com o lock da janela: o shell não troca a Surface no meio do desenho.
-            hw.present(lock(&IO.window).as_ref());
+            let view = with_options(|o| o.view);
+            hw.present(lock(&IO.window).as_ref(), view);
         }
         flush_pending_audio();
 
@@ -603,8 +604,9 @@ unsafe extern "C" fn video_refresh(data: *const c_void, width: c_uint, height: c
         hw::frame_ready(width, height);
         return;
     }
+    let view = with_options(|o| o.view);
     if let Some(window) = lock(&IO.window).as_mut() {
-        window.present(data, width, height, pitch, IO.pixel_format.load(Relaxed));
+        window.present(data, width, height, pitch, IO.pixel_format.load(Relaxed), view);
     }
 }
 

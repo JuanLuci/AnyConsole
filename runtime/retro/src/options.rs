@@ -10,6 +10,26 @@
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 
+/// Como a imagem ocupa a tela (`anyconsole.scale`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Scale {
+    /// O maior tamanho que cabe, mantendo a proporção (tarjas nas sobras).
+    #[default]
+    Fit,
+    /// O maior múltiplo inteiro do tamanho original que cabe.
+    Integer,
+    /// A tela inteira, sem manter a proporção.
+    Stretch,
+}
+
+/// Apresentação da imagem: tamanho e filtro (`anyconsole.filter`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct View {
+    pub scale: Scale,
+    /// Pixels nítidos (vizinho mais próximo) em vez de suavizados.
+    pub sharp: bool,
+}
+
 /// Variável declarada pelo core: "Descrição; valor1|valor2|...".
 struct Variable {
     /// O texto antes do "; " (ex.: "Pular a BIOS").
@@ -31,6 +51,8 @@ pub struct Options {
     /// shell: pra cores que abrem a pasta do jogo por fora da VFS (o DOSBox
     /// Pure monta a pasta como drive C: com o sistema de arquivos normal).
     pub copy_rom: bool,
+    /// Tamanho e filtro da imagem; valem na hora.
+    pub view: View,
     /// Valores pedidos pelo shell pra variáveis do core.
     overrides: HashMap<String, String>,
     declared: HashMap<String, Variable>,
@@ -50,6 +72,7 @@ impl Default for Options {
             capture: false,
             rom_name: None,
             copy_rom: false,
+            view: View::default(),
             overrides: HashMap::new(),
             declared: HashMap::new(),
             order: Vec::new(),
@@ -72,6 +95,14 @@ impl Options {
             "anyconsole.capture" => self.capture = on(value),
             "anyconsole.rom_name" => self.rom_name = Some(value.to_owned()).filter(|v| !v.is_empty()),
             "anyconsole.copy_rom" => self.copy_rom = on(value),
+            "anyconsole.scale" => {
+                self.view.scale = match value.trim() {
+                    "integer" => Scale::Integer,
+                    "stretch" => Scale::Stretch,
+                    _ => Scale::Fit,
+                }
+            }
+            "anyconsole.filter" => self.view.sharp = value.trim() == "sharp",
             _ if key.starts_with("anyconsole.") => {} // chave futura do contrato
             _ => {
                 self.overrides.insert(key.to_owned(), value.to_owned());
@@ -218,6 +249,13 @@ mod tests {
         assert!(!o.copy_rom);
         o.set("anyconsole.copy_rom", "on");
         assert!(o.copy_rom && !o.take_updated());
+        assert_eq!(o.view, View::default());
+        o.set("anyconsole.scale", "integer");
+        o.set("anyconsole.filter", "sharp");
+        assert_eq!(o.view, View { scale: Scale::Integer, sharp: true });
+        o.set("anyconsole.scale", "?");
+        assert_eq!(o.view.scale, Scale::Fit);
+        assert!(!o.take_updated());
     }
 
     #[test]

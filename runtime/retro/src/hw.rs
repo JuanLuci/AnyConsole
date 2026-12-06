@@ -270,7 +270,7 @@ impl Hw {
 
     /// Depois do retro_run: se saiu frame novo, desenha na janela e troca o
     /// buffer. `window` é a da sessão, com o lock dela seguro pelo chamador.
-    pub fn present(&mut self, window: Option<&Window>) {
+    pub fn present(&mut self, window: Option<&Window>, view: crate::options::View) {
         let Some((w, h)) = take_frame() else { return };
         let Some(win) = window else { return };
         let (w, h) = (w.min(self.fbo.width), h.min(self.fbo.height));
@@ -285,7 +285,8 @@ impl Hw {
             eglQuerySurface(self.display, ws.surface, EGL_WIDTH, &mut sw);
             eglQuerySurface(self.display, ws.surface, EGL_HEIGHT, &mut sh);
             let (sw, sh) = (sw.max(1) as u32, sh.max(1) as u32);
-            let (x, y, vw, vh) = if win.capture() { (0, 0, sw as i32, sh as i32) } else { gl::fit(w, h, sw, sh) };
+            let (x, y, vw, vh) =
+                if win.capture() { (0, 0, sw as i32, sh as i32) } else { crate::video::place(w, h, sw, sh, view.scale) };
 
             // O estado é do core: deixa só o que o desenho precisa.
             (gl.bind_framebuffer)(gl::FRAMEBUFFER, 0);
@@ -307,6 +308,9 @@ impl Hw {
             (draw.bind_vertex_array)(self.vao);
             (draw.active_texture)(gl::TEXTURE0);
             (gl.bind_texture)(gl::TEXTURE_2D, self.fbo.texture);
+            let filter = if view.sharp { gl::NEAREST } else { gl::LINEAR };
+            (gl.tex_parameteri)(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, filter);
+            (gl.tex_parameteri)(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, filter);
             (draw.bind_sampler)(0, 0);
             (draw.draw_arrays)(gl::TRIANGLE_STRIP, 0, 4);
             (gl.bind_texture)(gl::TEXTURE_2D, 0);

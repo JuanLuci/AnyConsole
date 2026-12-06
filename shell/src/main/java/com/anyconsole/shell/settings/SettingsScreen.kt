@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -29,8 +31,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.anyconsole.shell.R
+import com.anyconsole.shell.game.CoreOptionStore
 import com.anyconsole.shell.game.PadMapping
 import com.anyconsole.shell.game.padLabel
+import com.anyconsole.shell.library.Consoles
+import com.anyconsole.shell.library.Game
 import com.anyconsole.shell.touch.TouchSettings
 import com.anyconsole.shell.ui.appearance.ThemeScreen
 import com.anyconsole.shell.ui.components.AcButton
@@ -40,15 +45,20 @@ import com.anyconsole.shell.ui.theme.AcTheme
 import com.anyconsole.shell.ui.theme.ThemeStore
 import kotlin.math.roundToInt
 
+private enum class SettingsTab { GENERAL, CONTROLS, GAMES }
+
 /**
- * Opções do app, no menu inicial: tema (abre a tela de paletas), controle na
- * tela e controle físico. O que depende do jogo (opções do core, posição dos
- * botões) fica no menu do jogo.
+ * Opções do app, no menu inicial, em abas: Geral (tema, imagem, som),
+ * Controles (na tela e físico) e Jogos (o que cada jogo muda por cima). O
+ * que depende do core (opções dele, posição dos botões) fica no menu do jogo.
  */
 @Composable
-fun SettingsScreen(onMessage: (String) -> Unit, primaryFocus: FocusRequester?) {
+fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus: FocusRequester?) {
     val context = LocalContext.current
     var showTheme by rememberSaveable { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableStateOf(SettingsTab.GENERAL) }
+    var gameId by rememberSaveable { mutableStateOf<String?>(null) }
+
     if (showTheme) {
         BackHandler { showTheme = false }
         Column(Modifier.fillMaxSize()) {
@@ -61,15 +71,28 @@ fun SettingsScreen(onMessage: (String) -> Unit, primaryFocus: FocusRequester?) {
         }
         return
     }
+    games.firstOrNull { it.id == gameId }?.let { game ->
+        BackHandler { gameId = null }
+        GamePage(game, onBack = { gameId = null }, onMessage = onMessage, primaryFocus = primaryFocus)
+        return
+    }
 
+    val settings = remember { AppSettings(context) }
     val touch = remember { TouchSettings(context) }
     val pad = remember { PadMapping(context) }
+    var view by remember { mutableStateOf(settings.view) }
+    var autoHide by remember { mutableStateOf(settings.autoHideTouch) }
     var opacity by remember { mutableStateOf(touch.opacity) }
     var haptics by remember { mutableStateOf(touch.haptics) }
     var keys by remember { mutableStateOf(pad.map()) }
     var capturing by remember { mutableStateOf<Int?>(null) }
     val theme = remember { ThemeStore.get(context) }
     val c = AcTheme.colors
+
+    fun setView(v: GameView) {
+        settings.view = v
+        view = v
+    }
 
     LazyColumn(
         Modifier
@@ -96,87 +119,236 @@ fun SettingsScreen(onMessage: (String) -> Unit, primaryFocus: FocusRequester?) {
                 Text(stringResource(R.string.settings_subtitle), style = AcTheme.type.body, color = c.textSecondary)
             }
         }
-
-        item(key = "appearance") { SectionTitle(stringResource(R.string.settings_appearance)) }
-        item(key = "theme") {
-            Row(Modifier.widthIn(max = 720.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.settings_theme), style = AcTheme.type.body, color = c.text)
-                    Text(theme.state.value.active.name, style = AcTheme.type.label, color = c.textSecondary)
+        item(key = "tabs") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (t in SettingsTab.entries) {
+                    val label = when (t) {
+                        SettingsTab.GENERAL -> R.string.settings_tab_general
+                        SettingsTab.CONTROLS -> R.string.settings_tab_controls
+                        SettingsTab.GAMES -> R.string.settings_tab_games
+                    }
+                    AcButton(
+                        stringResource(label),
+                        onClick = { tab = t; capturing = null },
+                        style = if (t == tab) AcButtonStyle.Primary else AcButtonStyle.Secondary,
+                        focusRequester = if (t == SettingsTab.GENERAL) primaryFocus else null,
+                    )
                 }
-                AcButton(
-                    stringResource(R.string.settings_open),
-                    icon = AcIcons.Palette,
-                    onClick = { showTheme = true },
-                    style = AcButtonStyle.Primary,
-                    focusRequester = primaryFocus,
-                )
             }
         }
 
-        item(key = "touch") { SectionTitle(stringResource(R.string.options_touch)) }
-        item(key = "opacity") {
-            Setting(stringResource(R.string.options_opacity), "${(opacity * 100).roundToInt()}%") {
-                touch.opacity = touch.nextOpacity()
-                opacity = touch.opacity
-            }
-        }
-        item(key = "haptics") {
-            Setting(
-                stringResource(R.string.options_haptics),
-                stringResource(if (haptics) R.string.options_on else R.string.options_off),
-            ) {
-                touch.haptics = !touch.haptics
-                haptics = touch.haptics
-            }
-        }
-
-        item(key = "pad") {
-            Column {
-                SectionTitle(stringResource(R.string.options_pad_remap))
-                Text(stringResource(R.string.pad_hint), style = AcTheme.type.label, color = c.textSecondary)
-            }
-        }
-        for (bit in PadMapping.BUTTONS) {
-            item(key = "pad/$bit") {
-                val key = keys.entries.firstOrNull { it.value == bit }?.key
-                val value = when {
-                    capturing == bit -> stringResource(R.string.pad_press)
-                    key == null -> stringResource(R.string.pad_none)
-                    else -> PadMapping.keyName(key)
+        when (tab) {
+            SettingsTab.GENERAL -> {
+                item(key = "appearance") { SectionTitle(stringResource(R.string.settings_appearance)) }
+                item(key = "theme") {
+                    Row(Modifier.widthIn(max = 720.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.settings_theme), style = AcTheme.type.body, color = c.text)
+                            Text(theme.state.value.active.name, style = AcTheme.type.label, color = c.textSecondary)
+                        }
+                        AcButton(stringResource(R.string.settings_open), icon = AcIcons.Palette, onClick = { showTheme = true })
+                    }
                 }
-                Setting(padLabel(bit), value) { capturing = bit }
+                item(key = "image") { SectionTitle(stringResource(R.string.settings_image)) }
+                item(key = "scale") {
+                    Setting(stringResource(R.string.settings_scale), scaleLabel(view.scale)) { setView(view.copy(scale = view.scale.next())) }
+                }
+                item(key = "pixels") {
+                    Setting(stringResource(R.string.settings_pixels), pixelsLabel(view.sharp)) { setView(view.copy(sharp = !view.sharp)) }
+                }
+                item(key = "sound") {
+                    Setting(stringResource(R.string.settings_sound), soundLabel(view.sound)) { setView(view.copy(sound = !view.sound)) }
+                }
+                item(key = "ingame") { Hint(stringResource(R.string.settings_ingame)) }
             }
-        }
-        item(key = "pad/reset") {
-            AcButton(stringResource(R.string.pad_reset), onClick = {
-                pad.reset()
-                keys = pad.map()
-                capturing = null
-            })
-        }
 
-        item(key = "ingame") {
-            Text(
-                stringResource(R.string.settings_ingame),
-                style = AcTheme.type.label,
-                color = c.textMuted,
-                modifier = Modifier.widthIn(max = 720.dp),
-            )
+            SettingsTab.CONTROLS -> {
+                item(key = "touch") { SectionTitle(stringResource(R.string.options_touch)) }
+                item(key = "opacity") {
+                    Setting(stringResource(R.string.options_opacity), "${(opacity * 100).roundToInt()}%") {
+                        touch.opacity = touch.nextOpacity()
+                        opacity = touch.opacity
+                    }
+                }
+                item(key = "haptics") {
+                    Setting(stringResource(R.string.options_haptics), stringResource(if (haptics) R.string.options_on else R.string.options_off)) {
+                        touch.haptics = !touch.haptics
+                        haptics = touch.haptics
+                    }
+                }
+                item(key = "autohide") {
+                    Setting(stringResource(R.string.settings_autohide), stringResource(if (autoHide) R.string.options_on else R.string.options_off)) {
+                        settings.autoHideTouch = !settings.autoHideTouch
+                        autoHide = settings.autoHideTouch
+                    }
+                }
+                padItems(keys, capturing, onCapture = { capturing = it }, onReset = {
+                    pad.reset()
+                    keys = pad.map()
+                    capturing = null
+                })
+            }
+
+            SettingsTab.GAMES -> gameItems(games, settings, onOpen = { gameId = it })
         }
     }
 }
+
+private fun LazyListScope.padItems(keys: Map<Int, Int>, capturing: Int?, onCapture: (Int) -> Unit, onReset: () -> Unit) {
+    item(key = "pad") {
+        Column {
+            SectionTitle(stringResource(R.string.options_pad_remap))
+            Text(stringResource(R.string.pad_hint), style = AcTheme.type.label, color = AcTheme.colors.textSecondary)
+        }
+    }
+    for (bit in PadMapping.BUTTONS) {
+        item(key = "pad/$bit") {
+            val key = keys.entries.firstOrNull { it.value == bit }?.key
+            val value = when {
+                capturing == bit -> stringResource(R.string.pad_press)
+                key == null -> stringResource(R.string.pad_none)
+                else -> PadMapping.keyName(key)
+            }
+            Setting(padLabel(bit), value) { onCapture(bit) }
+        }
+    }
+    item(key = "pad/reset") { AcButton(stringResource(R.string.pad_reset), onClick = onReset) }
+}
+
+private fun LazyListScope.gameItems(games: List<Game>, settings: AppSettings, onOpen: (String) -> Unit) {
+    item(key = "games/hint") { Hint(stringResource(R.string.settings_games_hint)) }
+    if (games.isEmpty()) {
+        item(key = "games/empty") { Hint(stringResource(R.string.settings_games_empty)) }
+        return
+    }
+    item(key = "games/own") {
+        // Lido uma vez por visita à aba: a página do jogo volta pra cá recriando a lista.
+        val context = LocalContext.current
+        val own = remember { settings.gamesWithOverrides() + CoreOptionStore.gamesWithOptions(context) }
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            for (g in games.sortedBy { it.title.lowercase() }) {
+                Setting(
+                    g.title,
+                    stringResource(if (g.id in own) R.string.game_own else R.string.game_general),
+                    detail = Consoles.get(g.console).shortName,
+                ) { onOpen(g.id) }
+            }
+        }
+    }
+}
+
+/** O que um jogo muda: cada campo passa por Padrão e pelos valores. */
+@Composable
+private fun GamePage(game: Game, onBack: () -> Unit, onMessage: (String) -> Unit, primaryFocus: FocusRequester?) {
+    val context = LocalContext.current
+    val settings = remember { AppSettings(context) }
+    val base = remember { settings.view }
+    var o by remember { mutableStateOf(settings.overrides(game.id)) }
+    var coreCount by remember { mutableIntStateOf(CoreOptionStore.countForGame(context, game.id)) }
+    val c = AcTheme.colors
+    val restored = stringResource(R.string.game_restored)
+
+    fun set(next: GameOverrides) {
+        settings.setOverrides(game.id, next)
+        o = next
+    }
+
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item(key = "back") { AcButton(stringResource(R.string.menu_back), onClick = onBack, focusRequester = primaryFocus) }
+        item(key = "title") {
+            Column {
+                Text(game.title, style = AcTheme.type.title, color = c.text)
+                Text(Consoles.get(game.console).fullName, style = AcTheme.type.label, color = c.textSecondary)
+            }
+        }
+        item(key = "image") { SectionTitle(stringResource(R.string.settings_image)) }
+        item(key = "scale") {
+            Setting(stringResource(R.string.settings_scale), value(o.scale, base.scale) { scaleLabel(it) }) {
+                set(o.copy(scale = cycle(o.scale, ImageScale.entries)))
+            }
+        }
+        item(key = "pixels") {
+            Setting(stringResource(R.string.settings_pixels), value(o.sharp, base.sharp) { pixelsLabel(it) }) {
+                set(o.copy(sharp = cycle(o.sharp, listOf(false, true))))
+            }
+        }
+        item(key = "sound") {
+            Setting(stringResource(R.string.settings_sound), value(o.sound, base.sound) { soundLabel(it) }) {
+                set(o.copy(sound = cycle(o.sound, listOf(true, false))))
+            }
+        }
+        item(key = "core") { SectionTitle(stringResource(R.string.options_core)) }
+        item(key = "core/count") {
+            Row(Modifier.widthIn(max = 720.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.game_core_count, coreCount), Modifier.weight(1f), style = AcTheme.type.body, color = c.text)
+                AcButton(stringResource(R.string.game_core_clear), enabled = coreCount > 0, onClick = {
+                    CoreOptionStore.clearGame(context, game.id)
+                    coreCount = 0
+                })
+            }
+        }
+        item(key = "core/hint") { Hint(stringResource(R.string.settings_ingame)) }
+        item(key = "restore") {
+            AcButton(stringResource(R.string.game_restore), style = AcButtonStyle.Danger, enabled = !o.isEmpty || coreCount > 0, onClick = {
+                settings.clearOverrides(game.id)
+                CoreOptionStore.clearGame(context, game.id)
+                o = GameOverrides()
+                coreCount = 0
+                onMessage(restored)
+            })
+        }
+    }
+}
+
+/** O valor do jogo, ou "Padrão (valor geral)". */
+@Composable
+private fun <T : Any> value(v: T?, default: T, label: @Composable (T) -> String): String =
+    if (v == null) stringResource(R.string.game_default_value, label(default)) else label(v)
+
+/** null (padrão) -> primeiro valor -> ... -> último -> null. */
+internal fun <T : Any> cycle(current: T?, values: List<T>): T? = when (current) {
+    null -> values.first()
+    values.last() -> null
+    else -> values[values.indexOf(current) + 1]
+}
+
+@Composable
+internal fun scaleLabel(scale: ImageScale): String = stringResource(
+    when (scale) {
+        ImageScale.FIT -> R.string.scale_fit
+        ImageScale.INTEGER -> R.string.scale_integer
+        ImageScale.STRETCH -> R.string.scale_stretch
+    },
+)
+
+@Composable
+internal fun pixelsLabel(sharp: Boolean): String = stringResource(if (sharp) R.string.pixels_sharp else R.string.pixels_smooth)
+
+@Composable
+internal fun soundLabel(on: Boolean): String = stringResource(if (on) R.string.sound_on else R.string.sound_off)
 
 @Composable
 private fun SectionTitle(text: String) {
     Text(text, style = AcTheme.type.label, color = AcTheme.colors.textSecondary, modifier = Modifier.padding(top = 8.dp))
 }
 
+@Composable
+private fun Hint(text: String) {
+    Text(text, style = AcTheme.type.label, color = AcTheme.colors.textMuted, modifier = Modifier.widthIn(max = 720.dp))
+}
+
 /** Nome à esquerda; o valor é um botão (passa pro próximo, ou começa a captura). */
 @Composable
-private fun Setting(label: String, value: String, onClick: () -> Unit) {
+private fun Setting(label: String, value: String, detail: String? = null, onClick: () -> Unit) {
     Row(Modifier.widthIn(max = 720.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(label, Modifier.weight(1f), style = AcTheme.type.body, color = AcTheme.colors.text)
+        Column(Modifier.weight(1f)) {
+            Text(label, style = AcTheme.type.body, color = AcTheme.colors.text)
+            if (detail != null) Text(detail, style = AcTheme.type.label, color = AcTheme.colors.textSecondary)
+        }
         AcButton(value, onClick = onClick)
     }
 }

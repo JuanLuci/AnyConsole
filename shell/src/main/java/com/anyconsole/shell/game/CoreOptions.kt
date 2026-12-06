@@ -26,14 +26,14 @@ data class CoreOption(val key: String, val desc: String, val value: String, val 
 
 /**
  * Valores que o usuário escolheu pras opções de um core, guardados por core
- * e reaplicados (setOption) antes de cada jogo dele.
+ * (ou por jogo e core, com [game]) e reaplicados (setOption) antes de cada
+ * jogo: primeiro os do core, depois os do jogo por cima.
  */
-class CoreOptionStore(private val prefs: SharedPreferences, core: String) {
+class CoreOptionStore(private val prefs: SharedPreferences, core: String, game: String? = null) {
 
-    constructor(context: Context, core: String) :
-        this(context.getSharedPreferences("core_options", Context.MODE_PRIVATE), core)
+    constructor(context: Context, core: String, game: String? = null) : this(prefsOf(context, game != null), core, game)
 
-    private val prefix = "$core\n"
+    private val prefix = if (game == null) "$core\n" else "$game\n$core\n"
 
     fun saved(): Map<String, String> = prefs.all
         .filterKeys { it.startsWith(prefix) }
@@ -47,5 +47,26 @@ class CoreOptionStore(private val prefs: SharedPreferences, core: String) {
         val edit = prefs.edit()
         prefs.all.keys.filter { it.startsWith(prefix) }.forEach(edit::remove)
         edit.apply()
+    }
+
+    companion object {
+        private fun prefsOf(context: Context, perGame: Boolean): SharedPreferences =
+            context.getSharedPreferences(if (perGame) "core_options_game" else "core_options", Context.MODE_PRIVATE)
+
+        /** Quantas opções de core o jogo guarda (de qualquer core). */
+        fun countForGame(context: Context, game: String): Int =
+            prefsOf(context, true).all.keys.count { it.startsWith("$game\n") }
+
+        /** Jogos com opção de core própria. */
+        fun gamesWithOptions(context: Context): Set<String> =
+            prefsOf(context, true).all.keys.map { it.substringBefore('\n') }.toSet()
+
+        /** Apaga as opções de core próprias do jogo, de todos os cores. */
+        fun clearGame(context: Context, game: String) {
+            val prefs = prefsOf(context, true)
+            val edit = prefs.edit()
+            prefs.all.keys.filter { it.startsWith("$game\n") }.forEach(edit::remove)
+            edit.apply()
+        }
     }
 }

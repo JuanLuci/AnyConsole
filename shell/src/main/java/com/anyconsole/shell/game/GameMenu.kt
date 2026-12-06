@@ -23,6 +23,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.anyconsole.core.ICore
 import com.anyconsole.shell.R
+import com.anyconsole.shell.settings.GameView
+import com.anyconsole.shell.settings.pixelsLabel
+import com.anyconsole.shell.settings.scaleLabel
 import com.anyconsole.shell.ui.components.AcButton
 import com.anyconsole.shell.ui.components.AcButtonStyle
 import com.anyconsole.shell.ui.theme.AcTheme
@@ -42,6 +45,10 @@ interface GameMenuActions {
     fun back()
     fun setCoreOption(key: String, value: String)
     fun resetCoreOptions()
+    fun cycleScale()
+    fun toggleSharp()
+    /** Liga/desliga "Só este jogo" (desligar apaga o que o jogo mudou). */
+    fun setPerGame(perGame: Boolean)
     fun cycleOpacity()
     fun toggleHaptics()
     fun editTouch()
@@ -69,6 +76,10 @@ data class OptionsState(
     val coreTooOld: Boolean = false,
     val opacity: Float = 1f,
     val haptics: Boolean = true,
+    /** Imagem e som valendo pra este jogo. */
+    val view: GameView = GameView(),
+    /** Mudanças de imagem e de opções do core vão só pra este jogo. */
+    val perGame: Boolean = false,
 )
 
 /**
@@ -135,6 +146,24 @@ private fun OptionsPage(options: OptionsState, actions: GameMenuActions, first: 
     val c = AcTheme.colors
     Text(stringResource(R.string.menu_options), style = AcTheme.type.title, color = c.text)
     AcButton(stringResource(R.string.menu_back), onClick = actions::back, style = AcButtonStyle.Primary, focusRequester = first)
+
+    Text(stringResource(R.string.options_scope), style = AcTheme.type.label, color = c.textSecondary)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        AcButton(
+            stringResource(R.string.options_scope_all),
+            onClick = { actions.setPerGame(false) },
+            style = if (options.perGame) AcButtonStyle.Secondary else AcButtonStyle.Primary,
+        )
+        AcButton(
+            stringResource(R.string.options_scope_game),
+            onClick = { actions.setPerGame(true) },
+            style = if (options.perGame) AcButtonStyle.Primary else AcButtonStyle.Secondary,
+        )
+    }
+
+    Text(stringResource(R.string.settings_image), style = AcTheme.type.label, color = c.textSecondary)
+    OptionRow(stringResource(R.string.settings_scale), scaleLabel(options.view.scale), actions::cycleScale)
+    OptionRow(stringResource(R.string.settings_pixels), pixelsLabel(options.view.sharp), actions::toggleSharp)
 
     Text(stringResource(R.string.options_touch), style = AcTheme.type.label, color = c.textSecondary)
     OptionRow(stringResource(R.string.options_opacity), "${(options.opacity * 100).roundToInt()}%", actions::cycleOpacity)

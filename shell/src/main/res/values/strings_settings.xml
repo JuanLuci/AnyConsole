@@ -3,9 +3,36 @@
 <resources>
     <string name="nav_options">Options</string>
     <string name="settings_title">Options</string>
-    <string name="settings_subtitle">Theme, on-screen controls and physical controller. They apply to every game.</string>
+    <string name="settings_subtitle">Image, sound, controls and what each game changes.</string>
     <string name="settings_appearance">Appearance</string>
     <string name="settings_theme">Theme</string>
     <string name="settings_open">Open</string>
     <string name="settings_ingame">Each core’s options and the position of the on-screen buttons are in the game menu: ≡ at the top of the controls, or Back while playing.</string>
+    <string name="settings_tab_general">General</string>
+    <string name="settings_tab_controls">Controls</string>
+    <string name="settings_tab_games">Games</string>
+    <string name="settings_image">Image</string>
+    <string name="settings_scale">Size</string>
+    <string name="scale_fit">Fit</string>
+    <string name="scale_integer">Integer</string>
+    <string name="scale_stretch">Stretch</string>
+    <string name="settings_pixels">Pixels</string>
+    <string name="pixels_smooth">Smooth</string>
+    <string name="pixels_sharp">Sharp</string>
+    <string name="settings_sound">Sound</string>
+    <string name="sound_on">On</string>
+    <string name="sound_off">Off</string>
+    <string name="settings_autohide">Hide when a controller is used</string>
+    <string name="settings_games_hint">Each game can change image, sound and core options. In the game menu, “This game only” does the same.</string>
+    <string name="settings_games_empty">No games in the library yet.</string>
+    <string name="game_general">General options</string>
+    <string name="game_own">Own options</string>
+    <string name="game_default_value">Default (%1$s)</string>
+    <string name="game_core_count">Own core options: %1$d</string>
+    <string name="game_core_clear">Clear</string>
+    <string name="game_restore">Restore all to default</string>
+    <string name="game_restored">This game uses the general options again</string>
+    <string name="options_scope">Save for</string>
+    <string name="options_scope_all">All games</string>
+    <string name="options_scope_game">This game only</string>
 </resources>
