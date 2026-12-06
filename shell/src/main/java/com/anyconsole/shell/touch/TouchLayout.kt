@@ -45,7 +45,8 @@ object TouchLayout {
     }
 
     private fun shoulders(console: String): List<Face> = when (console) {
-        "gba", "snes", "nds", "psp", "dos" -> listOf(Face("L", ICore.BUTTON_L1), Face("R", ICore.BUTTON_R1))
+        "gba", "snes", "nds", "psp", "dos", "n64", "gc", "wii", "saturn", "dc" ->
+            listOf(Face("L", ICore.BUTTON_L1), Face("R", ICore.BUTTON_R1))
         "ps1", "psx", "ps2" -> listOf(
             Face("L1", ICore.BUTTON_L1), Face("R1", ICore.BUTTON_R1), Face("L2", ICore.BUTTON_L2), Face("R2", ICore.BUTTON_R2),
         )
@@ -53,7 +54,7 @@ object TouchLayout {
     }
 
     /** Console sem Select (o Start basta). */
-    private fun hasSelect(console: String) = console !in setOf("sms", "gg", "md", "a2600")
+    private fun hasSelect(console: String) = console !in setOf("sms", "gg", "md", "a2600", "n64", "gc", "saturn", "dc")
 
     /**
      * Controles pra uma tela de [w] x [h] pixels, com [dp] pixels por dp.

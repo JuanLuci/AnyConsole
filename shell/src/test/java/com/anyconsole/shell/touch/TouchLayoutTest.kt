@@ -26,7 +26,7 @@ class TouchLayoutTest {
 
     @Test
     fun everythingFitsOnScreenAndNothingOverlaps() {
-        for (console in listOf("nes", "gba", "snes", "md", "ps1", "nds", "sms", "pce", "a2600", "dos", "")) {
+        for (console in listOf("nes", "gba", "snes", "md", "ps1", "ps2", "nds", "sms", "pce", "a2600", "dos", "n64", "gc", "saturn", "dc", "")) {
             for ((cw, ch) in listOf(w to h, h to w, 1280f to 720f)) {
                 val cs = TouchLayout.layout(console, cw, ch, dp)
                 for (c in cs) {
