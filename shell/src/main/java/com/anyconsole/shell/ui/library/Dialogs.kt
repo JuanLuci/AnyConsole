@@ -40,7 +40,10 @@ import java.util.Date
 fun GameDetailsDialog(
     game: Game,
     core: CoreInfo?,
+    /** Há um ponto salvo ao sair: o botão principal continua dele. */
+    canContinue: Boolean,
     onPlay: () -> Unit,
+    onFromStart: () -> Unit,
     onRemove: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -55,7 +58,13 @@ fun GameDetailsDialog(
         InfoLine(stringResource(R.string.details_added), DateFormat.getMediumDateFormat(context).format(Date(game.addedAt)))
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            AcButton(stringResource(R.string.action_play), onClick = onPlay, icon = AcIcons.Play, style = AcButtonStyle.Primary)
+            AcButton(
+                stringResource(if (canContinue) R.string.action_continue else R.string.action_play),
+                onClick = onPlay,
+                icon = AcIcons.Play,
+                style = AcButtonStyle.Primary,
+            )
+            if (canContinue) AcButton(stringResource(R.string.action_from_start), onClick = onFromStart)
             AcButton(stringResource(R.string.action_close), onClick = onDismiss)
             Spacer(Modifier.weight(1f))
             AcButton(stringResource(R.string.action_remove), onClick = onRemove, icon = AcIcons.Trash, style = AcButtonStyle.Danger)

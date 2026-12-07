@@ -150,6 +150,11 @@ class AppSettings(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean("autohide_touch", true)
         set(v) = prefs.edit().putBoolean("autohide_touch", v).apply()
 
+    /** Salvar ao sair e continuar de onde parou ao abrir o jogo. */
+    var autoSave: Boolean
+        get() = prefs.getBoolean("auto_save", true)
+        set(v) = prefs.edit().putBoolean("auto_save", v).apply()
+
     /** Fita de voltar no tempo (usa memória e um pouco de processamento). */
     var rewind: Boolean
         get() = prefs.getBoolean("rewind", false)

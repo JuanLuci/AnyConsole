@@ -29,6 +29,57 @@ class SaveStatesTest {
         assertNull(s.load(0))
     }
 
+    /** Core de mentira da API 5 (estado pela chamada binder): devolve [state] e guarda o que carregou. */
+    private class FakeCore(var state: ByteArray) : com.anyconsole.core.ICore.Default() {
+        var loaded: ByteArray? = null
+        override fun saveState(): ByteArray = state
+        override fun loadState(state: ByteArray?) {
+            loaded = state
+        }
+    }
+
+    @Test
+    fun desfazerSalvarVoltaOSlot() {
+        val s = SaveStates(tmp.root, "jogo", "core")
+        s.save(0, byteArrayOf(1))
+        val core = FakeCore(byteArrayOf(2))
+        assertTrue(s.saveFrom(core, 5, 0))
+        assertArrayEquals(byteArrayOf(2), s.load(0))
+        s.undo(core, 5, SaveStates.Undo.Save(0))
+        assertArrayEquals(byteArrayOf(1), s.load(0))
+        // Slot que estava vazio: desfazer apaga.
+        assertTrue(s.saveFrom(core, 5, 3))
+        s.undo(core, 5, SaveStates.Undo.Save(3))
+        assertNull(s.load(3))
+    }
+
+    @Test
+    fun desfazerCarregarVoltaProAntes() {
+        val s = SaveStates(tmp.root, "jogo", "core")
+        s.save(1, byteArrayOf(7))
+        val core = FakeCore(byteArrayOf(5))
+        assertTrue(s.loadInto(core, 5, 1))
+        assertArrayEquals(byteArrayOf(7), core.loaded)
+        assertTrue(s.undo(core, 5, SaveStates.Undo.Load))
+        assertArrayEquals(byteArrayOf(5), core.loaded)
+    }
+
+    @Test
+    fun automaticoSalvaECarrega() {
+        val s = SaveStates(tmp.root, "jogo", "core")
+        val core = FakeCore(byteArrayOf(4, 2))
+        assertTrue(!s.hasAuto())
+        assertTrue(!s.loadAuto(core, 5))
+        assertTrue(s.saveAuto(core, 5))
+        assertTrue(s.hasAuto())
+        assertTrue(s.loadAuto(core, 5))
+        assertArrayEquals(byteArrayOf(4, 2), core.loaded)
+        // O automático não ocupa slot.
+        assertTrue(s.slots().all { it.empty })
+        assertEquals("a/b", SaveStates.coreKey(null, "a", "b"))
+        assertEquals("mgba", SaveStates.coreKey("mgba", "a", "b"))
+    }
+
     @Test
     fun eachCoreHasItsOwnStates() {
         // Estado de um core não abre em outro: chaves diferentes.

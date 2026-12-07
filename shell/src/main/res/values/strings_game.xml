@@ -25,6 +25,15 @@
     <string name="options_fps">FPS counter</string>
     <string name="options_fps_on">On</string>
     <string name="options_fps_off">Off</string>
+    <string name="menu_undo_load">Undo load</string>
+    <string name="menu_undo_save">Undo save in slot %1$d</string>
+    <string name="menu_undone">Undone</string>
+    <string name="menu_undo_failed">Couldn’t undo</string>
+    <string name="menu_screenshot">Screenshot</string>
+    <string name="menu_screenshot_saved">Saved in Pictures/AnyConsole</string>
+    <string name="menu_screenshot_failed">Couldn’t take the screenshot</string>
+    <string name="game_resumed">Continuing where you left off</string>
+    <string name="game_resume_failed">Couldn’t continue where you left off: starting from the beginning</string>
     <string name="menu_discs">Change disc</string>
     <string name="discs_hint">The game goes on with the chosen disc in the drive.</string>
     <string name="discs_n">Disc %1$d</string>

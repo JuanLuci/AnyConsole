@@ -6,6 +6,7 @@
     <string name="nav_add">Add</string>
 
     <string name="action_play">Play</string>
+    <string name="action_from_start">From the start</string>
     <string name="action_continue">Continue</string>
     <string name="action_details">Details</string>
     <string name="action_add_game">Add game</string>

@@ -33,6 +33,11 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
+import android.content.ContentValues
+import android.graphics.Bitmap
+import android.os.Environment
+import android.provider.MediaStore
+import android.view.PixelCopy
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.OnBackPressedCallback
@@ -154,9 +159,14 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     @Volatile private var apiVersion = 0
     /** O core: o baixado, ou pacote/serviço do plugin. */
     private val coreKey by lazy {
-        intent.getStringExtra(EXTRA_RUNTIME)
-            ?: "${intent.getStringExtra(EXTRA_PACKAGE)}/${intent.getStringExtra(EXTRA_SERVICE)}"
+        SaveStates.coreKey(intent.getStringExtra(EXTRA_RUNTIME), intent.getStringExtra(EXTRA_PACKAGE), intent.getStringExtra(EXTRA_SERVICE))
     }
+    /** A última tela do jogo, copiada ao abrir o menu: miniatura dos slots e captura de tela. */
+    @Volatile private var lastFrame: Bitmap? = null
+    /** O último salvar ou carregar, pra desfazer. */
+    private var undo by mutableStateOf<SaveStates.Undo?>(null)
+    /** Saindo: o estado automático está sendo salvo. */
+    private var leaving = false
     private val states by lazy { SaveStates(java.io.File(filesDir, "states"), intent.data.toString(), coreKey) }
     private val coreOptions by lazy { CoreOptionStore(this, coreKey) }
     /** O jogo (mesmo id da biblioteca: o endereço da ROM). */
@@ -272,6 +282,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                             actions = menuActions,
                             confirm = confirm,
                             discs = discs,
+                            undo = undo,
                             cheatsAvailable = apiVersion >= 7,
                             cheats = cheats,
                         )
@@ -317,6 +328,13 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         if (!bound) fail(getString(R.string.error_bind))
     }
 
+    override fun onStop() {
+        super.onStop()
+        // Foi pro fundo: o sistema pode matar o app lá, então já fica salvo onde parou.
+        val c = core
+        if (c != null && !isFinishing && !leaving && !isChangingConfigurations) coreThread.execute { saveAuto(c) }
+    }
+
     override fun onPause() {
         touchControls.release()
         // Volta pro jogo pausado, com o menu aberto.
@@ -338,6 +356,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         confirm = null
         // O jogo pausa: o tempo parado não entra na próxima leitura.
         fpsMeter.reset()
+        grabFrame()
         updateLive()
         slots = states.slots()
         if (apiVersion >= 7) {
@@ -384,6 +403,56 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         rewinding = on
         val value = on.toString()
         onCore { it.setOption(ICore.OPTION_REWINDING, value) }
+    }
+
+    /** Copia a tela do jogo (antes do menu tirar a Surface do core). */
+    private fun grabFrame() {
+        val w = surfaceView.width
+        val h = surfaceView.height
+        if (w <= 0 || h <= 0 || surface == null) return
+        val bitmap = runCatching { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) }.getOrNull() ?: return
+        runCatching {
+            PixelCopy.request(surfaceView, bitmap, { result ->
+                if (result == PixelCopy.SUCCESS) {
+                    lastFrame?.takeIf { it !== bitmap }?.recycle()
+                    lastFrame = bitmap
+                } else {
+                    bitmap.recycle()
+                }
+            }, fpsHandler)
+        }.onFailure { bitmap.recycle() }
+    }
+
+    /** Salva o estado automático (continuar de onde parou). Na thread do core. */
+    private fun saveAuto(c: ICore) {
+        if (!appSettings.autoSave) return
+        try {
+            if (states.saveAuto(c, apiVersion)) lastFrame?.let { runCatching { states.saveThumb(null, it) } }
+        } catch (e: IOException) {
+            Log.w(TAG, "Não salvou o estado automático", e)
+        }
+    }
+
+    /** Captura de tela em Imagens/AnyConsole. */
+    private fun saveScreenshot(frame: Bitmap) {
+        val name = (displayName(intent.data!!)?.substringBeforeLast('.') ?: "AnyConsole") +
+            " " + java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss", java.util.Locale.ROOT).format(java.util.Date())
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "$name.png")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/AnyConsole")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: throw IOException("sem lugar")
+        try {
+            contentResolver.openOutputStream(uri)?.use { frame.compress(Bitmap.CompressFormat.PNG, 100, it) } ?: throw IOException("sem saída")
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            contentResolver.update(uri, values, null, null)
+        } catch (e: IOException) {
+            contentResolver.delete(uri, null, null)
+            throw e
+        }
     }
 
     /** Guarda as trapaças do jogo e manda as ligadas pro core. */
@@ -634,7 +703,12 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
         private fun saveNow(slot: Int) = onCore { c ->
             val result = try {
-                if (states.saveFrom(c, apiVersion, slot)) null else getString(R.string.menu_state_failed)
+                if (states.saveFrom(c, apiVersion, slot)) {
+                    lastFrame?.let { runCatching { states.saveThumb(slot, it) } }
+                    null
+                } else {
+                    getString(R.string.menu_state_failed)
+                }
             } catch (e: IOException) {
                 e.message ?: getString(R.string.menu_state_failed)
             }
@@ -643,6 +717,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                     toast(result)
                     return@runOnUiThread
                 }
+                undo = SaveStates.Undo.Save(slot)
                 slots = states.slots()
                 toast(getString(R.string.menu_saved, slot + 1))
                 closeMenu()
@@ -657,8 +732,37 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             }
             runOnUiThread {
                 toast(getString(if (ok) R.string.menu_loaded else R.string.menu_state_load_failed, slot + 1))
-                if (ok) closeMenu()
+                if (ok) {
+                    undo = SaveStates.Undo.Load
+                    closeMenu()
+                }
             }
+        }
+
+        override fun undo() {
+            val what = undo ?: return
+            onCore { c ->
+                val ok = try {
+                    states.undo(c, apiVersion, what)
+                } catch (e: IOException) {
+                    false
+                }
+                runOnUiThread {
+                    if (!ok) return@runOnUiThread toast(getString(R.string.menu_undo_failed))
+                    undo = null
+                    slots = states.slots()
+                    toast(getString(R.string.menu_undone))
+                    if (what == SaveStates.Undo.Load) closeMenu()
+                }
+            }
+        }
+
+        override fun screenshot() {
+            val frame = lastFrame ?: return toast(getString(R.string.menu_screenshot_failed))
+            Thread {
+                val ok = runCatching { saveScreenshot(frame) }.isSuccess
+                runOnUiThread { toast(getString(if (ok) R.string.menu_screenshot_saved else R.string.menu_screenshot_failed)) }
+            }.start()
         }
 
         override fun reset() = onCore { c ->
@@ -675,7 +779,17 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             touchShown = touchControls.visibility == View.VISIBLE
         }
 
-        override fun exit() = finish()
+        override fun exit() {
+            if (leaving) return
+            leaving = true
+            val c = core
+            if (c == null || !appSettings.autoSave) return finish()
+            // Salva onde parou antes de sair (o core morre junto com a tela).
+            coreThread.execute {
+                saveAuto(c)
+                runOnUiThread { finish() }
+            }
+        }
 
         override fun openOptions() {
             options = OptionsState(
@@ -843,6 +957,11 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 // O binder duplica o descritor pro processo do core; o nosso fecha aqui.
                 pfd.use { c.loadGame(it) }
                 inputFd?.use { c.setInputChannel(it) }
+                // Continuar de onde parou: o estado salvo ao sair, se houver.
+                if (intent.getBooleanExtra(EXTRA_RESUME, false) && appSettings.autoSave && states.hasAuto()) {
+                    val resumed = runCatching { states.loadAuto(c, version) }.getOrDefault(false)
+                    runOnUiThread { toast(getString(if (resumed) R.string.game_resumed else R.string.game_resume_failed)) }
+                }
                 if (version >= 7) {
                     // Trapaças ligadas deste jogo, depois do load (antes o core não tem a memória).
                     val codes = Cheats.codes(cheatStore.load())
@@ -1078,6 +1197,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         private const val EXTRA_SERVICE = "com.anyconsole.extra.CORE_SERVICE"
         private const val EXTRA_RUNTIME = "com.anyconsole.extra.CORE_RUNTIME"
         private const val EXTRA_CONSOLE = "com.anyconsole.extra.CONSOLE"
+        private const val EXTRA_RESUME = "com.anyconsole.extra.RESUME"
 
         /**
          * `extras`: os outros arquivos do jogo, entregues ao core por
@@ -1090,6 +1210,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             rom: Uri,
             extras: List<Uri> = emptyList(),
             console: String = core.console,
+            /** Continuar de onde parou (o estado salvo ao sair), se houver. */
+            resume: Boolean = false,
         ): Intent =
             Intent(context, GameActivity::class.java)
                 .setData(rom)
@@ -1098,6 +1220,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 .putExtra(EXTRA_SERVICE, core.serviceName)
                 .putExtra(EXTRA_RUNTIME, core.runtimeId)
                 .putExtra(EXTRA_CONSOLE, console)
+                .putExtra(EXTRA_RESUME, resume)
                 .apply {
                     if (extras.isNotEmpty()) {
                         val clip = ClipData.newRawUri("game", rom)

@@ -87,6 +87,7 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
     var showFps by remember { mutableStateOf(settings.showFps) }
     var rumble by remember { mutableStateOf(settings.rumble) }
     var rewind by remember { mutableStateOf(settings.rewind) }
+    var autoSave by remember { mutableStateOf(settings.autoSave) }
     var runahead by remember { mutableStateOf(settings.runahead) }
     var opacity by remember { mutableStateOf(touch.opacity) }
     var haptics by remember { mutableStateOf(touch.haptics) }
@@ -182,6 +183,12 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
                     Setting(stringResource(R.string.options_fps), stringResource(if (showFps) R.string.options_fps_on else R.string.options_fps_off)) {
                         settings.showFps = !settings.showFps
                         showFps = settings.showFps
+                    }
+                }
+                item(key = "autosave") {
+                    Setting(stringResource(R.string.settings_autosave), stringResource(if (autoSave) R.string.options_on else R.string.options_off)) {
+                        settings.autoSave = !settings.autoSave
+                        autoSave = settings.autoSave
                     }
                 }
                 item(key = "rewind") {

@@ -25,6 +25,15 @@
     <string name="options_fps">Contador de FPS</string>
     <string name="options_fps_on">Ligado</string>
     <string name="options_fps_off">Desligado</string>
+    <string name="menu_undo_load">Desfazer o carregar</string>
+    <string name="menu_undo_save">Desfazer o salvar no slot %1$d</string>
+    <string name="menu_undone">Desfeito</string>
+    <string name="menu_undo_failed">Não deu pra desfazer</string>
+    <string name="menu_screenshot">Captura de tela</string>
+    <string name="menu_screenshot_saved">Salva em Imagens/AnyConsole</string>
+    <string name="menu_screenshot_failed">Não deu pra capturar a tela</string>
+    <string name="game_resumed">Continuando de onde você parou</string>
+    <string name="game_resume_failed">Não deu pra continuar de onde parou: começando do início</string>
     <string name="menu_discs">Trocar disco</string>
     <string name="discs_hint">O jogo continua com o disco escolhido no leitor.</string>
     <string name="discs_n">Disco %1$d</string>

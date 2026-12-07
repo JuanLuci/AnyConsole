@@ -46,6 +46,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.anyconsole.shell.CoreInfo
 import com.anyconsole.shell.CoreRegistry
 import com.anyconsole.shell.GameActivity
+import com.anyconsole.shell.game.SaveStates
 import com.anyconsole.shell.R
 import com.anyconsole.shell.library.CoreMatch
 import com.anyconsole.shell.library.Game
@@ -140,15 +141,18 @@ fun AppRoot() {
         if (tree != null) importer.importFolder(tree)
     }
 
-    fun launch(game: Game) {
+    /** Abre o jogo; [resume]: do ponto salvo ao sair, se houver. */
+    fun launch(game: Game, resume: Boolean) {
         val core = CoreMatch.resolve(game, cores)
         if (core == null) {
             toast.show(strCoreMissing)
             return
         }
         library.markPlayed(game)
-        context.startActivity(GameActivity.intent(context, core, game.uri, game.extras, game.console))
+        context.startActivity(GameActivity.intent(context, core, game.uri, game.extras, game.console, resume))
     }
+
+    fun launch(game: Game) = launch(game, resume = true)
 
     BackHandler(enabled = destination != Destination.Library) { destination = Destination.Library }
 
@@ -242,7 +246,17 @@ fun AppRoot() {
         GameDetailsDialog(
             game = game,
             core = CoreMatch.resolve(game, cores),
+            canContinue = remember(game.id) {
+                CoreMatch.resolve(game, cores)?.let { core ->
+                    SaveStates(
+                        java.io.File(context.filesDir, "states"),
+                        game.uri.toString(),
+                        SaveStates.coreKey(core.runtimeId, core.packageName, core.serviceName),
+                    ).hasAuto()
+                } ?: false
+            },
             onPlay = { detailsFor = null; launch(game) },
+            onFromStart = { detailsFor = null; launch(game, resume = false) },
             onRemove = {
                 detailsFor = null
                 library.remove(game)

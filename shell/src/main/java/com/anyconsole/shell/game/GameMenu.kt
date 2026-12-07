@@ -1,5 +1,7 @@
 package com.anyconsole.shell.game
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -23,6 +26,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -81,6 +86,9 @@ interface GameMenuActions {
     fun togglePointer()
     fun toggleRewind()
     fun cycleRunahead()
+    /** Desfaz o último salvar ou carregar. */
+    fun undo()
+    fun screenshot()
     fun openDiscs()
     fun setDisc(index: Int)
     fun openCheats()
@@ -164,6 +172,7 @@ fun GameMenu(
     confirm: SlotConfirm? = null,
     /** Discos do jogo; null se o core não troca disco. */
     discs: Discs? = null,
+    undo: SaveStates.Undo? = null,
     /** O core é da API 7 (tem trapaças). */
     cheatsAvailable: Boolean = false,
     cheats: CheatsState = CheatsState(),
@@ -203,12 +212,18 @@ fun GameMenu(
             )
             SlotRow(stringResource(R.string.menu_save), slots, enabled = { true }, onSlot = actions::save)
             SlotRow(stringResource(R.string.menu_load), slots, enabled = { !it.empty }, onSlot = actions::load)
+            when (undo) {
+                SaveStates.Undo.Load -> AcButton(stringResource(R.string.menu_undo_load), onClick = actions::undo)
+                is SaveStates.Undo.Save -> AcButton(stringResource(R.string.menu_undo_save, undo.slot + 1), onClick = actions::undo)
+                null -> Unit
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AcButton(stringResource(R.string.menu_reset), onClick = actions::reset, enabled = canReset)
                 AcButton(
                     stringResource(if (touchVisible) R.string.menu_hide_touch else R.string.menu_show_touch),
                     onClick = actions::toggleTouch,
                 )
+                AcButton(stringResource(R.string.menu_screenshot), onClick = actions::screenshot)
             }
             val multiDisc = discs != null && discs.count > 1
             if (multiDisc || cheatsAvailable) {
@@ -462,6 +477,22 @@ private fun OptionRow(label: String, value: String, onClick: () -> Unit) {
     }
 }
 
+/** Miniatura da tela salva no slot (vazio: só o espaço, pra fileira não pular). */
+@Composable
+private fun SlotThumb(slot: SaveStates.Slot) {
+    val image = remember(slot.thumb, slot.savedAt) {
+        slot.thumb?.let { runCatching { BitmapFactory.decodeFile(it.path)?.asImageBitmap() }.getOrNull() }
+    }
+    val box = Modifier
+        .size(width = 72.dp, height = 48.dp)
+        .background(AcTheme.colors.surfaceRaised, AcTheme.shapes.small)
+    if (image == null) {
+        Box(box)
+    } else {
+        Image(image, contentDescription = null, modifier = box, contentScale = ContentScale.Fit)
+    }
+}
+
 @Composable
 private fun SlotRow(title: String, slots: List<SaveStates.Slot>, enabled: (SaveStates.Slot) -> Boolean, onSlot: (Int) -> Unit) {
     val c = AcTheme.colors
@@ -471,7 +502,10 @@ private fun SlotRow(title: String, slots: List<SaveStates.Slot>, enabled: (SaveS
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (s in slots) {
                 val label = "${s.index + 1}" + (s.savedAt?.let { " · " + time.format(Date(it)) } ?: "")
-                AcButton(label, onClick = { onSlot(s.index) }, enabled = enabled(s))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    SlotThumb(s)
+                    AcButton(label, onClick = { onSlot(s.index) }, enabled = enabled(s))
+                }
             }
         }
     }
