@@ -55,6 +55,8 @@ jobs:
           - { core: yabasanshiro, os: ubuntu-latest, shared: "cores/source-*.ps1" }
           # Build próprio (GENie + make), sem o source-core.ps1.
           - { core: mame, os: ubuntu-latest, timeout: 355 }
+          # Dependências pelo script do próprio ARMSX2, depois CMake.
+          - { core: armsx2, os: ubuntu-latest, timeout: 240 }
     steps:
       - uses: actions/checkout@v4
 
