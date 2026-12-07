@@ -60,6 +60,8 @@ import com.anyconsole.shell.game.CheatStore
 import com.anyconsole.shell.game.Cheats
 import com.anyconsole.shell.game.CheatsState
 import com.anyconsole.shell.game.Discs
+import com.anyconsole.shell.cheevos.Cheevos
+import com.anyconsole.shell.cheevos.CheevosSession
 import com.anyconsole.shell.game.FpsMeter
 import com.anyconsole.shell.settings.MAX_RUNAHEAD
 import com.anyconsole.shell.game.Rumble
@@ -164,6 +166,19 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         applyCheats(cheats.list + found)
         toast(resources.getQuantityString(R.plurals.cheats_imported, found.size, found.size))
     }
+
+    // ---- RetroAchievements (API 7, com a conta entrada) ----
+    private val cheevosAccount by lazy { Cheevos.Account(this) }
+    @Volatile private var cheevos: CheevosSession? = null
+    /** Modo hardcore valendo neste jogo (fixo do começo ao fim). */
+    @Volatile private var hardcore = false
+    /** O jogo tem conquistas (o core identificou): mostra o botão no menu. */
+    private var cheevosOn by mutableStateOf(false)
+    /** A lista da página de conquistas; null carregando. */
+    private var achievements by mutableStateOf<Cheevos.Achievements?>(null)
+    private lateinit var banner: TextView
+    private val bannerQueue = ArrayDeque<String>()
+    private var bannerShowing = false
 
     // ---- Contador de FPS (API 7): lê os contadores do core a cada segundo ----
     private lateinit var fpsView: TextView
@@ -344,6 +359,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                             cheatsAvailable = apiVersion >= 7,
                             cheats = cheats,
                             extras = extras,
+                            cheevosAvailable = cheevosOn,
+                            achievements = achievements,
                         )
                     }
                 }
@@ -352,10 +369,12 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         fpsView = fpsOverlay()
         showFps = appSettings.showFps
         updateFpsView()
+        banner = bannerOverlay()
         setContentView(
             FrameLayout(this).apply {
                 addView(surfaceView)
                 addView(fpsView)
+                addView(banner)
                 addView(touchControls)
                 addView(menuView)
             },
@@ -461,7 +480,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     private var rewinding = false
 
     private fun setRewinding(on: Boolean) {
-        if (on == rewinding || apiVersion < 7 || !appSettings.rewind) return
+        if (on == rewinding || apiVersion < 7 || !appSettings.rewind || hardcore) return
         rewinding = on
         val value = on.toString()
         onCore { it.setOption(ICore.OPTION_REWINDING, value) }
@@ -502,7 +521,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         touchControls.actions = if (apiVersion < 7) {
             0
         } else {
-            TouchLayout.ACTION_FAST or (if (appSettings.rewind) TouchLayout.ACTION_REWIND else 0)
+            TouchLayout.ACTION_FAST or (if (appSettings.rewind && !hardcore) TouchLayout.ACTION_REWIND else 0)
         }
     }
 
@@ -626,6 +645,105 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     }
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+
+    // ---- Conquistas ----
+
+    /** Começa a buscar os pedidos e avisos das conquistas no core. */
+    private fun startCheevos(c: ICore) {
+        if (isFinishing || isDestroyed) return
+        cheevos?.stop()
+        cheevos = CheevosSession(c, ::onCheevosEvent).also { it.start() }
+        updateTouchActions()
+    }
+
+    private fun onCheevosEvent(e: Cheevos.Event) {
+        val text = when (e.kind) {
+            Cheevos.Kind.UNLOCKED -> getString(R.string.cheevos_unlocked, e.title, e.points) +
+                if (e.description.isNotEmpty()) "\n" + e.description else ""
+            Cheevos.Kind.GAME_LOADED -> {
+                val s = Cheevos.parseSummary(e.extra)
+                if (s == null || s[1] == 0) {
+                    getString(R.string.cheevos_game_none, e.title)
+                } else {
+                    cheevosOn = true
+                    getString(R.string.cheevos_game, e.title, s[0], s[1]) +
+                        if (hardcore) getString(R.string.cheevos_hardcore_tag) else ""
+                }
+            }
+            Cheevos.Kind.LOAD_FAILED -> getString(R.string.cheevos_failed, e.description.ifEmpty { getString(R.string.cheevos_failed_generic) })
+            Cheevos.Kind.SERVER_ERROR -> getString(R.string.cheevos_failed, e.description.ifEmpty { e.title })
+            Cheevos.Kind.COMPLETED -> getString(R.string.cheevos_completed, e.title)
+            Cheevos.Kind.LB_STARTED -> getString(R.string.cheevos_lb_started, e.title)
+            Cheevos.Kind.LB_FAILED -> getString(R.string.cheevos_lb_failed, e.title)
+            Cheevos.Kind.LB_SUBMITTED -> getString(R.string.cheevos_lb_submitted, e.title, e.extra)
+            Cheevos.Kind.DISCONNECTED -> getString(R.string.cheevos_disconnected)
+            Cheevos.Kind.RECONNECTED -> getString(R.string.cheevos_reconnected)
+            Cheevos.Kind.CHALLENGE_SHOW -> getString(R.string.cheevos_challenge, e.title)
+            // Progresso muda muito: só aparece com a faixa livre, sem fila.
+            Cheevos.Kind.PROGRESS -> {
+                if (!bannerShowing && e.extra.isNotEmpty()) showBanner(getString(R.string.cheevos_progress, e.title, e.extra), PROGRESS_MS)
+                null
+            }
+            else -> null
+        } ?: return
+        bannerQueue.addLast(text)
+        if (!bannerShowing) nextBanner()
+    }
+
+    private fun nextBanner() {
+        val text = bannerQueue.removeFirstOrNull()
+        if (text == null) {
+            bannerShowing = false
+            banner.visibility = View.GONE
+            return
+        }
+        showBanner(text, BANNER_MS)
+    }
+
+    private fun showBanner(text: String, ms: Long) {
+        bannerShowing = true
+        banner.text = text
+        banner.visibility = View.VISIBLE
+        fpsHandler.removeCallbacks(bannerDone)
+        fpsHandler.postDelayed(bannerDone, ms)
+    }
+
+    private val bannerDone = Runnable { nextBanner() }
+
+    /** Faixa dos avisos das conquistas: em cima, no meio; não pega toque. */
+    private fun bannerOverlay(): TextView {
+        val density = resources.displayMetrics.density
+        val margin = (12 * density).toInt()
+        return TextView(this).apply {
+            visibility = View.GONE
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            gravity = Gravity.CENTER
+            maxWidth = (420 * density).toInt()
+            setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
+            background = GradientDrawable().apply {
+                setColor(Color.argb(200, 0, 0, 0))
+                cornerRadius = 10 * density
+            }
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL,
+            ).apply { setMargins(margin, margin, margin, margin) }
+            ViewCompat.setOnApplyWindowInsetsListener(this) { v, insets ->
+                val cut = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+                (v.layoutParams as FrameLayout.LayoutParams).setMargins(margin, cut.top + margin, margin, margin)
+                v.requestLayout()
+                insets
+            }
+        }
+    }
+
+    /** Bloqueado no modo hardcore: avisa e devolve true. */
+    private fun blockedByHardcore(): Boolean {
+        if (hardcore) toast(getString(R.string.cheevos_hardcore_blocked))
+        return hardcore
+    }
 
     /** Texto pequeno no canto de cima, fora do recorte da câmera; não pega toque. */
     private fun fpsOverlay(): TextView {
@@ -782,6 +900,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
 
         override fun load(slot: Int) {
+            if (blockedByHardcore()) return
             val at = slots.getOrNull(slot)?.savedAt ?: return
             confirm = SlotConfirm(slot, load = true, savedAt = at)
         }
@@ -869,8 +988,19 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
 
         override fun openCheats() {
+            if (blockedByHardcore()) return
             cheats = CheatsState(cheatStore.load(), cheatsSupported)
             menuPage = MenuPage.CHEATS
+        }
+
+        override fun openCheevos() {
+            val session = cheevos ?: return
+            achievements = null
+            menuPage = MenuPage.CHEEVOS
+            coreThread.execute {
+                val list = session.list()
+                runOnUiThread { achievements = list ?: Cheevos.Achievements(hardcore, emptyList()) }
+            }
         }
 
         override fun toggleCheat(index: Int) {
@@ -896,6 +1026,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
         override fun cycleSpeed() {
             speed = nextSpeed(speed)
+            // Hardcore: sem câmera lenta.
+            while (hardcore && speed < 1f) speed = nextSpeed(speed)
             options = options.copy(speed = speed)
             val value = speed.toString()
             onCore { it.setOption(ICore.OPTION_SPEED, value) }
@@ -910,6 +1042,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
 
         override fun toggleRewind() {
+            if (blockedByHardcore()) return
             appSettings.rewind = !appSettings.rewind
             options = options.copy(rewind = appSettings.rewind)
             updateTouchActions()
@@ -965,7 +1098,12 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             }
         }
 
-        fun loadNow(slot: Int) = onCore { c ->
+        fun loadNow(slot: Int) {
+            if (blockedByHardcore()) return
+            loadSlot(slot)
+        }
+
+        private fun loadSlot(slot: Int) = onCore { c ->
             val ok = try {
                 states.loadInto(c, apiVersion, slot)
             } catch (e: IOException) {
@@ -982,6 +1120,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
         override fun undo() {
             val what = undo ?: return
+            // Desfazer é carregar um estado.
+            if (blockedByHardcore()) return
             onCore { c ->
                 val ok = try {
                     states.undo(c, apiVersion, what)
@@ -1163,6 +1303,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             unbindService(this)
             bound = false
         }
+        cheevos?.stop()
+        cheevos = null
+        fpsHandler.removeCallbacks(bannerDone)
         coreThread.shutdown()
         input?.close()
         input = null
@@ -1203,6 +1346,19 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                     if (version >= 7) {
                         c.setOption(ICore.OPTION_REWIND, appSettings.rewind.toString())
                         c.setOption(ICore.OPTION_RUNAHEAD, appSettings.runahead.toString())
+                        // Conquistas: a conta vai antes do load (o core identifica o jogo nele).
+                        val user = cheevosAccount.user
+                        val token = cheevosAccount.token
+                        if (!user.isNullOrEmpty() && !token.isNullOrEmpty()) {
+                            hardcore = cheevosAccount.hardcore
+                            val ext = displayName(rom)?.substringAfterLast('.', "")
+                            val console = Cheevos.consoleId(intent.getStringExtra(EXTRA_CONSOLE), ext)
+                            c.setOption(ICore.OPTION_CHEEVOS_USER, user)
+                            c.setOption(ICore.OPTION_CHEEVOS_TOKEN, token)
+                            c.setOption(ICore.OPTION_CHEEVOS_HARDCORE, if (hardcore) "on" else "off")
+                            c.setOption(ICore.OPTION_CHEEVOS_CONSOLE, console.toString())
+                            runOnUiThread { startCheevos(c) }
+                        }
                     }
                     // O que o usuário escolheu nas opções deste core (ganha dos padrões do
                     // plugin), e por cima o que mudou só pra este jogo.
@@ -1227,10 +1383,15 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 inputFd?.use { c.setInputChannel(it) }
                 // Continuar de onde parou: o estado salvo ao sair, se houver.
                 if (intent.getBooleanExtra(EXTRA_RESUME, false) && appSettings.autoSave && states.hasAuto()) {
-                    val resumed = runCatching { states.loadAuto(c, version) }.getOrDefault(false)
-                    runOnUiThread { toast(getString(if (resumed) R.string.game_resumed else R.string.game_resume_failed)) }
+                    if (hardcore) {
+                        // Hardcore não carrega estado: o jogo começa do início.
+                        runOnUiThread { toast(getString(R.string.cheevos_resume_hardcore)) }
+                    } else {
+                        val resumed = runCatching { states.loadAuto(c, version) }.getOrDefault(false)
+                        runOnUiThread { toast(getString(if (resumed) R.string.game_resumed else R.string.game_resume_failed)) }
+                    }
                 }
-                if (version >= 7) {
+                if (version >= 7 && !hardcore) {
                     // Trapaças ligadas deste jogo, depois do load (antes o core não tem a memória).
                     val codes = Cheats.codes(cheatStore.load())
                     if (codes.isNotEmpty()) cheatsSupported = c.setCheats(codes.toTypedArray())
@@ -1516,6 +1677,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         private const val TAG = "AnyConsole"
         /** Velocidade do atalho de acelerar (Select + R1). */
         private const val FAST_FORWARD_SPEED = 3f
+        /** Quanto cada aviso das conquistas fica na tela. */
+        private const val BANNER_MS = 4000L
+        private const val PROGRESS_MS = 1500L
         /** rad/s: abaixo disso o giroscópio é a mão parada. */
         private const val GYRO_NOISE = 0.03f
         /** Gravidade no eixo da tela (m/s²) que é o analógico no fim: ~25° de inclinação. */

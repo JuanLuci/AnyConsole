@@ -336,6 +336,8 @@ pub fn load(
         IO.pixel_format.store(PIXEL_FORMAT_0RGB1555, Relaxed);
         with_options(Options::reset_core);
         vfs::reset();
+        env::set_memory_map_hook(Some(crate::cheevos::memory_map));
+        crate::cheevos::forget_map();
         (lib.set_environment)(environment);
         (lib.set_video_refresh)(video_refresh);
         (lib.set_audio_sample)(audio_sample);
@@ -388,6 +390,17 @@ pub fn load(
             .join(sram_name(&name, rom.id));
         let session = Session { lib, av, _rom: rom, sram_path, hw: hw::take_pending() };
         load_sram(&session);
+        // Conquistas (se o shell mandou a conta): o hash sai dos bytes da ROM
+        // (com o nome do jogo, pela extensão) ou do arquivo.
+        {
+            let rom = &session._rom;
+            let name = with_options(|o| o.rom_name.clone()).and_then(|n| CString::new(n).ok());
+            let path = match (&name, rom.data.is_empty()) {
+                (Some(n), false) => n.as_c_str(),
+                _ => rom.path.as_c_str(),
+            };
+            crate::cheevos::start(path, &rom.data, session.lib.get_memory_data, session.lib.get_memory_size);
+        }
 
         log(
             LOG_INFO,
@@ -430,6 +443,7 @@ fn stop_session() {
     if let Some(t) = lock(&THREAD).take() {
         let _ = t.join();
     }
+    crate::cheevos::stop();
     // Com GLES a thread de emulação já descarregou o jogo (precisa do contexto).
     if let Some(s) = lock(&SESSION).take() {
         flush_sram(&s);
@@ -459,7 +473,9 @@ pub fn set_window(window: Option<Window>) {
 }
 
 pub fn set_option(key: &str, value: &str) {
-    env::set_option(key, value);
+    if !crate::cheevos::set_option(key, value) {
+        env::set_option(key, value);
+    }
 }
 
 /// A Surface atual é de captura (ImageReader)? Ver options.rs.
@@ -523,6 +539,7 @@ pub fn reset() -> bool {
     let Some(reset) = s.lib.reset_fn() else { return false };
     // SAFETY: jogo carregado; entre frames.
     unsafe { reset() };
+    crate::cheevos::reset();
     true
 }
 
@@ -582,6 +599,10 @@ pub fn set_disc(index: u32) -> bool {
 /// Trapaças (ICore.setCheats): uma por linha, todas ligadas; substitui as
 /// anteriores. False se o core não tem trapaças.
 pub fn set_cheats(codes: &str) -> bool {
+    // Conquistas em hardcore: sem trapaça.
+    if crate::cheevos::hardcore() && !codes.trim().is_empty() {
+        return false;
+    }
     let guard = lock(&SESSION);
     let Some(s) = guard.as_ref() else { return false };
     let Some((reset, set)) = s.lib.cheat_fns() else { return false };
@@ -597,10 +618,18 @@ pub fn set_cheats(codes: &str) -> bool {
 }
 
 pub fn load_state(state: &[u8]) -> bool {
+    // Conquistas em hardcore: sem carregar estado.
+    if crate::cheevos::hardcore() {
+        return false;
+    }
     let guard = lock(&SESSION);
     let Some(s) = guard.as_ref() else { return false };
     // SAFETY: entre frames; o core valida o conteúdo.
-    unsafe { (s.lib.unserialize)(state.as_ptr().cast(), state.len()) }
+    let ok = unsafe { (s.lib.unserialize)(state.as_ptr().cast(), state.len()) };
+    if ok {
+        crate::cheevos::state_loaded();
+    }
+    ok
 }
 
 // ---- Thread de emulação ----
@@ -635,12 +664,18 @@ fn emu_loop() {
             if let Some(hw) = hw.as_mut() {
                 hw.drop_window();
             }
+            crate::cheevos::idle();
             std::thread::sleep(Duration::from_millis(20));
             next = Instant::now();
             continue;
         }
-        let (view, speed, rewind_on, rewinding, runahead) =
+        let (view, mut speed, mut rewind_on, rewinding, runahead) =
             with_options(|o| (o.view, o.speed, o.rewind, o.rewinding, o.runahead));
+        // Conquistas em hardcore: sem voltar no tempo nem câmera lenta.
+        if crate::cheevos::hardcore() {
+            rewind_on = false;
+            speed = speed.max(1.0);
+        }
         let rewinding = rewind_on && rewinding;
         // Acelerado, em câmera lenta ou voltando no tempo o som fica mudo
         // (como no RetroArch): tocado no ritmo certo ele seria só chiado ou eco.
@@ -670,6 +705,8 @@ fn emu_loop() {
                     }
                 }
             }
+            // Conquistas: só os frames que andam pra frente contam.
+            if rewinding { crate::cheevos::idle() } else { crate::cheevos::frame() }
             s.av.timing.fps
         };
         if !rewind_on && !tape.is_empty() {

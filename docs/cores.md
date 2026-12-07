@@ -45,7 +45,8 @@ continua liberado pra testes.
 
 - O contrato (`core-api`) e o adaptador libretro (`libretro-host`,
   `runtime/retro`, `runtime/ipc`) são **MIT**: dá pra usar num plugin de
-  qualquer licença.
+  qualquer licença. O adaptador inclui o rcheevos (RetroAchievements, MIT,
+  em `runtime/retro/rcheevos`, versão 12.5.0).
 - O plugin herda a licença do emulador que ele empacota (GPL, por exemplo).
   Como o core roda em outro processo e só fala pelo contrato, o shell não vira
   obra derivada dele.
@@ -188,12 +189,23 @@ pacote de terceiro ainda não existe.
 8. Durante o jogo: `saveStateTo`/`loadStateFrom` (por arquivo, sem limite de
    tamanho), `reset()`, `getOptions()` (JSON pro menu do app), mais
    `setOption` e, a cada segundo com o contador de FPS ligado, `getStats()`
-   (frames emulados, frames novos na tela e a taxa nativa do console). Com a
+   (frames emulados, frames novos na tela, a taxa nativa do console e, se o
+   core mede, `work_ns`/`work_max_ns`: o tempo de emular e desenhar, sem a
+   espera do ritmo, somado e o pior desde a leitura anterior). Com a
    vibração ligada, o shell pergunta `getRumble(0)` umas 25 vezes por
    segundo; o core que não vibra responde -1 e o shell para de perguntar.
    `setOption(OPTION_SPEED, "2")` acelera, `"0.5"` deixa em câmera lenta.
    Ao abrir o menu o shell lê `getDiscs()` (troca de disco por `setDisc`) e,
    depois do `loadGame`, manda as trapaças ligadas do jogo por `setCheats`.
+9. RetroAchievements, com a conta entrada no app: antes do `loadGame` vêm
+   `OPTION_CHEEVOS_USER`, `_TOKEN`, `_HARDCORE` e `_CONSOLE` (o id do console
+   no RetroAchievements). O core não tem rede: o shell chama
+   `pollCheevos()` umas 4 vezes por segundo, faz os pedidos HTTP da fila e
+   devolve cada resposta por `answerCheevos(id, status, corpo)`; os avisos
+   (conquista desbloqueada, placar, jogo identificado) vêm no mesmo JSON. O
+   menu lista as conquistas com `getCheevos()`. Core sem conquistas
+   responde `"{}"`. O adaptador libretro já faz tudo isso com o rcheevos
+   (hash do jogo, mapa de memória do core e as regras do hardcore).
 
 O áudio é do core (AAudio, Oboe, `AudioTrack`); o shell não mexe.
 

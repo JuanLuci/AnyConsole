@@ -159,6 +159,8 @@ fun AcTextField(
     placeholder: String = "",
     prefix: String? = null,
     capitalization: KeyboardCapitalization = KeyboardCapitalization.Sentences,
+    /** Senha: some na tela e o teclado não guarda nem corrige. */
+    password: Boolean = false,
 ) {
     val c = AcTheme.colors
     var focused by remember { mutableStateOf(false) }
@@ -168,7 +170,16 @@ fun AcTextField(
         singleLine = true,
         textStyle = AcTheme.type.label.copy(color = c.text),
         cursorBrush = SolidColor(c.accent),
-        keyboardOptions = KeyboardOptions(capitalization = capitalization),
+        keyboardOptions = if (password) {
+            KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autoCorrectEnabled = false)
+        } else {
+            KeyboardOptions(capitalization = capitalization)
+        },
+        visualTransformation = if (password) {
+            androidx.compose.ui.text.input.PasswordVisualTransformation()
+        } else {
+            androidx.compose.ui.text.input.VisualTransformation.None
+        },
         modifier = modifier
             .onFocusChanged { focused = it.isFocused }
             .focusRing(focused, c.accent, 8.dp),

@@ -199,6 +199,13 @@ fn virtual_rom(path: &CStr) -> Option<(Arc<File>, u64, bool)> {
     Some((roms[i].file.clone(), roms[i].size, i == 0))
 }
 
+/// O arquivo virtual de `path` e o tamanho, pra quem lê o jogo por fora do
+/// core (o hash das conquistas).
+#[allow(dead_code)]
+pub(crate) fn virtual_file(path: &CStr) -> Option<(Arc<File>, u64)> {
+    virtual_rom(path).map(|(file, size, _)| (file, size))
+}
+
 /// Caminho vindo do core (UTF-8 no Windows, bytes crus no resto).
 fn to_path(path: &CStr) -> Option<PathBuf> {
     #[cfg(unix)]

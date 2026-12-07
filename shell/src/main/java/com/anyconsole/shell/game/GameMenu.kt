@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.anyconsole.core.ICore
 import com.anyconsole.shell.R
+import com.anyconsole.shell.cheevos.Cheevos
 import com.anyconsole.shell.settings.GameView
 import com.anyconsole.shell.settings.alignLabel
 import com.anyconsole.shell.settings.aspectLabel
@@ -118,13 +119,15 @@ interface GameMenuActions {
     fun deleteExtra(index: Int)
     /** Mira e analógicos do controle da tela, e o giroscópio. */
     fun setAim(aim: AimPrefs)
+    /** As conquistas do jogo (RetroAchievements). */
+    fun openCheevos()
 }
 
 /** Salvar por cima de um slot ou carregar um, esperando o usuário confirmar. */
 data class SlotConfirm(val slot: Int, val load: Boolean, val savedAt: Long)
 
 /** Página do menu: a principal, a de opções, a do controle físico, discos ou trapaças. */
-enum class MenuPage { MAIN, OPTIONS, PAD, DISCS, CHEATS, EXTRAS }
+enum class MenuPage { MAIN, OPTIONS, PAD, DISCS, CHEATS, EXTRAS, CHEEVOS }
 
 /** Botões combinados do controle da tela: os que existem e os botões do console pra montar um. */
 data class ExtrasState(
@@ -217,6 +220,10 @@ fun GameMenu(
     cheatsAvailable: Boolean = false,
     cheats: CheatsState = CheatsState(),
     extras: ExtrasState = ExtrasState(),
+    /** O jogo tem conquistas (RetroAchievements). */
+    cheevosAvailable: Boolean = false,
+    /** A lista da página de conquistas; null carregando. */
+    achievements: Cheevos.Achievements? = null,
 ) {
     val c = AcTheme.colors
     val first = remember(page, confirm) { FocusRequester() }
@@ -242,6 +249,7 @@ fun GameMenu(
                 MenuPage.DISCS -> return@Column DiscsPage(discs, actions, first)
                 MenuPage.CHEATS -> return@Column CheatsPage(cheats, actions, first)
                 MenuPage.EXTRAS -> return@Column ExtrasPage(extras, actions, first)
+                MenuPage.CHEEVOS -> return@Column CheevosPage(achievements, actions, first)
                 MenuPage.MAIN -> Unit
             }
             if (confirm != null) return@Column ConfirmSlot(confirm, actions, first)
@@ -268,10 +276,11 @@ fun GameMenu(
                 AcButton(stringResource(R.string.menu_screenshot), onClick = actions::screenshot)
             }
             val multiDisc = discs != null && discs.count > 1
-            if (multiDisc || cheatsAvailable) {
+            if (multiDisc || cheatsAvailable || cheevosAvailable) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (multiDisc) AcButton(stringResource(R.string.menu_discs), onClick = actions::openDiscs)
                     if (cheatsAvailable) AcButton(stringResource(R.string.menu_cheats), onClick = actions::openCheats)
+                    if (cheevosAvailable) AcButton(stringResource(R.string.menu_cheevos), onClick = actions::openCheevos)
                 }
             }
             AcButton(stringResource(R.string.menu_options), onClick = actions::openOptions)
@@ -517,6 +526,34 @@ private fun CheatsPage(cheats: CheatsState, actions: GameMenuActions, first: Foc
             enabled = code.isNotBlank(),
         )
         AcButton(stringResource(R.string.cheats_import), onClick = actions::importCheats)
+    }
+}
+
+@Composable
+private fun CheevosPage(list: Cheevos.Achievements?, actions: GameMenuActions, first: FocusRequester) {
+    val c = AcTheme.colors
+    Text(stringResource(R.string.menu_cheevos), style = AcTheme.type.title, color = c.text)
+    AcButton(stringResource(R.string.menu_back), onClick = actions::back, style = AcButtonStyle.Primary, focusRequester = first)
+    if (list == null) return Text(stringResource(R.string.cheevos_loading), style = AcTheme.type.label, color = c.textSecondary)
+    if (list.items.isEmpty()) return Text(stringResource(R.string.cheevos_none), style = AcTheme.type.label, color = c.textSecondary)
+    Text(
+        stringResource(R.string.cheevos_summary, list.unlocked, list.items.size, list.points, list.total) +
+            if (list.hardcore) stringResource(R.string.cheevos_hardcore_tag) else "",
+        style = AcTheme.type.label,
+        color = c.textSecondary,
+    )
+    for (item in list.items) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(if (item.unlocked) "🏆" else "🔒", color = c.text)
+            Column(Modifier.weight(1f)) {
+                Text(item.title, color = if (item.unlocked) c.text else c.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(item.description, style = AcTheme.type.label, color = c.textSecondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                if (!item.unlocked && item.progress.isNotEmpty()) {
+                    Text(item.progress, style = AcTheme.type.label, color = c.textMuted)
+                }
+            }
+            Text(stringResource(R.string.cheevos_points, item.points), style = AcTheme.type.label, color = c.textSecondary)
+        }
     }
 }
 

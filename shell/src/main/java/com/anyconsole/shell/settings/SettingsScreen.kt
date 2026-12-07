@@ -35,6 +35,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.anyconsole.shell.R
+import com.anyconsole.shell.cheevos.Cheevos
+import com.anyconsole.shell.cheevos.CheevosLogin
 import com.anyconsole.shell.game.AimRows
 import com.anyconsole.shell.game.runaheadLabel
 import com.anyconsole.shell.game.CoreOptionStore
@@ -137,6 +139,19 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
             }
             onMessage(if (ok) strAutoOn else strBackupFailed)
         }
+    }
+    val cheevosAccount = remember { Cheevos.Account(context) }
+    var cheevosUser by remember { mutableStateOf(cheevosAccount.user.takeIf { cheevosAccount.loggedIn }) }
+    var hardcore by remember { mutableStateOf(cheevosAccount.hardcore) }
+    var showLogin by remember { mutableStateOf(false) }
+    if (showLogin) {
+        CheevosLogin(
+            onDone = { user ->
+                showLogin = false
+                if (user != null) cheevosUser = user
+            },
+            onMessage = onMessage,
+        )
     }
     var showFps by remember { mutableStateOf(settings.showFps) }
     var fpsDetail by remember { mutableStateOf(settings.fpsDetail) }
@@ -260,6 +275,38 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
                         } else {
                             runCatching { pickBackupFolder.launch(null) }
                         }
+                    }
+                }
+                item(key = "cheevos") { SectionTitle(stringResource(R.string.cheevos_section)) }
+                item(key = "cheevos-account") {
+                    val user = cheevosUser
+                    Row(Modifier.widthIn(max = 720.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.cheevos_account), style = AcTheme.type.body, color = c.text)
+                            Text(
+                                if (user != null) stringResource(R.string.cheevos_logged_as, user) else stringResource(R.string.cheevos_logged_out),
+                                style = AcTheme.type.label,
+                                color = c.textSecondary,
+                            )
+                        }
+                        if (user != null) {
+                            AcButton(stringResource(R.string.cheevos_logout), onClick = {
+                                cheevosAccount.logout()
+                                cheevosUser = null
+                            })
+                        } else {
+                            AcButton(stringResource(R.string.cheevos_login), onClick = { showLogin = true })
+                        }
+                    }
+                }
+                item(key = "cheevos-hardcore") {
+                    Setting(
+                        stringResource(R.string.cheevos_hardcore),
+                        stringResource(if (hardcore) R.string.options_on else R.string.options_off),
+                        detail = stringResource(R.string.cheevos_hardcore_hint),
+                    ) {
+                        cheevosAccount.hardcore = !cheevosAccount.hardcore
+                        hardcore = cheevosAccount.hardcore
                     }
                 }
                 item(key = "image") { SectionTitle(stringResource(R.string.settings_image)) }

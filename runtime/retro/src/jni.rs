@@ -231,6 +231,51 @@ pub extern "system" fn Java_com_anyconsole_retro_RetroNative_getRumble(_: *mut J
     if port < 0 { -1 } else { host::rumble(port as usize) }
 }
 
+/// String Rust -> Java (UTF-16, ver getOptions).
+unsafe fn to_jstring(env: *mut JNIEnv, s: &str) -> jstring {
+    let text: Vec<u16> = s.encode_utf16().collect();
+    // SAFETY: env válido durante a chamada; o buffer vive até o fim dela.
+    unsafe {
+        let Some(new) = (**env).NewString else { return core::ptr::null_mut() };
+        new(env, text.as_ptr(), text.len() as i32)
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_pollCheevos(env: *mut JNIEnv, _: jclass) -> jstring {
+    // SAFETY: env da chamada JNI.
+    unsafe { to_jstring(env, &crate::cheevos::poll_json()) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_getCheevos(env: *mut JNIEnv, _: jclass) -> jstring {
+    // SAFETY: env da chamada JNI.
+    unsafe { to_jstring(env, &crate::cheevos::list_json()) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_answerCheevos(
+    env: *mut JNIEnv,
+    _: jclass,
+    id: jint,
+    status: jint,
+    body: jbyteArray,
+) {
+    // SAFETY: env válido; cópia do array Java (o corpo da resposta, UTF-8).
+    let bytes = unsafe {
+        if body.is_null() {
+            Vec::new()
+        } else {
+            let (Some(len), Some(get)) = ((**env).GetArrayLength, (**env).GetByteArrayRegion) else { return };
+            let n = len(env, body);
+            let mut buf = vec![0u8; n.max(0) as usize];
+            get(env, body, 0, n, buf.as_mut_ptr().cast());
+            buf
+        }
+    };
+    crate::cheevos::answer(id as u32, status, &bytes);
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_anyconsole_retro_RetroNative_unload(_: *mut JNIEnv, _: jclass) {
     host::unload();

@@ -117,6 +117,20 @@ class TestPatternService : Service() {
             caller.enforce()
             return false
         }
+
+        override fun pollCheevos(): String {
+            caller.enforce()
+            return "{}"
+        }
+
+        override fun answerCheevos(id: Int, status: Int, body: ByteArray?) {
+            caller.enforce()
+        }
+
+        override fun getCheevos(): String {
+            caller.enforce()
+            return "{}"
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder = binder

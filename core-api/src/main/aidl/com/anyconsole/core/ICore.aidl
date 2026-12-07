@@ -188,4 +188,35 @@ interface ICore {
     // GameShark...). Substitui as anteriores; vazio desliga todas. False se o
     // core não tem trapaças.
     boolean setCheats(in String[] codes);
+
+    // RetroAchievements. O shell passa a conta por setOption antes do
+    // loadGame (CHEEVOS_*); o core identifica o jogo e acompanha a memória.
+    // O core não tem rede: os pedidos HTTP saem em pollCheevos, o shell faz
+    // e devolve a resposta com answerCheevos. Em hardcore o core recusa
+    // carregar estado, trapaça, voltar no tempo e câmera lenta.
+    const String OPTION_CHEEVOS_USER = "anyconsole.cheevos_user";
+    const String OPTION_CHEEVOS_TOKEN = "anyconsole.cheevos_token";
+    const String OPTION_CHEEVOS_HARDCORE = "anyconsole.cheevos_hardcore"; // "on" | "off"
+    // Id do console no RetroAchievements (rc_consoles.h); "0": pela extensão.
+    const String OPTION_CHEEVOS_CONSOLE = "anyconsole.cheevos_console";
+
+    // Pedidos e eventos desde a última chamada. JSON:
+    //   {"active": true,
+    //    "requests": [{"id": 1, "url": "...", "post": "...", "type": "..."}],
+    //    "events": [{"kind": 1, "id", "title", "description", "points", "badge", "extra"}]}
+    // kind: 1 conquista, 2/3/4 placar começou/falhou/enviado, 5 jogo
+    // completo, 6 jogo identificado (extra "feitas/total pontos/total"),
+    // 7 falhou (login ou jogo), 8 erro do servidor, 9 sem conexão,
+    // 10 reconectou, 11 progresso (extra "3/10"), 12/13 desafio aparece/some.
+    // "{}" se o core não tem conquistas.
+    String pollCheevos();
+
+    // Resposta HTTP do pedido `id`: status (0 se não houve resposta) e corpo (UTF-8).
+    void answerCheevos(int id, int status, in byte[] body);
+
+    // Conquistas do jogo, pro menu. JSON:
+    //   {"hardcore": false, "items": [{"id", "title", "description", "points",
+    //    "unlocked", "badge", "progress", "bucket"}]}
+    // "{}" sem jogo identificado.
+    String getCheevos();
 }

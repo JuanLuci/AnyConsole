@@ -200,6 +200,21 @@ abstract class LibretroCoreService : Service() {
             return RetroNative.setCheats(lines.joinToString("\n"))
         }
 
+        override fun pollCheevos(): String {
+            caller.enforce()
+            return RetroNative.pollCheevos()
+        }
+
+        override fun answerCheevos(id: Int, status: Int, body: ByteArray?) {
+            caller.enforce()
+            RetroNative.answerCheevos(id, status, body ?: ByteArray(0))
+        }
+
+        override fun getCheevos(): String {
+            caller.enforce()
+            return RetroNative.getCheevos()
+        }
+
         override fun saveStateTo(file: ParcelFileDescriptor?): Boolean {
             caller.enforce()
             requireNotNull(file) { "arquivo ausente" }

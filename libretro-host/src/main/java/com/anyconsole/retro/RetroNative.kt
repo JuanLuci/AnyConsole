@@ -52,4 +52,13 @@ internal object RetroNative {
 
     /** Trapaças ligadas, uma por linha (ver ICore.setCheats). */
     @JvmStatic external fun setCheats(codes: String): Boolean
+
+    /** Conquistas: pedidos e eventos (ver ICore.pollCheevos). */
+    @JvmStatic external fun pollCheevos(): String
+
+    /** Resposta HTTP de um pedido das conquistas (ver ICore.answerCheevos). */
+    @JvmStatic external fun answerCheevos(id: Int, status: Int, body: ByteArray)
+
+    /** Lista das conquistas do jogo (ver ICore.getCheevos). */
+    @JvmStatic external fun getCheevos(): String
 }

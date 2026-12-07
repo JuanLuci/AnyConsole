@@ -33,6 +33,8 @@ mod android;
 #[cfg(target_os = "android")]
 mod audio;
 #[cfg(target_os = "android")]
+mod cheevos;
+#[cfg(target_os = "android")]
 mod host;
 #[cfg(target_os = "android")]
 mod hw;

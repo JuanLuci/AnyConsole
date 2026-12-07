@@ -109,6 +109,14 @@ pub fn set_hw_hook(hook: Option<HwHook>) {
     *HW_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = hook;
 }
 
+/// Quem guarda o mapa de memória do core (SET_MEMORY_MAPS); recebe o
+/// ponteiro do `retro_memory_map` (ou NULL) e copia o que precisar.
+static MEMORY_MAP_HOOK: Mutex<Option<unsafe fn(*const c_void)>> = Mutex::new(None);
+
+pub fn set_memory_map_hook(hook: Option<unsafe fn(*const c_void)>) {
+    *MEMORY_MAP_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = hook;
+}
+
 fn hw_hook() -> Option<HwHook> {
     *HW_HOOK.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -267,8 +275,14 @@ pub unsafe fn environment(cmd: c_uint, data: *mut c_void, pixel_format: &AtomicU
             ENV_SET_PERFORMANCE_LEVEL
             | ENV_SET_INPUT_DESCRIPTORS
             | ENV_SET_SUPPORT_NO_GAME
-            | ENV_SET_CONTROLLER_INFO
-            | ENV_SET_MEMORY_MAPS => true,
+            | ENV_SET_CONTROLLER_INFO => true,
+            // O mapa de memória serve às conquistas (cheevos.rs), onde houver.
+            ENV_SET_MEMORY_MAPS => {
+                if let Some(hook) = *MEMORY_MAP_HOOK.lock().unwrap_or_else(|e| e.into_inner()) {
+                    hook(data.cast_const());
+                }
+                true
+            }
             // A proporção vale na hora; o resto do av_info fica com o do load.
             ENV_SET_GEOMETRY if !data.is_null() => {
                 crate::video::set_core_aspect((*(data as *const GameGeometry)).aspect_ratio);
