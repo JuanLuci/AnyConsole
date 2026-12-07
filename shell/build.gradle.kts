@@ -67,6 +67,9 @@ kotlin {
 
 dependencies {
     implementation(project(":core-api"))
+    // .zip e .7z no "Adicionar"; o xz decodifica o LZMA/LZMA2 do .7z.
+    implementation(libs.commons.compress)
+    implementation(libs.xz)
     // O adaptador libretro (MIT) pro serviço de core da versão GitHub.
     "githubImplementation"(project(":libretro-host"))
 

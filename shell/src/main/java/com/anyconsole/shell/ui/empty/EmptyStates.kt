@@ -77,7 +77,6 @@ fun NoCoresState(
 fun NoGamesState(
     extensions: String,
     onAdd: () -> Unit,
-    onAddFolder: () -> Unit,
     modifier: Modifier = Modifier,
     primaryFocus: FocusRequester? = null,
 ) {
@@ -87,21 +86,13 @@ fun NoGamesState(
         body = stringResource(R.string.empty_no_games_body, extensions),
         modifier = modifier,
     ) { fr ->
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            AcButton(
-                stringResource(R.string.action_add_game),
-                onClick = onAdd,
-                icon = AcIcons.Add,
-                style = AcButtonStyle.Primary,
-                focusRequester = fr,
-            )
-            AcButton(
-                stringResource(R.string.action_add_folder),
-                onClick = onAddFolder,
-                icon = AcIcons.Folder,
-                style = AcButtonStyle.Secondary,
-            )
-        }
+        AcButton(
+            stringResource(R.string.nav_add),
+            onClick = onAdd,
+            icon = AcIcons.Add,
+            style = AcButtonStyle.Primary,
+            focusRequester = fr,
+        )
     }
 }
 

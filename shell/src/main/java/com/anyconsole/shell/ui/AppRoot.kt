@@ -1,7 +1,6 @@
 package com.anyconsole.shell.ui
 
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
@@ -28,7 +27,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,11 +48,9 @@ import com.anyconsole.shell.CoreRegistry
 import com.anyconsole.shell.GameActivity
 import com.anyconsole.shell.R
 import com.anyconsole.shell.library.CoreMatch
-import com.anyconsole.shell.library.DocumentTree
-import com.anyconsole.shell.library.FolderScan
 import com.anyconsole.shell.library.Game
-import com.anyconsole.shell.library.GameFiles
 import com.anyconsole.shell.library.GameLibrary
+import com.anyconsole.shell.library.Importer
 import com.anyconsole.shell.settings.SettingsScreen
 import com.anyconsole.shell.ui.components.AcIcons
 import com.anyconsole.shell.ui.components.AcToast
@@ -65,16 +61,15 @@ import com.anyconsole.shell.ui.cores.CoresScreen
 import com.anyconsole.shell.ui.empty.NoCoresState
 import com.anyconsole.shell.store.CoreStore
 import com.anyconsole.shell.ui.empty.NoGamesState
+import com.anyconsole.shell.ui.library.AddChoiceDialog
 import com.anyconsole.shell.ui.library.ChooseCoreDialog
 import com.anyconsole.shell.ui.library.GameDetailsDialog
+import com.anyconsole.shell.ui.library.ImportProgressBar
 import com.anyconsole.shell.ui.library.LibraryScreen
 import com.anyconsole.shell.ui.library.Selection
 import com.anyconsole.shell.ui.theme.AcMotion
 import com.anyconsole.shell.ui.theme.AcTheme
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private enum class Destination { Library, Cores, Settings }
 
@@ -111,10 +106,7 @@ fun AppRoot() {
 
     val strAdded = stringResource(R.string.toast_added)
     val strRemoved = stringResource(R.string.toast_removed)
-    val strNoCoreExt = stringResource(R.string.toast_no_core_for_ext)
-    val strNoCoreFile = stringResource(R.string.toast_no_core_for_file)
     val strCoreMissing = stringResource(R.string.toast_core_missing)
-    val strMissingFiles = stringResource(R.string.toast_missing_files)
 
     fun addGame(uri: Uri, fileName: String, extras: List<Uri>, core: CoreInfo) {
         val game = library.add(uri, fileName, core.console, core.id, extras)
@@ -123,75 +115,29 @@ fun AppRoot() {
         toast.show(strAdded.format(game.title))
     }
 
-    // Vários arquivos de uma vez: um .cue com as trilhas, um .m3u com os
-    // discos, ou jogos soltos (cada um vira um jogo).
-    val pickGame = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        // Consulta de novo: se o sistema matou o app com o seletor aberto, a
-        // lista em memória volta vazia antes do onResume.
-        cores = CoreRegistry.query(context)
-        val names = uris.associateWith { library.displayName(it) }
-        val groups = GameFiles.group(uris, { names.getValue(it) }, { library.readSheet(it) })
-        val ambiguous = ArrayList<PendingAdd>()
-        for (g in groups) {
-            val name = names.getValue(g.main)
-            if (g.missing.isNotEmpty()) toast.show(strMissingFiles.format(name, g.missing.joinToString(", ")))
-            val ext = CoreMatch.extensionOf(name)
-            val candidates = CoreMatch.candidates(name, cores, library.sniffConsole(g.main, name))
-            when {
-                candidates.isEmpty() -> toast.show(if (ext.isEmpty()) strNoCoreFile else strNoCoreExt.format(ext))
-                candidates.size == 1 -> addGame(g.main, name, g.extras, candidates.single())
-                else -> ambiguous += PendingAdd(g.main, name, g.extras, candidates)
-            }
-        }
-        pendingAdds = pendingAdds + ambiguous
-    }
-
-    val strFolderScanning = stringResource(R.string.toast_folder_scanning)
-    val strFolderAdded = stringResource(R.string.toast_folder_added)
-    val strFolderNothingNew = stringResource(R.string.toast_folder_nothing_new)
-    val strFolderEmpty = stringResource(R.string.toast_folder_empty)
-    val scope = rememberCoroutineScope()
-
-    // Uma pasta inteira: a varredura roda fora da thread da interface, e cada
-    // jogo entra com o primeiro core que abre (sem perguntar um por um).
-    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
-        if (tree == null) return@rememberLauncherForActivityResult
-        // A permissão da pasta vale pros arquivos dentro dela, também depois de reiniciar.
-        runCatching { context.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-        cores = CoreRegistry.query(context)
-        val installed = cores
-        toast.show(strFolderScanning)
-        scope.launch {
-            val found = withContext(Dispatchers.IO) {
-                val resolver = context.contentResolver
-                FolderScan.folders(DocumentTree.root(tree)) { DocumentTree.list(resolver, tree, it) }.flatMap { files ->
-                    FolderScan.games(
-                        files,
-                        // Só cores com a extensão: o genérico ("*") abriria a pasta toda.
-                        opens = { name -> CoreMatch.extensionOf(name).let { e -> e.isNotEmpty() && installed.any { e in it.extensions } } },
-                        knownConsole = { library.sniffConsole(it.ref, it.name) != null },
-                        read = { library.readSheet(it) },
-                    ).mapNotNull { g ->
-                        val console = library.sniffConsole(g.main.ref, g.main.name)
-                        CoreMatch.candidates(g.main.name, installed, console).firstOrNull()?.let { g to it }
-                    }
+    // O "Adicionar": jogos, BIOS, .zip e .7z, de arquivos soltos ou de uma
+    // pasta. Quem decide o que é cada coisa é o Importer, fora da interface.
+    val importer = remember { Importer.get(context) }
+    val importProgress by importer.progress.collectAsState()
+    var choosingAdd by remember { mutableStateOf(false) }
+    LaunchedEffect(importer) {
+        importer.events.collect { e ->
+            when (e) {
+                is Importer.Event.Message -> toast.show(e.text)
+                is Importer.Event.Added -> {
+                    cores = CoreRegistry.query(context)
+                    selection = Selection("console:${e.game.console}", e.game.id).encode()
+                    destination = Destination.Library
                 }
+                is Importer.Event.Choose -> pendingAdds = pendingAdds + PendingAdd(e.uri, e.fileName, e.extras, e.candidates)
             }
-            if (found.isEmpty()) {
-                toast.show(strFolderEmpty)
-                return@launch
-            }
-            val before = library.games.value.map { it.id }.toSet()
-            var last: Game? = null
-            for ((g, core) in found) {
-                last = library.add(g.main.ref, g.main.name, core.console, core.id, g.extras.map { it.ref })
-            }
-            val added = found.count { (g, _) -> g.main.ref.toString() !in before }
-            last?.let { selection = Selection("console:${it.console}", it.id).encode() }
-            destination = Destination.Library
-            toast.show(if (added == 0) strFolderNothingNew else strFolderAdded.format(added))
         }
+    }
+    val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        importer.importFiles(uris)
+    }
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) importer.importFolder(tree)
     }
 
     fun launch(game: Game) {
@@ -235,8 +181,7 @@ fun AppRoot() {
                     },
                 ),
                 actions = listOf(
-                    RailItem(stringResource(R.string.nav_add), AcIcons.Add, false) { pickGame.launch(arrayOf("*/*")) },
-                    RailItem(stringResource(R.string.nav_add_folder), AcIcons.Folder, false) { pickFolder.launch(null) },
+                    RailItem(stringResource(R.string.nav_add), AcIcons.Add, false) { choosingAdd = true },
                 ),
             )
             AnimatedContent(
@@ -263,8 +208,7 @@ fun AppRoot() {
                         )
                         else -> NoGamesState(
                             extensions = extensionsSummary(context, cores),
-                            onAdd = { pickGame.launch(arrayOf("*/*")) },
-                            onAddFolder = { pickFolder.launch(null) },
+                            onAdd = { choosingAdd = true },
                             primaryFocus = primaryFocus,
                         )
                     }
@@ -280,7 +224,18 @@ fun AppRoot() {
                 .windowInsetsPadding(WindowInsets.displayCutout)
                 .padding(top = 16.dp, end = 24.dp),
         )
+        importProgress?.let { p ->
+            ImportProgressBar(p, Modifier.align(Alignment.BottomCenter).padding(bottom = 88.dp))
+        }
         AcToast(toast, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp))
+    }
+
+    if (choosingAdd) {
+        AddChoiceDialog(
+            onFiles = { choosingAdd = false; pickFiles.launch(arrayOf("*/*")) },
+            onFolder = { choosingAdd = false; pickFolder.launch(null) },
+            onDismiss = { choosingAdd = false },
+        )
     }
 
     games.firstOrNull { it.id == detailsFor }?.let { game ->

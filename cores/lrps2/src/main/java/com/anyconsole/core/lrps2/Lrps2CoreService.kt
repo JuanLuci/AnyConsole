@@ -13,8 +13,8 @@ class Lrps2CoreService : LibretroCoreService() {
         super.prepareSystem()
         val bios = File(systemDir, "pcsx2/bios").apply { mkdirs() }
         check(bios.listFiles().orEmpty().any { it.isFile }) {
-            "Falta a BIOS do PS2. Copie o arquivo da BIOS (do seu console) pra pasta " +
-                "system/pcsx2/bios do LRPS2: app Arquivos > AnyConsole > Apps de core > AnyConsole LRPS2."
+            "Falta a BIOS do PS2. No AnyConsole, toque em Adicionar e escolha o arquivo da BIOS " +
+                "do seu console (pode estar em .zip ou .7z)."
         }
     }
 }

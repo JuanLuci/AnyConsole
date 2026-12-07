@@ -38,7 +38,7 @@
     <string name="empty_no_cores_title">Install your first core</string>
     <string name="empty_no_cores_body">Each emulator is a separate app, called a core. AnyConsole finds the cores installed on this device and runs them for you.</string>
     <string name="empty_no_games_title">Add your first game</string>
-    <string name="empty_no_games_body">Pick a game file you own, or a folder with many. Your cores open: %1$s.</string>
+    <string name="empty_no_games_body">Pick games you own (or .zip/.7z), a folder with many, or a console BIOS. Your cores open: %1$s.</string>
     <string name="empty_any_file">any file</string>
 
     <string name="cores_title">Cores</string>
@@ -106,4 +106,16 @@
     <string name="toast_folder_added">%1$d games added</string>
     <string name="toast_folder_nothing_new">The games in this folder are already in the library.</string>
     <string name="toast_folder_empty">No game your cores open in this folder.</string>
+    <string name="add_title">Add</string>
+    <string name="add_files">Files</string>
+    <string name="add_files_hint">Games, BIOS, .zip and .7z. You can pick several.</string>
+    <string name="add_folder">Folder</string>
+    <string name="add_folder_hint">Finds games, BIOS, .zip and .7z in the folder and its subfolders.</string>
+    <string name="import_extracting">Extracting %1$s… %2$d%%</string>
+    <string name="import_nothing_in_archive">Nothing your cores open in %1$s.</string>
+    <string name="import_no_space">Not enough space to extract %1$s: it needs %2$s and %3$s is free.</string>
+    <string name="import_bios_installed">%1$s BIOS installed: %2$s</string>
+    <string name="import_bios_no_core">That is a %1$s BIOS, but no core for it is installed.</string>
+    <string name="import_bios_failed">Could not install the %1$s BIOS.</string>
+    <string name="import_failed">Could not add: %1$s</string>
 </resources>

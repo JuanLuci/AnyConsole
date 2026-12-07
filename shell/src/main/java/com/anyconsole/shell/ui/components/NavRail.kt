@@ -26,7 +26,7 @@ import com.anyconsole.shell.ui.theme.AcTheme
 
 data class RailItem(val label: String, val icon: ImageVector, val active: Boolean, val onClick: () -> Unit)
 
-/** Trilho de 72 dp à esquerda: destinos em cima, ações ("Adicionar", "Pasta") embaixo. */
+/** Trilho de 72 dp à esquerda: destinos em cima, ações ("Adicionar") embaixo. */
 @Composable
 fun NavRail(items: List<RailItem>, actions: List<RailItem>, modifier: Modifier = Modifier) {
     Column(

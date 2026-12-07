@@ -37,7 +37,7 @@
     <string name="empty_no_cores_title">Instale seu primeiro core</string>
     <string name="empty_no_cores_body">Cada emulador é um app separado, chamado core. O AnyConsole encontra os cores instalados neste aparelho e roda eles pra você.</string>
     <string name="empty_no_games_title">Adicione seu primeiro jogo</string>
-    <string name="empty_no_games_body">Escolha um arquivo de jogo seu, ou uma pasta com vários. Seus cores abrem: %1$s.</string>
+    <string name="empty_no_games_body">Escolha jogos seus (ou .zip/.7z), uma pasta com vários, ou a BIOS de um console. Seus cores abrem: %1$s.</string>
     <string name="empty_any_file">qualquer arquivo</string>
 
     <string name="cores_title">Cores</string>
@@ -104,4 +104,16 @@
     <string name="toast_folder_added">%1$d jogos adicionados</string>
     <string name="toast_folder_nothing_new">Os jogos desta pasta já estão na biblioteca.</string>
     <string name="toast_folder_empty">Nenhum jogo que seus cores abrem nesta pasta.</string>
+    <string name="add_title">Adicionar</string>
+    <string name="add_files">Arquivos</string>
+    <string name="add_files_hint">Jogos, BIOS, .zip e .7z. Dá pra escolher vários.</string>
+    <string name="add_folder">Pasta</string>
+    <string name="add_folder_hint">Procura jogos, BIOS, .zip e .7z na pasta e nas subpastas.</string>
+    <string name="import_extracting">Extraindo %1$s… %2$d%%</string>
+    <string name="import_nothing_in_archive">Nada que seus cores abrem em %1$s.</string>
+    <string name="import_no_space">Sem espaço pra extrair %1$s: precisa de %2$s e há %3$s livres.</string>
+    <string name="import_bios_installed">BIOS do %1$s instalada: %2$s</string>
+    <string name="import_bios_no_core">É uma BIOS de %1$s, mas nenhum core dele está instalado.</string>
+    <string name="import_bios_failed">Não deu pra instalar a BIOS do %1$s.</string>
+    <string name="import_failed">Não deu pra adicionar: %1$s</string>
 </resources>

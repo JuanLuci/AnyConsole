@@ -26,7 +26,8 @@ object FolderScan {
      */
     val NOT_FROM_FOLDERS = setOf("exe", "com", "bat", "conf", "elf", "prx", "self")
 
-    data class Entry<T>(val ref: T, val name: String, val isDir: Boolean)
+    /** [size]: em bytes, -1 se não se sabe. */
+    data class Entry<T>(val ref: T, val name: String, val isDir: Boolean, val size: Long = -1)
 
     /** Os arquivos de cada pasta, a começar por [root]. */
     fun <T> folders(root: T, list: (T) -> List<Entry<T>>): List<List<Entry<T>>> {
@@ -76,6 +77,7 @@ object DocumentTree {
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
             DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE,
         )
         val out = ArrayList<FolderScan.Entry<Uri>>()
         runCatching {
@@ -84,7 +86,8 @@ object DocumentTree {
                     val id = c.getString(0) ?: continue
                     val name = c.getString(1) ?: continue
                     val isDir = c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR
-                    out += FolderScan.Entry(DocumentsContract.buildDocumentUriUsingTree(tree, id), name, isDir)
+                    val size = if (c.isNull(3)) -1L else c.getLong(3)
+                    out += FolderScan.Entry(DocumentsContract.buildDocumentUriUsingTree(tree, id), name, isDir, size)
                 }
             }
         }

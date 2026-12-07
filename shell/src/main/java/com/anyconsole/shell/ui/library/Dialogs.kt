@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -19,11 +21,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.anyconsole.shell.CoreInfo
 import com.anyconsole.shell.R
 import com.anyconsole.shell.library.Consoles
 import com.anyconsole.shell.library.Game
+import com.anyconsole.shell.library.Importer
 import com.anyconsole.shell.ui.components.AcButton
 import com.anyconsole.shell.ui.components.AcButtonStyle
 import com.anyconsole.shell.ui.components.AcDialog
@@ -124,5 +128,63 @@ fun ConsoleBadge(text: String, size: Int = 44) {
         contentAlignment = Alignment.Center,
     ) {
         Text(text, style = AcTheme.type.overline, color = AcTheme.colors.text, maxLines = 1)
+    }
+}
+
+/**
+ * O "Adicionar": o seletor do Android escolhe arquivos ou uma pasta, nunca
+ * os dois juntos, então o botão é um só e a escolha fica aqui.
+ */
+@Composable
+fun AddChoiceDialog(onFiles: () -> Unit, onFolder: () -> Unit, onDismiss: () -> Unit) {
+    AcDialog(title = stringResource(R.string.add_title), onDismiss = onDismiss) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AddChoiceRow(AcIcons.Add, stringResource(R.string.add_files), stringResource(R.string.add_files_hint), onFiles)
+            AddChoiceRow(AcIcons.Folder, stringResource(R.string.add_folder), stringResource(R.string.add_folder_hint), onFolder)
+        }
+    }
+}
+
+@Composable
+private fun AddChoiceRow(icon: ImageVector, title: String, hint: String, onClick: () -> Unit) {
+    val c = AcTheme.colors
+    FocusSurface(onClick = onClick, growOnFocus = false, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(c.surfaceRaised, AcTheme.shapes.medium)
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Icon(icon, contentDescription = null, tint = c.text, modifier = Modifier.size(22.dp))
+            Column {
+                Text(title, style = AcTheme.type.label, color = c.text)
+                Text(hint, style = AcTheme.type.caption, color = c.textSecondary)
+            }
+        }
+    }
+}
+
+/** Extração de um .zip/.7z em andamento. */
+@Composable
+fun ImportProgressBar(progress: Importer.Progress, modifier: Modifier = Modifier) {
+    val c = AcTheme.colors
+    val fraction = if (progress.total > 0) (progress.done.toFloat() / progress.total).coerceIn(0f, 1f) else 0f
+    Column(
+        modifier
+            .width(360.dp)
+            .background(c.surfaceRaised, AcTheme.shapes.medium)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Text(
+            stringResource(R.string.import_extracting, progress.name, (fraction * 100).toInt()),
+            style = AcTheme.type.caption,
+            color = c.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(8.dp))
+        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(), color = c.accent, trackColor = c.line)
     }
 }

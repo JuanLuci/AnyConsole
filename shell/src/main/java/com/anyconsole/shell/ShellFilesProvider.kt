@@ -20,7 +20,7 @@ import java.io.FileNotFoundException
 /**
  * O armazenamento do AnyConsole no app Arquivos do Android (como o Termux):
  * uma pasta `games` pra copiar jogos pra dentro do app, que depois entram
- * pela opção "Pasta" da biblioteca, e a pasta "Apps de core" com os arquivos
+ * pelo "Adicionar" > Pasta da biblioteca, e a pasta "Apps de core" com os arquivos
  * de cada plugin (BIOS em `system`, `saves`), lidos pelo [CoreFilesBridge]
  * dele. Assim o seletor mostra um local só, e não um por core.
  *
