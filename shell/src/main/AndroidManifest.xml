@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Vibração que o jogo pede (ICore.getRumble), no celular ou no controle. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <!-- Android 11+: sem isto o shell não enxerga os APKs dos cores. -->
     <queries>
         <intent>

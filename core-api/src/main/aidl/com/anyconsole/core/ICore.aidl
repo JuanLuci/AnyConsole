@@ -41,6 +41,9 @@ interface ICore {
     const String OPTION_ASPECT = "anyconsole.aspect";
     const String OPTION_ZOOM = "anyconsole.zoom";
     const String OPTION_ALIGN = "anyconsole.align";
+    // API_VERSION 7: velocidade do jogo, "1" normal, "2" acelerado, "0.5"
+    // câmera lenta (0.1 a 16). Fora de 1 o som fica mudo.
+    const String OPTION_SPEED = "anyconsole.speed";
     // Só o serviço de core do próprio shell (versão GitHub) entende: qual core
     // baixado carregar. Vem antes de tudo.
     const String OPTION_RUNTIME_CORE = "anyconsole.runtime_core";
@@ -156,4 +159,9 @@ interface ICore {
     //   fps    taxa nativa do console; runs/s dividido por ela é a velocidade
     // Campo que o core não conhece fica de fora; "{}" sem jogo.
     String getStats();
+
+    // Vibração que o jogo pede agora na porta (0 a 3): (forte << 8) | fraca,
+    // cada motor de 0 a 255. -1 se o core não vibra (não pediu a interface
+    // de vibração do libretro): o shell para de perguntar até o próximo jogo.
+    int getRumble(int port);
 }

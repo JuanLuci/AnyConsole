@@ -25,6 +25,9 @@
     <string name="options_fps">FPS counter</string>
     <string name="options_fps_on">On</string>
     <string name="options_fps_off">Off</string>
+    <string name="options_speed">Game speed</string>
+    <string name="options_speed_normal">Normal</string>
+    <string name="options_rumble">Game rumble</string>
     <string name="options_touch">On-screen controls</string>
     <string name="options_opacity">Opacity</string>
     <string name="options_haptics">Vibration</string>

@@ -49,6 +49,8 @@ import com.anyconsole.core.InputChannel
 import com.anyconsole.shell.game.CoreOption
 import com.anyconsole.shell.game.CoreOptionStore
 import com.anyconsole.shell.game.FpsMeter
+import com.anyconsole.shell.game.Rumble
+import com.anyconsole.shell.game.nextSpeed
 import com.anyconsole.shell.game.GameMenu
 import com.anyconsole.shell.game.GameMenuActions
 import com.anyconsole.shell.game.MenuPage
@@ -104,6 +106,11 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     private var pad by mutableStateOf(PadState())
     /** Salvar por cima ou carregar, esperando confirmação. */
     private var confirm by mutableStateOf<SlotConfirm?>(null)
+
+    /** Vibração do jogo (API 7). Lê [core] de outra thread: por isso o @Volatile dele. */
+    private val rumble by lazy { Rumble(this) { core.takeIf { apiVersion >= 7 && appSettings.rumble && !menuOpen } } }
+    /** Velocidade do jogo (1 normal); volta ao normal a cada jogo. */
+    private var speed = 1f
 
     // ---- Contador de FPS (API 7): lê os contadores do core a cada segundo ----
     private lateinit var fpsView: TextView
@@ -285,7 +292,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         touchControls.release()
         // Volta pro jogo pausado, com o menu aberto.
         if (core != null && !isFinishing) openMenu()
-        updateGyro()
+        updateLive()
         super.onPause()
     }
 
@@ -302,7 +309,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         confirm = null
         // O jogo pausa: o tempo parado não entra na próxima leitura.
         fpsMeter.reset()
-        updateGyro()
+        updateLive()
         slots = states.slots()
         touchShown = touchControls.visibility == View.VISIBLE
         menuView.visibility = View.VISIBLE
@@ -315,7 +322,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         pad = pad.copy(capturing = null)
         confirm = null
         menuOpen = false
-        updateGyro()
+        updateLive()
         menuView.visibility = View.GONE
         surfaceView.requestFocus()
         val s = surface
@@ -392,6 +399,12 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 insets
             }
         }
+    }
+
+    /** Giroscópio e vibração: só com o jogo rodando. */
+    private fun updateLive() {
+        updateGyro()
+        if (!menuOpen && !isFinishing && core != null && appSettings.rumble) rumble.start() else rumble.stop()
     }
 
     /** O giroscópio só escuta com a opção ligada e o jogo rodando. */
@@ -479,6 +492,18 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             options = options.copy(aim = aim)
         }
 
+        override fun cycleSpeed() {
+            speed = nextSpeed(speed)
+            options = options.copy(speed = speed)
+            val value = speed.toString()
+            onCore { it.setOption(ICore.OPTION_SPEED, value) }
+        }
+
+        override fun toggleRumble() {
+            appSettings.rumble = !appSettings.rumble
+            options = options.copy(rumble = appSettings.rumble)
+        }
+
         override fun toggleFps() {
             showFps = !showFps
             appSettings.showFps = showFps
@@ -539,6 +564,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 perGame = !appSettings.overrides(gameId).isEmpty || gameCoreOptions.saved().isNotEmpty(),
                 fps = showFps,
                 aim = aimPrefs,
+                speed = speed,
+                rumble = appSettings.rumble,
             )
             menuPage = MenuPage.OPTIONS
             refreshCoreOptions()
@@ -623,6 +650,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     override fun onDestroy() {
         fpsHandler.removeCallbacks(fpsTick)
+        rumble.stop()
         sensors.unregisterListener(gyroListener)
         core?.asBinder()?.unlinkToDeath(deathRecipient, 0)
         core = null
@@ -647,7 +675,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
         val c = ICore.Stub.asInterface(binder)
         core = c
-        updateGyro()
+        updateLive()
         val rom = intent.data!!
         val currentSurface = surface
         val inputFd = input?.fileDescriptor()
@@ -688,6 +716,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 pfd.use { c.loadGame(it) }
                 inputFd?.use { c.setInputChannel(it) }
                 if (currentSurface != null) c.setSurface(currentSurface)
+                // O core só diz se vibra depois do load.
+                runOnUiThread { updateLive() }
             } catch (e: IOException) {
                 Log.w(TAG, "Falha ao abrir a ROM $rom", e)
                 runOnUiThread { fail(getString(R.string.error_rom)) }
@@ -781,6 +811,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     /** Controle físico em uso: o da tela sai da frente. */
     private fun physicalInput(event: android.view.InputEvent) {
         val fromPad = event.isFromSource(InputDevice.SOURCE_GAMEPAD) || event.isFromSource(InputDevice.SOURCE_JOYSTICK)
+        if (fromPad) rumble.padId = event.deviceId
         if (fromPad && appSettings.autoHideTouch && touchControls.visibility == View.VISIBLE) {
             touchControls.release()
             touchControls.visibility = View.GONE

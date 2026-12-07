@@ -97,6 +97,11 @@ class TestPatternService : Service() {
             caller.enforce()
             return "{\"frames\":${renderer.frame}}"
         }
+
+        override fun getRumble(port: Int): Int {
+            caller.enforce()
+            return -1
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder = binder

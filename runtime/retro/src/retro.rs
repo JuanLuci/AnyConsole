@@ -36,6 +36,7 @@ pub const ENV_GET_CORE_ASSETS_DIRECTORY: c_uint = 30;
 pub const ENV_SET_CONTROLLER_INFO: c_uint = 35;
 pub const ENV_SET_MEMORY_MAPS: c_uint = 36 | 0x10000; // EXPERIMENTAL
 pub const ENV_GET_LANGUAGE: c_uint = 39;
+pub const ENV_GET_RUMBLE_INTERFACE: c_uint = 23;
 pub const ENV_GET_VFS_INTERFACE: c_uint = 45 | 0x10000; // EXPERIMENTAL
 pub const ENV_GET_AUDIO_VIDEO_ENABLE: c_uint = 47 | 0x10000; // EXPERIMENTAL
 pub const ENV_GET_INPUT_BITMASKS: c_uint = 51 | 0x10000; // EXPERIMENTAL
@@ -135,6 +136,13 @@ pub type HwGetProcAddressFn = unsafe extern "C" fn(sym: *const c_char) -> ProcAd
 /// retro_hw_render_callback (SET_HW_RENDER). O core preenche o tipo de
 /// contexto, a versão e os callbacks dele; o frontend preenche
 /// `get_current_framebuffer` e `get_proc_address`.
+/// `retro_rumble_interface`: o core chama pra ligar e desligar a vibração.
+/// `effect` 0 é o motor forte, 1 o fraco; força de 0 a 65535.
+#[repr(C)]
+pub struct RumbleInterface {
+    pub set_rumble_state: Option<unsafe extern "C" fn(port: c_uint, effect: c_uint, strength: u16) -> bool>,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct HwRenderCallback {

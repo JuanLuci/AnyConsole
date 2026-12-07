@@ -65,6 +65,9 @@ interface GameMenuActions {
     fun confirmSlot()
     fun cancelConfirm()
     fun toggleFps()
+    /** Próxima velocidade de [SPEEDS] (acelerar ou câmera lenta). */
+    fun cycleSpeed()
+    fun toggleRumble()
     /** Mira e analógicos do controle da tela, e o giroscópio. */
     fun setAim(aim: AimPrefs)
 }
@@ -98,7 +101,20 @@ data class OptionsState(
     /** Contador de FPS na tela de jogo. */
     val fps: Boolean = false,
     val aim: AimPrefs = AimPrefs(),
+    /** Velocidade do jogo agora (1 normal). Não fica salva: cada jogo começa no normal. */
+    val speed: Float = 1f,
+    val rumble: Boolean = true,
 )
+
+/** Velocidades do menu, na ordem em que o botão passa. */
+val SPEEDS = listOf(1f, 1.5f, 2f, 3f, 4f, 0.25f, 0.5f)
+
+fun nextSpeed(speed: Float): Float = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.size]
+
+/** "Normal", "×2", "×0,5" (vírgula no português). */
+@Composable
+fun speedLabel(speed: Float): String =
+    if (speed == 1f) stringResource(R.string.options_speed_normal) else "×" + java.text.DecimalFormat("0.##").format(speed)
 
 /**
  * Menu do jogo (jogo pausado por baixo): continuar, save states, reiniciar,
@@ -192,6 +208,12 @@ private fun OptionsPage(options: OptionsState, actions: GameMenuActions, first: 
         stringResource(R.string.options_fps),
         stringResource(if (options.fps) R.string.options_fps_on else R.string.options_fps_off),
         actions::toggleFps,
+    )
+    OptionRow(stringResource(R.string.options_speed), speedLabel(options.speed), actions::cycleSpeed)
+    OptionRow(
+        stringResource(R.string.options_rumble),
+        stringResource(if (options.rumble) R.string.options_on else R.string.options_off),
+        actions::toggleRumble,
     )
 
     Text(stringResource(R.string.options_touch), style = AcTheme.type.label, color = c.textSecondary)

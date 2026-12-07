@@ -41,4 +41,7 @@ internal object RetroNative {
 
     /** Contadores da sessão em JSON (ver ICore.getStats). */
     @JvmStatic external fun getStats(): String
+
+    /** Vibração da porta (ver ICore.getRumble). */
+    @JvmStatic external fun getRumble(port: Int): Int
 }

@@ -84,6 +84,7 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
     var view by remember { mutableStateOf(settings.view) }
     var autoHide by remember { mutableStateOf(settings.autoHideTouch) }
     var showFps by remember { mutableStateOf(settings.showFps) }
+    var rumble by remember { mutableStateOf(settings.rumble) }
     var opacity by remember { mutableStateOf(touch.opacity) }
     var haptics by remember { mutableStateOf(touch.haptics) }
     var aim by remember { mutableStateOf(touch.aim) }
@@ -192,6 +193,12 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
                     Setting(stringResource(R.string.options_haptics), stringResource(if (haptics) R.string.options_on else R.string.options_off)) {
                         touch.haptics = !touch.haptics
                         haptics = touch.haptics
+                    }
+                }
+                item(key = "rumble") {
+                    Setting(stringResource(R.string.options_rumble), stringResource(if (rumble) R.string.options_on else R.string.options_off)) {
+                        settings.rumble = !settings.rumble
+                        rumble = settings.rumble
                     }
                 }
                 item(key = "autohide") {

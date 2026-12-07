@@ -25,6 +25,9 @@
     <string name="options_fps">Contador de FPS</string>
     <string name="options_fps_on">Ligado</string>
     <string name="options_fps_off">Desligado</string>
+    <string name="options_speed">Velocidade do jogo</string>
+    <string name="options_speed_normal">Normal</string>
+    <string name="options_rumble">Vibração do jogo</string>
     <string name="options_touch">Controle na tela</string>
     <string name="options_opacity">Opacidade</string>
     <string name="options_haptics">Vibração</string>

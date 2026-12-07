@@ -201,6 +201,11 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_getStats(env
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_anyconsole_retro_RetroNative_getRumble(_: *mut JNIEnv, _: jclass, port: jint) -> jint {
+    if port < 0 { -1 } else { host::rumble(port as usize) }
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_anyconsole_retro_RetroNative_unload(_: *mut JNIEnv, _: jclass) {
     host::unload();
 }

@@ -19,7 +19,7 @@
 
 use core::ffi::{CStr, c_char, c_int, c_uint, c_void};
 use std::ffi::CString;
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
 
 use crate::options::Options;
@@ -33,6 +33,37 @@ static OPTIONS: Mutex<Option<Options>> = Mutex::new(None);
 static DIRS: OnceLock<(CString, CString)> = OnceLock::new();
 static LOGGER: OnceLock<fn(Level, &str)> = OnceLock::new();
 static HW_HOOK: Mutex<Option<HwHook>> = Mutex::new(None);
+/// Vibração pedida pelo core, por porta: (forte << 16) | fraca.
+static RUMBLE: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
+/// O core pediu a interface de vibração (GET_RUMBLE_INTERFACE).
+static RUMBLE_USED: AtomicBool = AtomicBool::new(false);
+
+unsafe extern "C" fn set_rumble_state(port: c_uint, effect: c_uint, strength: u16) -> bool {
+    let Some(slot) = RUMBLE.get(port as usize) else { return false };
+    let (shift, keep) = if effect == 0 { (16, 0x0000_FFFF) } else { (0, 0xFFFF_0000) };
+    // Laço de troca em vez de fetch_update: o nome dele muda entre versões do Rust.
+    let mut v = slot.load(Relaxed);
+    while let Err(now) = slot.compare_exchange_weak(v, (v & keep) | (u32::from(strength) << shift), Relaxed, Relaxed) {
+        v = now;
+    }
+    true
+}
+
+/// Vibração da porta agora, (forte << 16) | fraca; None se o core não vibra.
+pub fn rumble(port: usize) -> Option<u32> {
+    if !RUMBLE_USED.load(Relaxed) {
+        return None;
+    }
+    RUMBLE.get(port).map(|r| r.load(Relaxed))
+}
+
+/// Jogo novo: o core pede a interface de novo se quiser.
+pub fn reset_rumble() {
+    RUMBLE_USED.store(false, Relaxed);
+    for r in &RUMBLE {
+        r.store(0, Relaxed);
+    }
+}
 
 /// Quem atende a renderização por hardware na plataforma.
 #[derive(Clone, Copy, Debug)]
@@ -185,6 +216,11 @@ pub unsafe fn environment(cmd: c_uint, data: *mut c_void, pixel_format: &AtomicU
                 true
             }
             ENV_GET_INPUT_BITMASKS => true,
+            ENV_GET_RUMBLE_INTERFACE if !data.is_null() => {
+                (*(data as *mut RumbleInterface)).set_rumble_state = Some(set_rumble_state);
+                RUMBLE_USED.store(true, Relaxed);
+                true
+            }
             // Arquivos pela nossa VFS: no Android, a ROM sai do fd sem cópia (vfs.rs).
             ENV_GET_VFS_INTERFACE if !data.is_null() => vfs::get_interface(data.cast()),
             ENV_GET_AUDIO_VIDEO_ENABLE if !data.is_null() => {
@@ -366,6 +402,30 @@ mod tests {
             assert!(!environment(ENV_SET_PIXEL_FORMAT, (&raw mut f).cast(), &format));
             assert_eq!(format.load(Relaxed), PIXEL_FORMAT_RGB565);
         }
+    }
+
+    #[test]
+    fn rumble_interface_keeps_both_motors_per_port() {
+        let _g = serial();
+        reset_rumble();
+        assert_eq!(rumble(0), None, "o core ainda não pediu");
+        let mut iface = RumbleInterface { set_rumble_state: None };
+        assert!(env(ENV_GET_RUMBLE_INTERFACE, (&raw mut iface).cast()));
+        let set = iface.set_rumble_state.expect("interface preenchida");
+        // SAFETY: a função que o environment entregou.
+        unsafe {
+            assert!(set(0, 0, 0xFFFF));
+            assert!(set(0, 1, 0x1234));
+            assert!(set(1, 1, 7));
+            assert!(!set(9, 0, 1), "porta que não existe");
+        }
+        assert_eq!(rumble(0), Some(0xFFFF_1234));
+        assert_eq!(rumble(1), Some(7));
+        // SAFETY: idem.
+        unsafe { assert!(set(0, 0, 0)) };
+        assert_eq!(rumble(0), Some(0x1234));
+        reset_rumble();
+        assert_eq!(rumble(0), None);
     }
 
     #[test]

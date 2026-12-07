@@ -127,6 +127,11 @@ class AppSettings(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean("autohide_touch", true)
         set(v) = prefs.edit().putBoolean("autohide_touch", v).apply()
 
+    /** Vibração que o jogo pede (no controle físico em uso ou no celular). */
+    var rumble: Boolean
+        get() = prefs.getBoolean("rumble", true)
+        set(v) = prefs.edit().putBoolean("rumble", v).apply()
+
     /** Contador de FPS e velocidade no canto da tela de jogo. */
     var showFps: Boolean
         get() = prefs.getBoolean("show_fps", false)

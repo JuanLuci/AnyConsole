@@ -87,6 +87,9 @@ pub struct Options {
     pub copy_rom: bool,
     /// Tamanho e filtro da imagem; valem na hora.
     pub view: View,
+    /// Velocidade do jogo (`anyconsole.speed`): 1 normal, 2 acelerado, 0,5
+    /// câmera lenta. Fora de 1 o som fica mudo.
+    pub speed: f32,
     /// Valores pedidos pelo shell pra variáveis do core.
     overrides: HashMap<String, String>,
     declared: HashMap<String, Variable>,
@@ -107,6 +110,7 @@ impl Default for Options {
             rom_name: None,
             copy_rom: false,
             view: View::default(),
+            speed: 1.0,
             overrides: HashMap::new(),
             declared: HashMap::new(),
             order: Vec::new(),
@@ -126,6 +130,14 @@ fn parse_aspect(value: &str) -> Aspect {
     match ratio {
         Some(r) if r.is_finite() && r > 0.0 => Aspect::Ratio(r),
         _ => Aspect::Core,
+    }
+}
+
+/// "2", "0.5"... de 0,1 a 16; qualquer outra coisa é 1.
+fn parse_speed(value: &str) -> f32 {
+    match value.trim().parse::<f32>() {
+        Ok(s) if s.is_finite() && s > 0.0 => s.clamp(0.1, 16.0),
+        _ => 1.0,
     }
 }
 
@@ -151,6 +163,7 @@ impl Options {
             }
             "anyconsole.filter" => self.view.sharp = value.trim() == "sharp",
             "anyconsole.aspect" => self.view.aspect = parse_aspect(value),
+            "anyconsole.speed" => self.speed = parse_speed(value),
             "anyconsole.zoom" => self.view.zoom = value.trim().parse::<u16>().unwrap_or(100).clamp(100, 300),
             "anyconsole.align" => {
                 self.view.align = match value.trim() {
@@ -358,6 +371,22 @@ mod tests {
         o.set("x", "c");
         assert_eq!(o.get("x").unwrap().to_str().unwrap(), "a");
         assert!(o.get("nao_declarada").is_none());
+    }
+
+    #[test]
+    fn speed_parses_and_clamps() {
+        let mut o = Options::default();
+        assert_eq!(o.speed, 1.0);
+        o.set("anyconsole.speed", "2");
+        assert_eq!(o.speed, 2.0);
+        o.set("anyconsole.speed", " 0.5 ");
+        assert_eq!(o.speed, 0.5);
+        o.set("anyconsole.speed", "100");
+        assert_eq!(o.speed, 16.0);
+        for bad in ["0", "-1", "NaN", "rápido"] {
+            o.set("anyconsole.speed", bad);
+            assert_eq!(o.speed, 1.0, "{bad}");
+        }
     }
 
     #[test]

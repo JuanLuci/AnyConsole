@@ -188,7 +188,10 @@ pacote de terceiro ainda não existe.
 8. Durante o jogo: `saveStateTo`/`loadStateFrom` (por arquivo, sem limite de
    tamanho), `reset()`, `getOptions()` (JSON pro menu do app), mais
    `setOption` e, a cada segundo com o contador de FPS ligado, `getStats()`
-   (frames emulados, frames novos na tela e a taxa nativa do console).
+   (frames emulados, frames novos na tela e a taxa nativa do console). Com a
+   vibração ligada, o shell pergunta `getRumble(0)` umas 25 vezes por
+   segundo; o core que não vibra responde -1 e o shell para de perguntar.
+   `setOption(OPTION_SPEED, "2")` acelera, `"0.5"` deixa em câmera lenta.
 
 O áudio é do core (AAudio, Oboe, `AudioTrack`); o shell não mexe.
 

@@ -178,6 +178,11 @@ abstract class LibretroCoreService : Service() {
             return RetroNative.getStats()
         }
 
+        override fun getRumble(port: Int): Int {
+            caller.enforce()
+            return RetroNative.getRumble(port)
+        }
+
         override fun saveStateTo(file: ParcelFileDescriptor?): Boolean {
             caller.enforce()
             requireNotNull(file) { "arquivo ausente" }

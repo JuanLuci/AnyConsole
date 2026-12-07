@@ -307,6 +307,7 @@ pub fn load(
     // Troca de jogo: encerra a sessão anterior mas fica com a Surface e o
     // canal de input, que o shell pode ter entregue antes do loadGame.
     stop_session();
+    env::reset_rumble();
     // Os extras valem só pra este load, dê certo ou não.
     let extras = std::mem::take(&mut *lock(&EXTRAS));
     env::set_logger(core_log);
@@ -409,6 +410,7 @@ pub fn load(
 
 pub fn unload() {
     stop_session();
+    env::reset_rumble();
     lock(&IO.window).take();
     lock(&IO.input).take();
 }
@@ -479,6 +481,17 @@ pub fn options_json() -> String {
 }
 
 /// Contadores da sessão, em JSON (ver ICore.getStats). Sem lock: só atômicos.
+/// Vibração da porta 0..3 pro shell (ICore.getRumble): (forte << 8) | fraca,
+/// de 0 a 255 cada, ou -1 se o core não vibra.
+pub fn rumble(port: usize) -> i32 {
+    match env::rumble(port) {
+        // Byte de cima de cada motor (o core manda de 0 a 65535).
+        Some(v) if RUNNING.load(Acquire) => ((v >> 24 & 0xFF) << 8 | (v >> 8 & 0xFF)) as i32,
+        Some(_) => 0,
+        None => -1,
+    }
+}
+
 pub fn stats_json() -> String {
     if !RUNNING.load(Acquire) {
         return "{}".into();
@@ -548,17 +561,26 @@ fn emu_loop() {
         };
         RUNS.fetch_add(1, Relaxed);
         TARGET_FPS.store(fps.to_bits(), Relaxed);
+        let (view, speed) = with_options(|o| (o.view, o.speed));
         if let Some(hw) = hw.as_mut() {
             // Com o lock da janela: o shell não troca a Surface no meio do desenho.
-            let view = with_options(|o| o.view);
             hw.present(lock(&IO.window).as_ref(), view);
         }
-        flush_pending_audio();
+        // Acelerado ou em câmera lenta o som fica mudo (como no RetroArch):
+        // tocado no ritmo certo ele seria só chiado ou eco.
+        let normal = speed == 1.0;
+        if normal {
+            flush_pending_audio();
+        } else {
+            lock(&IO.pending).clear();
+        }
 
-        // Com áudio, a espera pela fila já dita o ritmo. Sem áudio, dorme
-        // (a não ser que o shell tenha pedido velocidade máxima).
-        if throttle && lock(&IO.audio).is_none() {
-            next += Duration::from_secs_f64(1.0 / if fps > 1.0 { fps } else { 60.0 });
+        // Com áudio, a espera pela fila já dita o ritmo. Sem áudio, ou fora da
+        // velocidade normal, dorme (a não ser que o shell tenha pedido
+        // velocidade máxima).
+        if throttle && (!normal || lock(&IO.audio).is_none()) {
+            let fps = if fps > 1.0 { fps } else { 60.0 };
+            next += Duration::from_secs_f64(1.0 / (fps * f64::from(speed)));
             let now = Instant::now();
             if next > now {
                 std::thread::sleep(next - now);
