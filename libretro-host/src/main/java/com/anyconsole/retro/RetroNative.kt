@@ -13,6 +13,9 @@ internal object RetroNative {
     @JvmStatic external fun load(lib: String, systemDir: String, saveDir: String, cacheDir: String, romFd: Int): Boolean
 
     /** Arquivo extra do próximo [load] (trilha de .cue, disco de .m3u). O fd é duplicado. */
+    /** Motivo do último [load] que falhou (null se deu certo). */
+    @JvmStatic external fun lastError(): String?
+
     @JvmStatic external fun addFile(name: String, fd: Int): Boolean
 
     /** null pausa a emulação e o áudio (e grava o save de bateria). */

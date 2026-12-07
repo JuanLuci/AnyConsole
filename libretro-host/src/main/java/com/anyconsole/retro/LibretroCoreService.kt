@@ -128,7 +128,7 @@ abstract class LibretroCoreService : Service() {
             val ok = rom.use {
                 RetroNative.load(lib, systemDir.path, saveDir.path, File(cacheDir, "rom").path, it.fd)
             }
-            check(ok) { "o core não conseguiu abrir o jogo" }
+            check(ok) { RetroNative.lastError() ?: "o core não conseguiu abrir o jogo" }
         }
 
         override fun setSurface(surface: Surface?) {

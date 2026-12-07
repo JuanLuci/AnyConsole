@@ -492,6 +492,11 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             } catch (e: RemoteException) {
                 Log.w(TAG, "Core morreu durante a inicialização", e)
                 runOnUiThread { fail(getString(R.string.core_crashed)) }
+            } catch (e: RuntimeException) {
+                // O core recusou o jogo (falta BIOS, sem espaço, formato...):
+                // a exceção atravessa o binder com o motivo.
+                Log.w(TAG, "Core não abriu $rom", e)
+                runOnUiThread { failWithDialog(e.message ?: getString(R.string.error_rom)) }
             } finally {
                 inputFd?.close()
             }
@@ -522,6 +527,17 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         if (isFinishing) return
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         finish()
+    }
+
+    /** Como [fail], mas numa janela: o motivo pode ser longo (onde pôr a BIOS). */
+    private fun failWithDialog(message: String) {
+        if (isFinishing || isDestroyed) return
+        android.app.AlertDialog.Builder(this)
+            .setTitle(R.string.error_load_title)
+            .setMessage(message)
+            .setPositiveButton(android.R.string.ok, null)
+            .setOnDismissListener { finish() }
+            .show()
     }
 
     // ---- Surface ----

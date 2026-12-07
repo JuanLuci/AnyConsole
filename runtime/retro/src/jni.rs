@@ -51,11 +51,31 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_load(
         }
     }
     match host::load(&lib, &system, &save, &cache, rom_fd, vm.cast()) {
-        Ok(()) => 1,
+        Ok(()) => {
+            LAST_ERROR.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            1
+        }
         Err(e) => {
             log(LOG_ERROR, &format!("falha ao carregar: {e}"));
+            *LAST_ERROR.lock().unwrap_or_else(|e| e.into_inner()) = e;
             0
         }
+    }
+}
+
+/// Motivo do último `load` que falhou, pro shell mostrar.
+static LAST_ERROR: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_lastError(env: *mut JNIEnv, _: jclass) -> jstring {
+    let text: Vec<u16> = LAST_ERROR.lock().unwrap_or_else(|e| e.into_inner()).encode_utf16().collect();
+    if text.is_empty() {
+        return core::ptr::null_mut();
+    }
+    // SAFETY: env válido durante a chamada; o buffer vive até o fim dela.
+    unsafe {
+        let Some(new) = (**env).NewString else { return core::ptr::null_mut() };
+        new(env, text.as_ptr(), text.len() as i32)
     }
 }
 

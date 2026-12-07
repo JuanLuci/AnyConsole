@@ -155,6 +155,19 @@ impl Rom {
             return Ok(rom);
         }
 
+        // A cópia é do jogo inteiro (um ISO de PS2 passa de 4 GB): sem espaço,
+        // avisa antes em vez de encher o armazenamento e falhar no meio.
+        let needed = size as u64 + extras.iter().filter_map(|(_, f)| f.metadata().ok()).map(|m| m.len()).sum::<u64>();
+        if let Some(free) = free_bytes(&dir)
+            && needed > free
+        {
+            return Err(format!(
+                "sem espaço pra copiar o jogo: este core precisa de uma cópia de {} e só há {} livres no aparelho",
+                gigabytes(needed),
+                gigabytes(free)
+            ));
+        }
+
         for (name, mut file) in extras {
             let path = dir.join(&name);
             rom.copies.push(path.clone());
@@ -182,6 +195,25 @@ impl Rom {
         log(LOG_INFO, &format!("ROM copiada pro cache (core sem VFS): {} ({size} bytes)", target.display()));
         Ok(rom)
     }
+}
+
+/// Espaço livre (pra apps) no sistema de arquivos de `dir`.
+fn free_bytes(dir: &std::path::Path) -> Option<u64> {
+    let path = CString::new(dir.to_string_lossy().as_bytes()).ok()?;
+    // struct statvfs do bionic 64 bits: f_bsize, f_frsize, f_blocks, f_bfree,
+    // f_bavail, ... todos de 8 bytes (112 no total); o buffer sobra.
+    let mut buf = [0u64; 32];
+    // SAFETY: caminho terminado em zero; buffer maior que a struct.
+    if unsafe { statvfs(path.as_ptr(), buf.as_mut_ptr().cast()) } != 0 {
+        return None;
+    }
+    Some(buf[1].saturating_mul(buf[4]))
+}
+
+/// "3,9 GB" / "850 MB".
+fn gigabytes(bytes: u64) -> String {
+    let gb = bytes as f64 / 1e9;
+    if gb >= 1.0 { format!("{gb:.1} GB").replace('.', ",") } else { format!("{:.0} MB", bytes as f64 / 1e6) }
 }
 
 unsafe fn read_at(fd: c_int, len: usize, offset: usize) -> Result<Vec<u8>, String> {

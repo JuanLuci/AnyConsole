@@ -19,6 +19,7 @@ unsafe extern "C" {
     pub fn close(fd: c_int) -> c_int;
     pub fn pread(fd: c_int, buf: *mut c_void, count: usize, offset: i64) -> isize;
     pub fn lseek(fd: c_int, offset: i64, whence: c_int) -> i64;
+    pub fn statvfs(path: *const c_char, buf: *mut c_void) -> c_int;
 }
 
 // ---- liblog ----
