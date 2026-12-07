@@ -99,6 +99,17 @@
     <string name="pad_press">Press a key…</string>
     <string name="pad_none">—</string>
     <string name="pad_reset">Restore defaults</string>
+    <string name="pad_scope">Applies to</string>
+    <string name="pad_scope_all">All games</string>
+    <string name="pad_scope_console">This console</string>
+    <string name="pad_scope_game">This game</string>
+    <string name="pad_hotkeys">Select shortcuts</string>
+    <string name="pad_hotkeys_hint">Hold Select and press: R1 fast forward (hold) · L1 rewind (hold) · R2 save to slot 1 · L2 load slot 1 · Start menu.</string>
+    <string name="pad_players">Players</string>
+    <string name="pad_player">Player %1$d: %2$s</string>
+    <string name="pad_players_none">No controller yet.</string>
+    <string name="pad_players_hint">Each controller becomes a player in the order it first presses a button.</string>
+    <string name="pad_players_reset">Reorder players</string>
     <string name="pad_a">A (bottom)</string>
     <string name="pad_b">B (right)</string>
     <string name="pad_x">X (left)</string>

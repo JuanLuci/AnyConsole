@@ -99,6 +99,17 @@
     <string name="pad_press">Aperte uma tecla…</string>
     <string name="pad_none">—</string>
     <string name="pad_reset">Restaurar padrão</string>
+    <string name="pad_scope">Vale para</string>
+    <string name="pad_scope_all">Todos os jogos</string>
+    <string name="pad_scope_console">Este console</string>
+    <string name="pad_scope_game">Este jogo</string>
+    <string name="pad_hotkeys">Atalhos com Select</string>
+    <string name="pad_hotkeys_hint">Segure Select e aperte: R1 acelera (enquanto segura) · L1 volta no tempo (enquanto segura) · R2 salva no slot 1 · L2 carrega o slot 1 · Start abre o menu.</string>
+    <string name="pad_players">Jogadores</string>
+    <string name="pad_player">Jogador %1$d: %2$s</string>
+    <string name="pad_players_none">Nenhum controle ainda.</string>
+    <string name="pad_players_hint">Cada controle vira um jogador na ordem em que aperta o primeiro botão.</string>
+    <string name="pad_players_reset">Reordenar jogadores</string>
     <string name="pad_a">A (baixo)</string>
     <string name="pad_b">B (direita)</string>
     <string name="pad_x">X (esquerda)</string>

@@ -7,20 +7,56 @@ import com.anyconsole.core.ICore
 
 /**
  * Qual tecla do controle físico (ou teclado) aperta qual botão do [ICore].
- * Uma tecla por botão; vale pra todos os jogos.
+ * Uma tecla por botão. O mapa pode valer pra todos os jogos, só pro console
+ * ou só pro jogo; vale o mais específico que existir.
  */
-class PadMapping(private val prefs: SharedPreferences) {
+class PadMapping(
+    private val prefs: SharedPreferences,
+    private val console: String? = null,
+    private val game: String? = null,
+) {
 
-    constructor(context: Context) : this(context.getSharedPreferences("pad", Context.MODE_PRIVATE))
+    constructor(context: Context, console: String? = null, game: String? = null) :
+        this(context.getSharedPreferences("pad", Context.MODE_PRIVATE), console, game)
 
-    /** keyCode -> bit do [ICore]. */
-    fun map(): Map<Int, Int> = decode(prefs.getString(KEY, null)) ?: DEFAULT
+    /** Onde vale uma troca de botão. */
+    enum class Scope { ALL, CONSOLE, GAME }
 
-    fun assign(bit: Int, keyCode: Int) = save(assigned(map(), bit, keyCode))
+    /** keyCode -> bit do [ICore], o que vale neste jogo. */
+    fun map(): Map<Int, Int> = map(scope())
 
-    fun reset() = prefs.edit().remove(KEY).apply()
+    /** O mapa visto de [scope]: o dele, ou o do nível de cima se ele não tem. */
+    fun map(scope: Scope): Map<Int, Int> =
+        Scope.entries.filter { it <= scope }.reversed().firstNotNullOfOrNull { stored(it) } ?: DEFAULT
 
-    private fun save(map: Map<Int, Int>) = prefs.edit().putString(KEY, encode(map)).apply()
+    /** O nível mais específico que tem mapa próprio (onde o editor abre). */
+    fun scope(): Scope = Scope.entries.reversed().firstOrNull { stored(it) != null } ?: Scope.ALL
+
+    /** Os níveis que dá pra editar (sem console ou jogo conhecidos, só o geral). */
+    fun scopes(): List<Scope> = Scope.entries.filter { key(it) != null }
+
+    fun assign(scope: Scope, bit: Int, keyCode: Int) = save(scope, assigned(map(scope), bit, keyCode))
+
+    fun assign(bit: Int, keyCode: Int) = assign(Scope.ALL, bit, keyCode)
+
+    /** Apaga o mapa de [scope]: volta a valer o de cima (no geral, o padrão). */
+    fun reset(scope: Scope = Scope.ALL) {
+        val k = key(scope) ?: return
+        prefs.edit().remove(k).apply()
+    }
+
+    private fun stored(scope: Scope): Map<Int, Int>? = key(scope)?.let { decode(prefs.getString(it, null)) }
+
+    private fun save(scope: Scope, map: Map<Int, Int>) {
+        val k = key(scope) ?: return
+        prefs.edit().putString(k, encode(map)).apply()
+    }
+
+    private fun key(scope: Scope): String? = when (scope) {
+        Scope.ALL -> KEY
+        Scope.CONSOLE -> console?.let { "$KEY.console.$it" }
+        Scope.GAME -> game?.let { "$KEY.game.$it" }
+    }
 
     companion object {
         private const val KEY = "map"

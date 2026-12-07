@@ -150,6 +150,11 @@ class AppSettings(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean("autohide_touch", true)
         set(v) = prefs.edit().putBoolean("autohide_touch", v).apply()
 
+    /** Select + outro botão do controle físico faz uma ação (ver [com.anyconsole.shell.game.Hotkey]). */
+    var hotkeys: Boolean
+        get() = prefs.getBoolean("hotkeys", true)
+        set(v) = prefs.edit().putBoolean("hotkeys", v).apply()
+
     /** Salvar ao sair e continuar de onde parou ao abrir o jogo. */
     var autoSave: Boolean
         get() = prefs.getBoolean("auto_save", true)

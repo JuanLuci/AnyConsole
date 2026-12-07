@@ -47,4 +47,55 @@ class PadMappingTest {
         assertTrue(PadMapping.reserved(KeyEvent.KEYCODE_BUTTON_MODE))
         assertTrue(!PadMapping.reserved(KeyEvent.KEYCODE_BUTTON_A))
     }
+
+    /** SharedPreferences em memória (só o que o [PadMapping] usa). */
+    private class Prefs : android.content.SharedPreferences {
+        val data = HashMap<String, String>()
+        override fun getAll(): Map<String, *> = data
+        override fun getString(key: String, defValue: String?) = data[key] ?: defValue
+        override fun getStringSet(key: String, defValues: Set<String>?) = defValues
+        override fun getInt(key: String, defValue: Int) = defValue
+        override fun getLong(key: String, defValue: Long) = defValue
+        override fun getFloat(key: String, defValue: Float) = defValue
+        override fun getBoolean(key: String, defValue: Boolean) = defValue
+        override fun contains(key: String) = key in data
+        override fun registerOnSharedPreferenceChangeListener(l: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+        override fun unregisterOnSharedPreferenceChangeListener(l: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+        override fun edit(): android.content.SharedPreferences.Editor = object : android.content.SharedPreferences.Editor {
+            override fun putString(key: String, value: String?) = apply { if (value == null) data.remove(key) else data[key] = value }
+            override fun putStringSet(key: String, values: Set<String>?) = this
+            override fun putInt(key: String, value: Int) = this
+            override fun putLong(key: String, value: Long) = this
+            override fun putFloat(key: String, value: Float) = this
+            override fun putBoolean(key: String, value: Boolean) = this
+            override fun remove(key: String) = apply { data.remove(key) }
+            override fun clear() = apply { data.clear() }
+            override fun commit() = true
+            override fun apply() = Unit
+        }
+    }
+
+    @Test
+    fun valeOMaisEspecifico() {
+        val prefs = Prefs()
+        val m = PadMapping(prefs, "snes", "jogo")
+        assertEquals(PadMapping.Scope.ALL, m.scope())
+        assertEquals(PadMapping.DEFAULT, m.map())
+        m.assign(PadMapping.Scope.CONSOLE, ICore.BUTTON_A, KeyEvent.KEYCODE_SPACE)
+        assertEquals(PadMapping.Scope.CONSOLE, m.scope())
+        assertEquals(ICore.BUTTON_A, m.map()[KeyEvent.KEYCODE_SPACE])
+        // O geral não muda, e outro console não vê.
+        assertEquals(PadMapping.DEFAULT, m.map(PadMapping.Scope.ALL))
+        assertEquals(PadMapping.DEFAULT, PadMapping(prefs, "nes", "outro").map())
+        // O jogo parte do console.
+        m.assign(PadMapping.Scope.GAME, ICore.BUTTON_B, KeyEvent.KEYCODE_ENTER)
+        assertEquals(ICore.BUTTON_A, m.map()[KeyEvent.KEYCODE_SPACE])
+        assertEquals(ICore.BUTTON_B, m.map()[KeyEvent.KEYCODE_ENTER])
+        assertEquals(PadMapping.Scope.GAME, m.scope())
+        m.reset(PadMapping.Scope.GAME)
+        assertEquals(PadMapping.Scope.CONSOLE, m.scope())
+        assertNull(m.map()[KeyEvent.KEYCODE_ENTER])
+        // Sem console nem jogo, só o geral.
+        assertEquals(listOf(PadMapping.Scope.ALL), PadMapping(prefs).scopes())
+    }
 }

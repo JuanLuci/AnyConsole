@@ -75,6 +75,11 @@ interface GameMenuActions {
     fun openPad()
     fun capturePad(bit: Int)
     fun resetPad()
+    /** Próximo [PadMapping.Scope]: todos os jogos, este console, este jogo. */
+    fun cyclePadScope()
+    fun toggleHotkeys()
+    /** Esquece a ordem dos controles: o próximo a apertar algo é o jogador 1. */
+    fun resetPlayers()
     /** Confirma o [SlotConfirm] pendente. */
     fun confirmSlot()
     fun cancelConfirm()
@@ -116,6 +121,13 @@ data class PadState(
     val map: Map<Int, Int> = PadMapping.DEFAULT,
     /** Botão esperando a tecla, ou null. */
     val capturing: Int? = null,
+    /** Onde as trocas valem, e os níveis que dá pra escolher. */
+    val scope: PadMapping.Scope = PadMapping.Scope.ALL,
+    val scopes: List<PadMapping.Scope> = listOf(PadMapping.Scope.ALL),
+    /** Atalhos com Select ligados. */
+    val hotkeys: Boolean = true,
+    /** Nome do controle de cada jogador, na ordem (jogador 1 primeiro); null: porta livre. */
+    val players: List<String?> = emptyList(),
 )
 
 /** O que a página de opções mostra. */
@@ -349,6 +361,9 @@ private fun PadPage(pad: PadState, actions: GameMenuActions, first: FocusRequest
     val c = AcTheme.colors
     Text(stringResource(R.string.options_pad_remap), style = AcTheme.type.title, color = c.text)
     AcButton(stringResource(R.string.menu_back), onClick = actions::back, style = AcButtonStyle.Primary, focusRequester = first)
+    if (pad.scopes.size > 1) {
+        OptionRow(stringResource(R.string.pad_scope), padScopeLabel(pad.scope), actions::cyclePadScope)
+    }
     Text(stringResource(R.string.pad_hint), style = AcTheme.type.label, color = c.textSecondary)
     for (bit in PadMapping.BUTTONS) {
         val key = pad.map.entries.firstOrNull { it.value == bit }?.key
@@ -360,7 +375,33 @@ private fun PadPage(pad: PadState, actions: GameMenuActions, first: FocusRequest
         OptionRow(padLabel(bit), value) { actions.capturePad(bit) }
     }
     AcButton(stringResource(R.string.pad_reset), onClick = actions::resetPad)
+
+    OptionRow(
+        stringResource(R.string.pad_hotkeys),
+        stringResource(if (pad.hotkeys) R.string.options_on else R.string.options_off),
+        actions::toggleHotkeys,
+    )
+    Text(stringResource(R.string.pad_hotkeys_hint), style = AcTheme.type.label, color = c.textSecondary)
+
+    Text(stringResource(R.string.pad_players), style = AcTheme.type.title, color = c.text)
+    if (pad.players.none { it != null }) {
+        Text(stringResource(R.string.pad_players_none), style = AcTheme.type.label, color = c.textSecondary)
+    }
+    pad.players.forEachIndexed { i, name ->
+        if (name != null) Text(stringResource(R.string.pad_player, i + 1, name), color = c.text)
+    }
+    Text(stringResource(R.string.pad_players_hint), style = AcTheme.type.label, color = c.textSecondary)
+    AcButton(stringResource(R.string.pad_players_reset), onClick = actions::resetPlayers)
 }
+
+@Composable
+private fun padScopeLabel(scope: PadMapping.Scope): String = stringResource(
+    when (scope) {
+        PadMapping.Scope.ALL -> R.string.pad_scope_all
+        PadMapping.Scope.CONSOLE -> R.string.pad_scope_console
+        PadMapping.Scope.GAME -> R.string.pad_scope_game
+    },
+)
 
 @Composable
 private fun DiscsPage(discs: Discs?, actions: GameMenuActions, first: FocusRequester) {

@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.hardware.Sensor
+import android.hardware.input.InputManager
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
@@ -67,7 +68,9 @@ import com.anyconsole.shell.game.GameMenu
 import com.anyconsole.shell.game.GameMenuActions
 import com.anyconsole.shell.game.MenuPage
 import com.anyconsole.shell.game.OptionsState
+import com.anyconsole.shell.game.Hotkey
 import com.anyconsole.shell.game.PadMapping
+import com.anyconsole.shell.game.PadPorts
 import com.anyconsole.shell.game.PadState
 import com.anyconsole.shell.game.SaveStates
 import com.anyconsole.shell.game.SlotConfirm
@@ -175,23 +178,36 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     private val gameCoreOptions by lazy { CoreOptionStore(this, coreKey, gameId) }
     private val appSettings by lazy { AppSettings(this) }
     private val touchSettings by lazy { TouchSettings(this) }
-    private val padMapping by lazy { PadMapping(this) }
+    private val padMapping by lazy {
+        PadMapping(this, intent.getStringExtra(EXTRA_CONSOLE)?.takeIf { it.isNotEmpty() }, gameId)
+    }
+    /** Onde a página do controle está editando. */
+    private var padScope = PadMapping.Scope.ALL
     /** keyCode -> bit do controle físico ([PadMapping]). */
     private var keyMap: Map<Int, Int> = PadMapping.DEFAULT
 
     /** Escrito só na main thread. */
     private var input: InputChannel? = null
-    private var buttons = 0
-    /** Direcional vindo de eixo (HAT ou analógico esquerdo), somado a [buttons]. */
-    private var axisDpad = 0
-    /** Controle na tela: botões somados a [buttons], analógicos no lugar dos físicos enquanto em uso. */
+    /** Cada controle físico num jogador, com o que ele aperta. */
+    private val ports = PadPorts()
+    /** Controle na tela: do jogador 1, botões somados aos dele, analógicos no lugar dos físicos enquanto em uso. */
     private var touch = TouchTracker.Output()
-    private var stickX = 0f
-    private var stickY = 0f
-    private var rightX = 0f
-    private var rightY = 0f
-    private var l2 = 0f
-    private var r2 = 0f
+    /** Atalhos com Select ([AppSettings.hotkeys]). */
+    private var hotkeysOn = true
+    /** Atalhos apertados (controle, tecla): soltar a tecla desfaz os de segurar. */
+    private val heldHotkeys = HashMap<Pair<Int, Int>, Hotkey>()
+
+    /** Controle desconectado: a vaga dele fica livre. */
+    private val deviceListener = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(deviceId: Int) = Unit
+        override fun onInputDeviceChanged(deviceId: Int) = Unit
+        override fun onInputDeviceRemoved(deviceId: Int) {
+            val port = ports.assigned(deviceId) ?: return
+            ports.forget(deviceId)
+            sendInput(port)
+            syncPlayers()
+        }
+    }
 
     // ---- Mira pelo giroscópio: soma no analógico direito ----
     private var aimPrefs = AimPrefs()
@@ -311,6 +327,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         surfaceView.requestFocus()
 
         keyMap = padMapping.map()
+        hotkeysOn = appSettings.hotkeys
+        getSystemService(InputManager::class.java)?.registerInputDeviceListener(deviceListener, null)
         input = InputChannel.create()
         if (input == null) Log.e(TAG, "Não foi possível criar o canal de input")
 
@@ -349,8 +367,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     private fun openMenu() {
         if (menuOpen || core == null) return
         touchControls.release()
-        buttons = 0
-        sendInput()
+        stopHotkeyHolds()
+        ports.releaseAll()
+        sendAll()
         menuOpen = true
         menuPage = MenuPage.MAIN
         confirm = null
@@ -405,12 +424,13 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         onCore { it.setOption(ICore.OPTION_REWINDING, value) }
     }
 
-    /** Copia a tela do jogo (antes do menu tirar a Surface do core). */
-    private fun grabFrame() {
+    /** Copia a tela do jogo (antes do menu tirar a Surface do core); depois chama [then], copiando ou não. */
+    private fun grabFrame(then: (() -> Unit)? = null) {
         val w = surfaceView.width
         val h = surfaceView.height
-        if (w <= 0 || h <= 0 || surface == null) return
-        val bitmap = runCatching { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) }.getOrNull() ?: return
+        if (w <= 0 || h <= 0 || surface == null) return run { then?.invoke() }
+        val bitmap = runCatching { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) }.getOrNull()
+            ?: return run { then?.invoke() }
         runCatching {
             PixelCopy.request(surfaceView, bitmap, { result ->
                 if (result == PixelCopy.SUCCESS) {
@@ -419,8 +439,48 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 } else {
                     bitmap.recycle()
                 }
+                then?.invoke()
             }, fpsHandler)
-        }.onFailure { bitmap.recycle() }
+        }.onFailure {
+            bitmap.recycle()
+            then?.invoke()
+        }
+    }
+
+    // ---- Atalhos do controle (Select + botão) ----
+
+    private fun hotkeyDown(hotkey: Hotkey) {
+        when (hotkey) {
+            Hotkey.FAST_FORWARD -> setFastForward(true)
+            Hotkey.REWIND -> setRewinding(true)
+            Hotkey.QUICK_SAVE -> grabFrame { menuActions.saveNow(0) }
+            Hotkey.QUICK_LOAD -> menuActions.loadNow(0)
+            Hotkey.MENU -> openMenu()
+        }
+    }
+
+    private fun hotkeyUp(hotkey: Hotkey) {
+        when (hotkey) {
+            Hotkey.FAST_FORWARD -> setFastForward(false)
+            Hotkey.REWIND -> setRewinding(false)
+            else -> Unit
+        }
+    }
+
+    /** Solta acelerar e voltar no tempo (menu abrindo); a tecla solta depois não faz nada. */
+    private fun stopHotkeyHolds() {
+        setFastForward(false)
+        setRewinding(false)
+    }
+
+    private var fastForward = false
+
+    /** Acelerar enquanto o atalho está apertado; soltar volta pra velocidade escolhida no menu. */
+    private fun setFastForward(on: Boolean) {
+        if (on == fastForward || apiVersion < 7) return
+        fastForward = on
+        val value = (if (on) maxOf(FAST_FORWARD_SPEED, speed) else speed).toString()
+        onCore { it.setOption(ICore.OPTION_SPEED, value) }
     }
 
     /** Salva o estado automático (continuar de onde parou). Na thread do core. */
@@ -525,6 +585,24 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 insets
             }
         }
+    }
+
+    /** O que a página do controle físico mostra. */
+    private fun padState(capturing: Int? = null) = PadState(
+        map = padMapping.map(padScope),
+        capturing = capturing,
+        scope = padScope,
+        scopes = padMapping.scopes(),
+        hotkeys = hotkeysOn,
+        players = (0 until InputChannel.PORTS).map { port ->
+            ports.deviceAt(port)?.let { id -> InputDevice.getDevice(id)?.name ?: getString(R.string.pad_none) }
+        },
+    )
+
+    /** Os controles mudaram de jogador: a vibração segue. */
+    private fun syncPlayers() {
+        rumble.pads = IntArray(InputChannel.PORTS) { ports.deviceAt(it) ?: -1 }
+        if (menuOpen && menuPage == MenuPage.PAD) pad = padState(pad.capturing)
     }
 
     /** Giroscópio e vibração: só com o jogo rodando. */
@@ -701,7 +779,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             updateFpsView()
         }
 
-        private fun saveNow(slot: Int) = onCore { c ->
+        fun saveNow(slot: Int) = onCore { c ->
             val result = try {
                 if (states.saveFrom(c, apiVersion, slot)) {
                     lastFrame?.let { runCatching { states.saveThumb(slot, it) } }
@@ -724,7 +802,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             }
         }
 
-        private fun loadNow(slot: Int) = onCore { c ->
+        fun loadNow(slot: Int) = onCore { c ->
             val ok = try {
                 states.loadInto(c, apiVersion, slot)
             } catch (e: IOException) {
@@ -865,7 +943,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
 
         override fun openPad() {
-            pad = PadState(keyMap)
+            padScope = padMapping.scope()
+            pad = padState()
             menuPage = MenuPage.PAD
         }
 
@@ -874,9 +953,28 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
 
         override fun resetPad() {
-            padMapping.reset()
+            padMapping.reset(padScope)
             keyMap = padMapping.map()
-            pad = PadState(keyMap)
+            pad = padState()
+        }
+
+        override fun cyclePadScope() {
+            val all = padMapping.scopes()
+            padScope = all[(all.indexOf(padScope) + 1) % all.size]
+            pad = padState()
+        }
+
+        override fun toggleHotkeys() {
+            appSettings.hotkeys = !appSettings.hotkeys
+            hotkeysOn = appSettings.hotkeys
+            pad = padState()
+        }
+
+        override fun resetPlayers() {
+            ports.reset()
+            sendAll()
+            syncPlayers()
+            pad = padState()
         }
 
         override fun toggleHaptics() {
@@ -889,6 +987,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     override fun onDestroy() {
         fpsHandler.removeCallbacks(fpsTick)
         rumble.stop()
+        getSystemService(InputManager::class.java)?.unregisterInputDeviceListener(deviceListener)
         sensors.unregisterListener(gyroListener)
         core?.asBinder()?.unlinkToDeath(deathRecipient, 0)
         core = null
@@ -1060,10 +1159,32 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         return super.onTouchEvent(event)
     }
 
+    /** O evento vem de um controle (não do teclado nem da tela). */
+    private fun isPad(event: android.view.InputEvent): Boolean {
+        if (event.isFromSource(InputDevice.SOURCE_GAMEPAD) || event.isFromSource(InputDevice.SOURCE_JOYSTICK)) return true
+        // O direcional de alguns controles chega como SOURCE_DPAD: vale o que o aparelho é.
+        val sources = event.device?.sources ?: return false
+        return sources and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD ||
+            sources and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK
+    }
+
+    /**
+     * De qual jogador é o evento: cada controle fica com o seu na ordem em
+     * que aperta algo; teclado é o jogador 1. null: já tem 4 controles.
+     */
+    private fun portFor(event: android.view.InputEvent, assign: Boolean = true): Int? {
+        if (!isPad(event)) return 0
+        val id = event.deviceId
+        if (!assign) return ports.assigned(id)
+        val before = ports.assigned(id)
+        val port = ports.portOf(id)
+        if (before == null && port != null) syncPlayers()
+        return port
+    }
+
     /** Controle físico em uso: o da tela sai da frente. */
     private fun physicalInput(event: android.view.InputEvent) {
-        val fromPad = event.isFromSource(InputDevice.SOURCE_GAMEPAD) || event.isFromSource(InputDevice.SOURCE_JOYSTICK)
-        if (fromPad) rumble.padId = event.deviceId
+        val fromPad = isPad(event)
         if (fromPad && appSettings.autoHideTouch && touchControls.visibility == View.VISIBLE) {
             touchControls.release()
             touchControls.visibility = View.GONE
@@ -1082,6 +1203,13 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
      * o botão MODE (o do meio do controle) abre o menu.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_UP) {
+            // Soltou a tecla de um atalho: desfaz os de segurar, e a tecla não vai pro jogo nem pro menu.
+            heldHotkeys.remove(event.deviceId to event.keyCode)?.let {
+                hotkeyUp(it)
+                return true
+            }
+        }
         if (event.keyCode == KeyEvent.KEYCODE_BUTTON_MODE) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 if (menuOpen) closeMenu() else openMenu()
@@ -1092,9 +1220,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         if (menuOpen && capturing != null && !PadMapping.reserved(event.keyCode)) {
             // Remapeando: a tecla vai pro botão escolhido, não pro menu.
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                padMapping.assign(capturing, event.keyCode)
+                padMapping.assign(padScope, capturing, event.keyCode)
                 keyMap = padMapping.map()
-                pad = PadState(keyMap)
+                pad = padState()
             }
             return true
         }
@@ -1117,17 +1245,29 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         if (menuOpen) return super.onKeyDown(keyCode, event)
         val bit = keyMap[keyCode] ?: return super.onKeyDown(keyCode, event)
         physicalInput(event)
-        if (event.repeatCount == 0) {
-            buttons = buttons or bit
-            sendInput()
+        val port = portFor(event) ?: return true
+        if (event.repeatCount != 0) return true
+        val p = ports.pad(port)
+        val hotkey = Hotkey.of(bit)
+        if (hotkeysOn && hotkey != null && p.buttons and Hotkey.BUTTON != 0) {
+            // Select + botão: o atalho, e o jogo para de ver o Select.
+            heldHotkeys[event.deviceId to keyCode] = hotkey
+            p.buttons = p.buttons and Hotkey.BUTTON.inv()
+            sendInput(port)
+            hotkeyDown(hotkey)
+            return true
         }
+        p.buttons = p.buttons or bit
+        sendInput(port)
         return true
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         val bit = keyMap[keyCode] ?: return super.onKeyUp(keyCode, event)
-        buttons = buttons and bit.inv()
-        sendInput()
+        val port = portFor(event, assign = false) ?: return true
+        val p = ports.pad(port)
+        p.buttons = p.buttons and bit.inv()
+        sendInput(port)
         return true
     }
 
@@ -1135,43 +1275,57 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         if (menuOpen) return super.onGenericMotionEvent(event)
         if (event.isFromSource(InputDevice.SOURCE_JOYSTICK) && event.actionMasked == MotionEvent.ACTION_MOVE) {
             physicalInput(event)
-            stickX = event.getAxisValue(MotionEvent.AXIS_X)
-            stickY = event.getAxisValue(MotionEvent.AXIS_Y)
-            axisDpad = PadAxes.dpad(
+            val port = portFor(event) ?: return true
+            val p = ports.pad(port)
+            p.lx = event.getAxisValue(MotionEvent.AXIS_X)
+            p.ly = event.getAxisValue(MotionEvent.AXIS_Y)
+            p.axisDpad = PadAxes.dpad(
                 event.getAxisValue(MotionEvent.AXIS_HAT_X),
                 event.getAxisValue(MotionEvent.AXIS_HAT_Y),
-                stickX,
-                stickY,
+                p.lx,
+                p.ly,
             )
-            rightX = event.getAxisValue(MotionEvent.AXIS_Z)
-            rightY = event.getAxisValue(MotionEvent.AXIS_RZ)
+            p.rx = event.getAxisValue(MotionEvent.AXIS_Z)
+            p.ry = event.getAxisValue(MotionEvent.AXIS_RZ)
             // Cada fabricante usa um eixo pros gatilhos; fica com o maior.
-            l2 = maxOf(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE))
-            r2 = maxOf(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS))
-            sendInput()
+            p.l2 = maxOf(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE))
+            p.r2 = maxOf(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS))
+            sendInput(port)
             return true
         }
         return super.onGenericMotionEvent(event)
     }
 
-    /** Escreve na shared memory; o core vê no próximo frame. Sem binder. */
-    private fun sendInput() {
+    /**
+     * Escreve o jogador [port] na shared memory; o core vê no próximo frame.
+     * Sem binder. O jogador 1 soma o controle da tela e o giroscópio.
+     */
+    private fun sendInput(port: Int = 0) {
+        val p = ports.pad(port)
+        if (port != 0) {
+            input?.write(port, p.buttons or p.axisDpad, p.lx, p.ly, p.rx, p.ry, p.l2, p.r2)
+            return
+        }
         val t = touch
         val left = t.lx != 0f || t.ly != 0f
         val right = t.rx != 0f || t.ry != 0f
         input?.write(
             0,
-            buttons or axisDpad or t.bits,
-            if (left) t.lx else stickX,
-            if (left) t.ly else stickY,
-            ((if (right) t.rx else rightX) + gyroX).coerceIn(-1f, 1f),
-            ((if (right) t.ry else rightY) + gyroY).coerceIn(-1f, 1f),
-            l2,
-            r2,
+            p.buttons or p.axisDpad or t.bits,
+            if (left) t.lx else p.lx,
+            if (left) t.ly else p.ly,
+            ((if (right) t.rx else p.rx) + gyroX).coerceIn(-1f, 1f),
+            ((if (right) t.ry else p.ry) + gyroY).coerceIn(-1f, 1f),
+            p.l2,
+            p.r2,
             t.px,
             t.py,
             if (t.pointerDown) InputChannel.POINTER_DOWN else 0,
         )
+    }
+
+    private fun sendAll() {
+        for (port in 0 until InputChannel.PORTS) sendInput(port)
     }
 
     /** Os outros arquivos do jogo (trilhas de um .cue, discos de um .m3u). */
@@ -1191,6 +1345,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     companion object {
         private const val TAG = "AnyConsole"
+        /** Velocidade do atalho de acelerar (Select + R1). */
+        private const val FAST_FORWARD_SPEED = 3f
         /** rad/s: abaixo disso o giroscópio é a mão parada. */
         private const val GYRO_NOISE = 0.03f
         private const val EXTRA_PACKAGE = "com.anyconsole.extra.CORE_PACKAGE"
