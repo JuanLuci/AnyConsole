@@ -12,7 +12,7 @@ class TouchLayoutTest {
     private val h = 1080f
     private val dp = 2.75f
 
-    private fun labels(console: String) = TouchLayout.layout(console, w, h, dp).filter { it.label.isNotEmpty() }.map { it.label }
+    private fun labels(console: String) = TouchLayout.layout(console, w, h, dp).filter { it.label.isNotEmpty() && it.kind != TouchLayout.Kind.ACTION }.map { it.label }
 
     private fun bitsAt(cs: List<TouchLayout.Control>, x: Float, y: Float) =
         TouchLayout.buttonsAt(cs, x, y).fold(0) { m, c -> m or c.bits }

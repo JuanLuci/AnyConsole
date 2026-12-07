@@ -39,6 +39,8 @@ class TouchTracker {
         val px: Float = 0.5f,
         val py: Float = 0.5f,
         val pointerDown: Boolean = false,
+        /** Botões de ação apertados ([TouchLayout.ACTION_FAST] e [TouchLayout.ACTION_REWIND]). */
+        val actions: Int = 0,
     )
 
     /** Ajustes do jogador (ver [TouchSettings]). */
@@ -50,6 +52,10 @@ class TouchTracker {
         val lookSensitivity: Float = 1f,
         /** Mínimo que a mira manda quando mexe, pra passar da zona morta do jogo ([AimCurve]). */
         val antiDeadzone: Float = 0.15f,
+        /** A mira vertical vezes isto (jogo de tiro mira mais pros lados). */
+        val verticalRatio: Float = 1f,
+        /** Expoente da curva da mira ([AimCurve]): 1 reto, maior dá mais precisão devagar. */
+        val curve: Float = 1f,
         val invertY: Boolean = false,
         val leftAnywhere: Boolean = true,
         /** Modos por controle ([TouchEdits.key]). */
@@ -78,6 +84,9 @@ class TouchTracker {
         /** Botões presos ao dedo (algum com "mirar"), que também mira. */
         class Held(val controls: List<Control>, val look: Look) : Owner
         data object Pointer : Owner
+        data class Action(val control: Control) : Owner
+        /** Dedo que já fez o que tinha que fazer ao encostar (travou um botão de ação). */
+        data object Idle : Owner
     }
 
     private class Finger(val owner: Owner, var x: Float, var y: Float)
@@ -87,6 +96,7 @@ class TouchTracker {
             field = value
             fingers.clear()
             latched = emptySet()
+            latchedActions = emptySet()
         }
 
     var config = Config()
@@ -106,9 +116,21 @@ class TouchTracker {
     /** Botões travados ([ControlMode.toggle]) agora apertados. */
     private var latched: Set<Control> = emptySet()
 
+    /** Botões de ação travados (acelerar ligado com um toque). */
+    private var latchedActions: Set<Control> = emptySet()
+
     private fun mode(c: Control) = config.modes[TouchEdits.key(c)] ?: ControlMode()
 
     fun down(id: Int, x: Float, y: Float, t: Long = 0L) {
+        TouchLayout.actionAt(controls, x, y)?.let { a ->
+            if (mode(a).toggle) {
+                latchedActions = if (a in latchedActions) latchedActions - a else latchedActions + a
+                fingers[id] = Finger(Owner.Idle, x, y)
+            } else {
+                fingers[id] = Finger(Owner.Action(a), x, y)
+            }
+            return
+        }
         val dpad = TouchLayout.dpadOf(controls)
         val hit = TouchLayout.buttonsAt(controls, x, y)
         val owner = when {
@@ -161,7 +183,7 @@ class TouchTracker {
         val dt = (t - l.t).coerceAtLeast(1L).toFloat()
         val k = config.lookSensitivity / (config.dp * dt)
         l.vx = l.vx * SMOOTH + (x - l.x) * k * (1 - SMOOTH)
-        l.vy = l.vy * SMOOTH + (y - l.y) * k * (1 - SMOOTH)
+        l.vy = l.vy * SMOOTH + (y - l.y) * k * config.verticalRatio * (1 - SMOOTH)
         l.x = x
         l.y = y
         l.t = t
@@ -177,6 +199,7 @@ class TouchTracker {
     /** Destrava tudo. */
     fun unlatch() {
         latched = emptySet()
+        latchedActions = emptySet()
     }
 
     /** Precisa de outra [output] sem evento novo: mira (o dedo pode ter parado) ou turbo. */
@@ -204,11 +227,13 @@ class TouchTracker {
         }
         fun aim(l: Look) {
             if (now - l.t > LOOK_IDLE_MS) return
-            val (ax, ay) = AimCurve.shape(l.vx, l.vy, config.antiDeadzone)
+            val (ax, ay) = AimCurve.shape(l.vx, l.vy, config.antiDeadzone, config.curve)
             rx += ax
             ry += if (config.invertY) -ay else ay
         }
+        var actions = 0
         for (c in latched) press(c)
+        for (a in latchedActions) actions = actions or a.action
         for (f in fingers.values) {
             when (val o = f.owner) {
                 is Owner.Dpad -> bits = bits or TouchLayout.dpadBits(o.control, f.x, f.y, anywhere = true)
@@ -229,12 +254,14 @@ class TouchTracker {
                 }
                 Owner.Buttons -> for (c in TouchLayout.buttonsAt(controls, f.x, f.y)) if (!mode(c).toggle) press(c)
                 Owner.Pointer -> Unit
+                is Owner.Action -> actions = actions or o.control.action
+                Owner.Idle -> Unit
             }
         }
         val l = clampLen(lx, ly)
         val r = clampLen(rx, ry)
         val down = fingers.values.any { it.owner == Owner.Pointer }
-        return Output(bits, l.first, l.second, r.first, r.second, pointX, pointY, down)
+        return Output(bits, l.first, l.second, r.first, r.second, pointX, pointY, down, actions)
     }
 
     /** Os analógicos com dedo agora. */
@@ -245,10 +272,11 @@ class TouchTracker {
     }
 
     /** Os botões com dedo agora ou travados (pra acender, e pros botões C, que não têm bit). */
-    fun pressedControls(): Set<Control> = latched + fingers.values.flatMap { f ->
+    fun pressedControls(): Set<Control> = latched + latchedActions + fingers.values.flatMap { f ->
         when (val o = f.owner) {
             Owner.Buttons -> TouchLayout.buttonsAt(controls, f.x, f.y).filterNot { mode(it).toggle }
             is Owner.Held -> o.controls
+            is Owner.Action -> listOf(o.control)
             else -> emptyList()
         }
     }

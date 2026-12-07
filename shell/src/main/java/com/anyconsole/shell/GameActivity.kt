@@ -66,6 +66,8 @@ import com.anyconsole.shell.game.Rumble
 import com.anyconsole.shell.game.nextSpeed
 import com.anyconsole.shell.game.GameMenu
 import com.anyconsole.shell.game.GameMenuActions
+import com.anyconsole.shell.game.ExtrasState
+import com.anyconsole.shell.touch.TouchLayout
 import com.anyconsole.shell.game.MenuPage
 import com.anyconsole.shell.game.OptionsState
 import com.anyconsole.shell.game.Hotkey
@@ -129,6 +131,24 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     /** Discos do jogo (API 7), lidos ao abrir o menu. */
     private var discs by mutableStateOf<Discs?>(null)
     private var cheats by mutableStateOf(CheatsState())
+    private var extras by mutableStateOf(ExtrasState())
+    /** Arquivo pra guardar o controle da tela ([TouchSettings.export]). */
+    private val exportTouchFile = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val text = touchSettings.export(touchControls.console, gameId)
+        val ok = runCatching { contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) } != null }.getOrDefault(false)
+        toast(getString(if (ok) R.string.touch_exported else R.string.menu_state_failed))
+    }
+    private val importTouchFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val text = runCatching { contentResolver.openInputStream(uri)?.use { it.reader().readText() } }.getOrNull()
+        if (text == null || !touchSettings.import(touchControls.console, text, gameId)) {
+            toast(getString(R.string.touch_import_bad))
+            return@registerForActivityResult
+        }
+        touchControls.reload()
+        toast(getString(R.string.touch_imported))
+    }
     private val cheatStore by lazy { CheatStore(this, gameId) }
     /** O core aceitou trapaças da última vez (some quando recusa). */
     @Volatile private var cheatsSupported = true
@@ -231,6 +251,22 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
     }
 
+    // ---- Inclinar pra virar: a gravidade no eixo X da tela vira o analógico esquerdo ----
+    private var tiltListening = false
+    private var tiltX = 0f
+    private val tiltListener = object : SensorEventListener {
+        override fun onSensorChanged(e: SensorEvent) {
+            // m/s² no eixo X da tela: virar como volante pra direita abaixa a
+            // borda direita, e o eixo X (que aponta pra ela) mede gravidade negativa.
+            val (sx, _) = screenAxes(e.values[0], e.values[1])
+            val v = -sx / TILT_FULL
+            tiltX = if (kotlin.math.abs(v) < TILT_DEADZONE) 0f else v.coerceIn(-1f, 1f)
+            sendInput()
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
+
     private val deathRecipient = IBinder.DeathRecipient { runOnUiThread { fail(getString(R.string.core_crashed)) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -251,9 +287,14 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         touchControls = TouchControlsView(this).apply {
             console = intent.getStringExtra(EXTRA_CONSOLE).orEmpty()
             onChange = { out ->
+                val was = touch.actions
                 touch = out
+                if (out.actions != was) touchActions(was, out.actions)
                 sendInput()
             }
+            extrasFor = touchSettings::extras
+            size = touchSettings.size
+            fade = touchSettings.fade
             onMenu = { openMenu() }
             aimPrefs = touchSettings.aim
             aim = aimPrefs
@@ -268,15 +309,16 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             )
             haptics = touchSettings.haptics
             alpha = touchSettings.opacity
-            editsFor = touchSettings::edits
+            editsFor = { c, portrait -> touchSettings.edits(c, portrait, gameId) }
             editLabels = listOf(
                 getString(R.string.edit_smaller),
                 getString(R.string.edit_bigger),
+                getString(R.string.edit_grid),
                 getString(R.string.edit_restore),
                 getString(R.string.edit_done),
             )
             onEditDone = { portrait, edits ->
-                touchSettings.saveEdits(console, portrait, edits)
+                touchSettings.saveEdits(console, portrait, edits, gameId)
                 // Volta pras opções, com o jogo ainda pausado.
                 menuView.visibility = View.VISIBLE
             }
@@ -301,6 +343,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                             undo = undo,
                             cheatsAvailable = apiVersion >= 7,
                             cheats = cheats,
+                            extras = extras,
                         )
                     }
                 }
@@ -408,7 +451,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             confirm != null -> confirm = null
             touchControls.editing -> touchControls.finishEditing()
             pad.capturing != null -> pad = pad.copy(capturing = null)
-            menuPage == MenuPage.PAD -> menuPage = MenuPage.OPTIONS
+            menuPage == MenuPage.PAD || menuPage == MenuPage.EXTRAS -> menuPage = MenuPage.OPTIONS
             menuPage != MenuPage.MAIN -> menuPage = MenuPage.MAIN
             else -> closeMenu()
         }
@@ -445,6 +488,30 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             bitmap.recycle()
             then?.invoke()
         }
+    }
+
+    /** Botões de acelerar e voltar no tempo da tela: apertou ou soltou. */
+    private fun touchActions(was: Int, now: Int) {
+        val changed = was xor now
+        if (changed and TouchLayout.ACTION_FAST != 0) setFastForward(now and TouchLayout.ACTION_FAST != 0)
+        if (changed and TouchLayout.ACTION_REWIND != 0) setRewinding(now and TouchLayout.ACTION_REWIND != 0)
+    }
+
+    /** Os botões de ação que a tela mostra: precisam da API 7 (e voltar no tempo, da opção ligada). */
+    private fun updateTouchActions() {
+        touchControls.actions = if (apiVersion < 7) {
+            0
+        } else {
+            TouchLayout.ACTION_FAST or (if (appSettings.rewind) TouchLayout.ACTION_REWIND else 0)
+        }
+    }
+
+    private fun extrasState(): ExtrasState {
+        val console = touchControls.console
+        return ExtrasState(
+            list = touchSettings.extras(console).map { TouchLayout.comboLabel(console, it) to it },
+            buttons = TouchLayout.buttons(console),
+        )
     }
 
     // ---- Atalhos do controle (Select + botão) ----
@@ -611,8 +678,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         if (!menuOpen && !isFinishing && core != null && appSettings.rumble) rumble.start() else rumble.stop()
     }
 
-    /** O giroscópio só escuta com a opção ligada e o jogo rodando. */
+    /** Giroscópio e inclinação só escutam com a opção ligada e o jogo rodando. */
     private fun updateGyro() {
+        updateTilt()
         val want = aimPrefs.gyro && !menuOpen && !isFinishing && core != null
         if (want == gyroListening) return
         if (want) {
@@ -623,6 +691,22 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             gyroListening = false
             gyroX = 0f
             gyroY = 0f
+            sendInput()
+        }
+    }
+
+    private fun updateTilt() {
+        val want = aimPrefs.tilt && !menuOpen && !isFinishing && core != null
+        if (want == tiltListening) return
+        if (want) {
+            val sensor = sensors.getDefaultSensor(Sensor.TYPE_GRAVITY)
+                ?: sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+                ?: return
+            tiltListening = sensors.registerListener(tiltListener, sensor, SensorManager.SENSOR_DELAY_GAME)
+        } else {
+            sensors.unregisterListener(tiltListener)
+            tiltListening = false
+            tiltX = 0f
             sendInput()
         }
     }
@@ -696,6 +780,55 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             options = options.copy(aim = aim)
         }
 
+        override fun cycleTouchSize() {
+            touchSettings.size = touchSettings.nextSize()
+            touchControls.size = touchSettings.size
+            options = options.copy(touchSize = touchSettings.size)
+        }
+
+        override fun toggleFade() {
+            touchSettings.fade = !touchSettings.fade
+            touchControls.fade = touchSettings.fade
+            options = options.copy(fade = touchSettings.fade)
+        }
+
+        override fun toggleOwnLayout() {
+            val on = !touchSettings.ownLayout(gameId)
+            touchSettings.setOwnLayout(touchControls.console, gameId, on)
+            touchControls.reload()
+            options = options.copy(ownLayout = on)
+        }
+
+        override fun exportTouch() {
+            runCatching { exportTouchFile.launch("anyconsole-controle-${touchControls.console}.json") }
+        }
+
+        override fun importTouch() {
+            runCatching { importTouchFile.launch(arrayOf("application/json", "text/*", "*/*")) }
+        }
+
+        override fun openExtras() {
+            extras = extrasState()
+            menuPage = MenuPage.EXTRAS
+        }
+
+        override fun addExtra(bits: Int) {
+            if (bits == 0) return
+            val console = touchControls.console
+            touchSettings.saveExtras(console, touchSettings.extras(console) + bits)
+            touchControls.reload()
+            extras = extrasState()
+        }
+
+        override fun deleteExtra(index: Int) {
+            val console = touchControls.console
+            val list = touchSettings.extras(console)
+            if (index !in list.indices) return
+            touchSettings.saveExtras(console, list.filterIndexed { i, _ -> i != index })
+            touchControls.reload()
+            extras = extrasState()
+        }
+
         override fun openDiscs() {
             menuPage = MenuPage.DISCS
         }
@@ -756,6 +889,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         override fun toggleRewind() {
             appSettings.rewind = !appSettings.rewind
             options = options.copy(rewind = appSettings.rewind)
+            updateTouchActions()
             val on = appSettings.rewind.toString()
             onCore { it.setOption(ICore.OPTION_REWIND, on) }
         }
@@ -882,6 +1016,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 rewind = appSettings.rewind,
                 runahead = appSettings.runahead,
                 pointer = touchSettings.pointer(touchControls.console),
+                touchSize = touchSettings.size,
+                fade = touchSettings.fade,
+                ownLayout = touchSettings.ownLayout(gameId),
             )
             menuPage = MenuPage.OPTIONS
             refreshCoreOptions()
@@ -989,6 +1126,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         rumble.stop()
         getSystemService(InputManager::class.java)?.unregisterInputDeviceListener(deviceListener)
         sensors.unregisterListener(gyroListener)
+        sensors.unregisterListener(tiltListener)
         core?.asBinder()?.unlinkToDeath(deathRecipient, 0)
         core = null
         if (bound) {
@@ -1021,6 +1159,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             try {
                 val version = c.apiVersion
                 apiVersion = version
+                runOnUiThread { updateTouchActions() }
                 if (version > ICore.API_VERSION) {
                     runOnUiThread { fail(getString(R.string.error_api_version, version, ICore.API_VERSION)) }
                     return@execute
@@ -1312,7 +1451,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         input?.write(
             0,
             p.buttons or p.axisDpad or t.bits,
-            if (left) t.lx else p.lx,
+            ((if (left) t.lx else p.lx) + tiltX).coerceIn(-1f, 1f),
             if (left) t.ly else p.ly,
             ((if (right) t.rx else p.rx) + gyroX).coerceIn(-1f, 1f),
             ((if (right) t.ry else p.ry) + gyroY).coerceIn(-1f, 1f),
@@ -1349,6 +1488,10 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         private const val FAST_FORWARD_SPEED = 3f
         /** rad/s: abaixo disso o giroscópio é a mão parada. */
         private const val GYRO_NOISE = 0.03f
+        /** Gravidade no eixo da tela (m/s²) que é o analógico no fim: ~25° de inclinação. */
+        private const val TILT_FULL = 4.15f
+        /** Abaixo disso (uns 2°) é a mão, não virada. */
+        private const val TILT_DEADZONE = 0.08f
         private const val EXTRA_PACKAGE = "com.anyconsole.extra.CORE_PACKAGE"
         private const val EXTRA_SERVICE = "com.anyconsole.extra.CORE_SERVICE"
         private const val EXTRA_RUNTIME = "com.anyconsole.extra.CORE_RUNTIME"

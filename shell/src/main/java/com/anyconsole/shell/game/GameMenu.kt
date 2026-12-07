@@ -102,6 +102,18 @@ interface GameMenuActions {
     fun addCheat(name: String, code: String)
     /** Abre um arquivo .cht do libretro. */
     fun importCheats()
+    /** Tamanho de todo o controle da tela, um de [com.anyconsole.shell.touch.TouchSettings.SIZES]. */
+    fun cycleTouchSize()
+    /** O controle da tela some quando ninguém toca. */
+    fun toggleFade()
+    /** O layout do controle da tela só pra este jogo. */
+    fun toggleOwnLayout()
+    /** Guarda o controle da tela deste console num arquivo. */
+    fun exportTouch()
+    fun importTouch()
+    fun openExtras()
+    fun addExtra(bits: Int)
+    fun deleteExtra(index: Int)
     /** Mira e analógicos do controle da tela, e o giroscópio. */
     fun setAim(aim: AimPrefs)
 }
@@ -110,7 +122,15 @@ interface GameMenuActions {
 data class SlotConfirm(val slot: Int, val load: Boolean, val savedAt: Long)
 
 /** Página do menu: a principal, a de opções, a do controle físico, discos ou trapaças. */
-enum class MenuPage { MAIN, OPTIONS, PAD, DISCS, CHEATS }
+enum class MenuPage { MAIN, OPTIONS, PAD, DISCS, CHEATS, EXTRAS }
+
+/** Botões combinados do controle da tela: os que existem e os botões do console pra montar um. */
+data class ExtrasState(
+    /** Nome ("A+B") e bits de cada combinado. */
+    val list: List<Pair<String, Int>> = emptyList(),
+    /** Os botões do console (nome, bit). */
+    val buttons: List<Pair<String, Int>> = emptyList(),
+)
 
 /** As trapaças do jogo; [supported] false se o core recusou. */
 data class CheatsState(val list: List<Cheat> = emptyList(), val supported: Boolean = true)
@@ -151,6 +171,11 @@ data class OptionsState(
     val rewind: Boolean = false,
     val runahead: Int = 0,
     val pointer: Boolean = false,
+    /** Tamanho do controle da tela. */
+    val touchSize: Float = 1f,
+    val fade: Boolean = false,
+    /** O controle da tela tem layout só deste jogo. */
+    val ownLayout: Boolean = false,
 )
 
 /** Velocidades do menu, na ordem em que o botão passa. */
@@ -188,6 +213,7 @@ fun GameMenu(
     /** O core é da API 7 (tem trapaças). */
     cheatsAvailable: Boolean = false,
     cheats: CheatsState = CheatsState(),
+    extras: ExtrasState = ExtrasState(),
 ) {
     val c = AcTheme.colors
     val first = remember(page, confirm) { FocusRequester() }
@@ -212,6 +238,7 @@ fun GameMenu(
                 MenuPage.PAD -> return@Column PadPage(pad, actions, first)
                 MenuPage.DISCS -> return@Column DiscsPage(discs, actions, first)
                 MenuPage.CHEATS -> return@Column CheatsPage(cheats, actions, first)
+                MenuPage.EXTRAS -> return@Column ExtrasPage(extras, actions, first)
                 MenuPage.MAIN -> Unit
             }
             if (confirm != null) return@Column ConfirmSlot(confirm, actions, first)
@@ -308,7 +335,23 @@ private fun OptionsPage(options: OptionsState, actions: GameMenuActions, first: 
         stringResource(if (options.pointer) R.string.options_on else R.string.options_off),
         actions::togglePointer,
     )
+    OptionRow(stringResource(R.string.options_touch_size), "${(options.touchSize * 100).roundToInt()}%", actions::cycleTouchSize)
+    OptionRow(
+        stringResource(R.string.options_touch_fade),
+        stringResource(if (options.fade) R.string.options_on else R.string.options_off),
+        actions::toggleFade,
+    )
+    OptionRow(
+        stringResource(R.string.options_touch_own),
+        stringResource(if (options.ownLayout) R.string.options_on else R.string.options_off),
+        actions::toggleOwnLayout,
+    )
     AcButton(stringResource(R.string.options_edit_touch), onClick = actions::editTouch)
+    AcButton(stringResource(R.string.options_touch_extras), onClick = actions::openExtras)
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        AcButton(stringResource(R.string.options_touch_export), onClick = actions::exportTouch)
+        AcButton(stringResource(R.string.options_touch_import), onClick = actions::importTouch)
+    }
 
     Text(stringResource(R.string.touch_aim), style = AcTheme.type.label, color = c.textSecondary)
     AimRows(options.aim, actions::setAim) { label, value, onClick -> OptionRow(label, value, onClick) }
@@ -500,13 +543,64 @@ fun AimRows(aim: AimPrefs, set: (AimPrefs) -> Unit, row: @Composable (String, St
     row(stringResource(R.string.touch_look), onOff(aim.look)) { set(aim.copy(look = !aim.look)) }
     row(stringResource(R.string.touch_left_anywhere), onOff(aim.leftAnywhere)) { set(aim.copy(leftAnywhere = !aim.leftAnywhere)) }
     row(stringResource(R.string.touch_look_sens), AimPrefs.sensitivityLabel(aim.sensitivity)) { set(aim.nextSensitivity()) }
+    row(stringResource(R.string.touch_look_vertical), AimPrefs.sensitivityLabel(aim.verticalRatio)) { set(aim.nextVertical()) }
+    row(stringResource(R.string.touch_look_curve), curveLabel(aim.curve)) { set(aim.nextCurve()) }
     row(stringResource(R.string.touch_invert_y), onOff(aim.invertY)) { set(aim.copy(invertY = !aim.invertY)) }
     row(stringResource(R.string.touch_anti_deadzone), AimPrefs.percentLabel(aim.antiDeadzone)) { set(aim.nextDeadzone()) }
     row(stringResource(R.string.touch_gyro), onOff(aim.gyro)) { set(aim.copy(gyro = !aim.gyro)) }
     if (aim.gyro) {
         row(stringResource(R.string.touch_gyro_sens), AimPrefs.sensitivityLabel(aim.gyroSensitivity)) { set(aim.nextGyroSensitivity()) }
     }
+    row(stringResource(R.string.touch_tilt), onOff(aim.tilt)) { set(aim.copy(tilt = !aim.tilt)) }
     Text(stringResource(R.string.touch_aim_hint), style = AcTheme.type.label, color = AcTheme.colors.textSecondary)
+}
+
+/** Reta, suave, forte ([AimPrefs.CURVES]). */
+@Composable
+private fun curveLabel(curve: Float): String = stringResource(
+    when (AimPrefs.CURVES.indexOf(curve)) {
+        1 -> R.string.touch_curve_soft
+        2 -> R.string.touch_curve_strong
+        else -> R.string.touch_curve_linear
+    },
+)
+
+/** Botões combinados: os que existem (apagar) e montar um novo marcando os botões. */
+@Composable
+private fun ExtrasPage(extras: ExtrasState, actions: GameMenuActions, first: FocusRequester) {
+    val c = AcTheme.colors
+    Text(stringResource(R.string.options_touch_extras), style = AcTheme.type.title, color = c.text)
+    AcButton(stringResource(R.string.menu_back), onClick = actions::back, style = AcButtonStyle.Primary, focusRequester = first)
+    Text(stringResource(R.string.extras_hint), style = AcTheme.type.label, color = c.textSecondary)
+    extras.list.forEachIndexed { i, (label, _) ->
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(label, Modifier.weight(1f), color = c.text)
+            AcButton(stringResource(R.string.cheats_delete), onClick = { actions.deleteExtra(i) }, style = AcButtonStyle.Danger)
+        }
+    }
+    Text(stringResource(R.string.extras_new), style = AcTheme.type.label, color = c.textSecondary)
+    var picked by remember { mutableStateOf(0) }
+    // Os botões em fileiras de quatro, acesos quando marcados.
+    for (row in extras.buttons.chunked(4)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((label, bit) in row) {
+                val on = picked and bit != 0
+                AcButton(
+                    label,
+                    onClick = { picked = picked xor bit },
+                    style = if (on) AcButtonStyle.Primary else AcButtonStyle.Secondary,
+                )
+            }
+        }
+    }
+    AcButton(
+        stringResource(R.string.extras_add),
+        onClick = {
+            actions.addExtra(picked)
+            picked = 0
+        },
+        enabled = Integer.bitCount(picked) >= 1,
+    )
 }
 
 /** Nome à esquerda; o valor é um botão que passa pro próximo. */

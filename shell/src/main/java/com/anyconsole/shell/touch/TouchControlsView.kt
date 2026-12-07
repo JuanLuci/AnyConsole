@@ -39,8 +39,8 @@ class TouchControlsView(context: Context) : View(context) {
     /** Saiu da edição com "Pronto": guardar o layout desta orientação. */
     var onEditDone: (portrait: Boolean, edits: Map<String, ControlEdit>) -> Unit = { _, _ -> }
 
-    /** Textos da barra de edição: diminuir, aumentar, restaurar, pronto. */
-    var editLabels = listOf("−", "+", "Restaurar", "Pronto")
+    /** Textos da barra de edição: diminuir, aumentar, grade, restaurar, pronto. */
+    var editLabels = listOf("−", "+", "Grade", "Restaurar", "Pronto")
 
     /** Textos da segunda barra, a do controle escolhido: turbo, travar, mirar, esconder. */
     var modeLabels = listOf("Turbo", "Travar", "Mirar", "Esconder")
@@ -56,6 +56,31 @@ class TouchControlsView(context: Context) : View(context) {
         set(value) {
             field = value
             tracker.config = config()
+        }
+
+    /** Botões combinados de um console ([TouchSettings.extras]). */
+    var extrasFor: (console: String) -> List<Int> = { emptyList() }
+
+    /** Tamanho de todo o controle ([TouchSettings.size]). */
+    var size = 1f
+        set(value) {
+            field = value
+            relayout()
+        }
+
+    /** Botões de ação que valem com este core ([TouchLayout.ACTION_FAST] e [TouchLayout.ACTION_REWIND]). */
+    var actions = 0
+        set(value) {
+            field = value
+            relayout()
+        }
+
+    /** Some quando ninguém toca ([TouchSettings.fade]). */
+    var fade = false
+        set(value) {
+            field = value
+            lastTouch = SystemClock.uptimeMillis()
+            invalidate()
         }
 
     /** A área livre aponta (Wii, pistola; [TouchSettings.pointer] do console). */
@@ -82,6 +107,9 @@ class TouchControlsView(context: Context) : View(context) {
     private var dragStart = ControlEdit()
     private val toolbar = ArrayList<RectF>()
     private val modeBar = ArrayList<RectF>()
+    /** Arrastar na edição encaixa numa grade ([GRID_DP]). */
+    private var grid = false
+    private var lastTouch = 0L
 
     private fun buzz() {
         if (haptics) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -116,9 +144,16 @@ class TouchControlsView(context: Context) : View(context) {
 
     private val portrait get() = height > width
 
+    /** Lê de novo layout, modos e combinados (mudaram fora daqui: importar, layout do jogo). */
+    fun reload() = relayout()
+
     private fun relayout() {
         if (width == 0 || height == 0) return
-        base = TouchLayout.layout(console, width.toFloat(), height.toFloat(), dp)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        base = TouchLayout.layout(console, w, h, dp, size)
+            .filter { it.kind != TouchLayout.Kind.ACTION || actions and it.action != 0 } +
+            TouchLayout.extras(console, extrasFor(console), w, h, dp, size)
         edits = editsFor(console, portrait)
         modes = modesFor(console)
         tracker.config = config()
@@ -139,7 +174,7 @@ class TouchControlsView(context: Context) : View(context) {
     private fun modeAction(i: Int) {
         val c = controls.firstOrNull { TouchEdits.key(it) == selected } ?: return
         val key = TouchEdits.key(c)
-        if (i < 3 && !TouchEdits.hasButtonModes(c)) return
+        if (i < 3 && !TouchEdits.hasButtonModes(c) && !(i == 1 && c.kind == TouchLayout.Kind.ACTION)) return
         val m = modes[key] ?: ControlMode()
         val next = when (i) {
             0 -> m.copy(turbo = !m.turbo)
@@ -182,8 +217,9 @@ class TouchControlsView(context: Context) : View(context) {
                 val s = (e.scale + if (i == 0) -0.1f else 0.1f).coerceIn(TouchEdits.MIN_SCALE, TouchEdits.MAX_SCALE)
                 edits = edits + (key to e.copy(scale = s))
             }
-            2 -> edits = emptyMap()
-            3 -> return finishEditing()
+            2 -> grid = !grid
+            3 -> edits = emptyMap()
+            4 -> return finishEditing()
         }
         applyEdits()
         invalidate()
@@ -215,10 +251,15 @@ class TouchControlsView(context: Context) : View(context) {
             MotionEvent.ACTION_MOVE -> {
                 val key = selected ?: return
                 val i = event.findPointerIndex(dragId).takeIf { it >= 0 } ?: return
-                edits = edits + (key to dragStart.copy(
-                    dx = dragStart.dx + (event.getX(i) - dragX) / width,
-                    dy = dragStart.dy + (event.getY(i) - dragY) / height,
-                ))
+                var dx = dragStart.dx + (event.getX(i) - dragX) / width
+                var dy = dragStart.dy + (event.getY(i) - dragY) / height
+                base.firstOrNull { TouchEdits.key(it) == key }?.takeIf { grid }?.let { b ->
+                    // Encaixa o centro na grade da tela.
+                    val step = GRID_DP * dp
+                    dx = (Math.round((b.cx + dx * width) / step) * step - b.cx) / width
+                    dy = (Math.round((b.cy + dy * height) / step) * step - b.cy) / height
+                }
+                edits = edits + (key to dragStart.copy(dx = dx, dy = dy))
                 applyEdits()
                 invalidate()
             }
@@ -228,6 +269,11 @@ class TouchControlsView(context: Context) : View(context) {
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (fade) {
+            val wasHidden = faded()
+            lastTouch = SystemClock.uptimeMillis()
+            if (wasHidden) invalidate()
+        }
         if (editing) {
             onEditTouch(event)
             return true
@@ -290,7 +336,18 @@ class TouchControlsView(context: Context) : View(context) {
         }
     }
 
+    /** Com [fade], ninguém tocou faz [FADE_MS]. */
+    private fun faded() = fade && !editing && SystemClock.uptimeMillis() - lastTouch > FADE_MS
+
+    private val fadeTick = Runnable { invalidate() }
+
     override fun onDraw(canvas: Canvas) {
+        if (faded()) return
+        if (fade && !editing) {
+            removeCallbacks(fadeTick)
+            postDelayed(fadeTick, FADE_MS - (SystemClock.uptimeMillis() - lastTouch) + 16)
+        }
+        if (editing && grid) drawGrid(canvas)
         val active = tracker.activeSticks()
         for (c in controls) {
             if (editing && c.kind == TouchLayout.Kind.MENU) continue
@@ -303,6 +360,23 @@ class TouchControlsView(context: Context) : View(context) {
             if (layer >= 0) canvas.restoreToCount(layer)
         }
         if (editing) drawEditing(canvas)
+    }
+
+    private fun drawGrid(canvas: Canvas) {
+        val step = GRID_DP * dp
+        val old = stroke.color
+        stroke.color = 0x22FFFFFF
+        var x = 0f
+        while (x <= width) {
+            canvas.drawLine(x, 0f, x, height.toFloat(), stroke)
+            x += step
+        }
+        var y = 0f
+        while (y <= height) {
+            canvas.drawLine(0f, y, width.toFloat(), y, stroke)
+            y += step
+        }
+        stroke.color = old
     }
 
     /** Marquinhas no canto do botão: T turbo, ● travar, ⌖ mirar. */
@@ -331,7 +405,7 @@ class TouchControlsView(context: Context) : View(context) {
             TouchLayout.Kind.DPAD -> drawDpad(canvas, c)
             TouchLayout.Kind.STICK -> drawStick(canvas, c, active.firstOrNull { it.control == c })
             TouchLayout.Kind.MENU -> drawMenu(canvas, c)
-            TouchLayout.Kind.ROUND -> {
+            TouchLayout.Kind.ROUND, TouchLayout.Kind.ACTION -> {
                 canvas.drawCircle(c.cx, c.cy, c.r, fill)
                 canvas.drawCircle(c.cx, c.cy, c.r, stroke)
                 text.textSize = c.r * (if (c.label.length > 1) 0.6f else 0.8f)
@@ -375,11 +449,13 @@ class TouchControlsView(context: Context) : View(context) {
         for ((i, label) in editLabels.withIndex()) {
             val r = RectF(x, top, x + widths[i], top + h)
             toolbar += r
-            fill.color = if (i == 3) 0xE6FFC107.toInt() else 0xCC202020.toInt()
+            // Pronto (o último) e a grade ligada acesos.
+            val lit = i == editLabels.lastIndex || (i == 2 && grid)
+            fill.color = if (lit) 0xE6FFC107.toInt() else 0xCC202020.toInt()
             canvas.drawRoundRect(r, h / 2, h / 2, fill)
             canvas.drawRoundRect(r, h / 2, h / 2, stroke)
             val old = text.color
-            if (i == 3) text.color = 0xFF000000.toInt()
+            if (lit) text.color = 0xFF000000.toInt()
             canvas.drawText(label, r.centerX(), r.centerY() - (text.ascent() + text.descent()) / 2, text)
             text.color = old
             x += widths[i] + gap
@@ -390,7 +466,11 @@ class TouchControlsView(context: Context) : View(context) {
         val c = controls.firstOrNull { TouchEdits.key(it) == selected } ?: return
         val m = modes[TouchEdits.key(c)] ?: ControlMode()
         val states = listOf(m.turbo, m.toggle, m.aim, m.hidden)
-        val usable = if (TouchEdits.hasButtonModes(c)) modeLabels.indices.toList() else listOf(3)
+        val usable = when {
+            TouchEdits.hasButtonModes(c) -> modeLabels.indices.toList()
+            c.kind == TouchLayout.Kind.ACTION -> listOf(1, 3)
+            else -> listOf(3)
+        }
         val mw = usable.map { maxOf(text.measureText(modeLabels[it]) + 2 * pad, h) }
         x = (width - mw.sum() - gap * (mw.size - 1)) / 2
         val top2 = top + h + gap
@@ -442,6 +522,13 @@ class TouchControlsView(context: Context) : View(context) {
             rect.set(c.cx - half, y - t, c.cx + half, y + t)
             canvas.drawRoundRect(rect, t, t, fill)
         }
+    }
+
+    private companion object {
+        /** Passo da grade da edição. */
+        const val GRID_DP = 16f
+        /** Sem toque por isso, com [fade], o controle some. */
+        const val FADE_MS = 4000L
     }
 
     private fun drawDpad(canvas: Canvas, c: TouchLayout.Control) {

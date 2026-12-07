@@ -21,15 +21,19 @@ import kotlin.math.hypot
  */
 object TouchLayout {
 
-    /** MENU: o botão que abre o menu do jogo (a View trata, não vira bit). */
-    enum class Kind { DPAD, ROUND, PILL, STICK, MENU }
+    /**
+     * MENU: o botão que abre o menu do jogo (a View trata, não vira bit).
+     * ACTION: acelerar ou voltar no tempo ([Control.action]), não vai pro jogo.
+     */
+    enum class Kind { DPAD, ROUND, PILL, STICK, MENU, ACTION }
 
     /**
      * Um controle. `r`: raio (DPAD, ROUND, STICK) ou meia largura (PILL);
      * `halfH`: meia altura da PILL. [group]: botões vizinhos do mesmo grupo
      * apertam juntos quando o dedo cai entre eles. [stick]: qual analógico um
      * STICK move (1 esquerdo, 2 direito). [pushX]/[pushY]: um botão que
-     * empurra o analógico direito (os botões C do N64).
+     * empurra o analógico direito (os botões C do N64). [action]: o que um
+     * ACTION faz ([ACTION_FAST], [ACTION_REWIND]).
      */
     data class Control(
         val kind: Kind,
@@ -43,7 +47,14 @@ object TouchLayout {
         val stick: Int = 0,
         val pushX: Float = 0f,
         val pushY: Float = 0f,
+        val action: Int = 0,
     )
+
+    /** Acelerar enquanto segura. */
+    const val ACTION_FAST = 1
+
+    /** Voltar no tempo enquanto segura. */
+    const val ACTION_REWIND = 2
 
     private data class Btn(val label: String, val bits: Int)
 
@@ -231,12 +242,12 @@ object TouchLayout {
      * Em retrato o controle fica embaixo do jogo; em paisagem, nos cantos,
      * com os ombros em cima.
      */
-    fun layout(console: String, w: Float, h: Float, dp: Float): List<Control> {
+    fun layout(console: String, w: Float, h: Float, dp: Float, size: Float = 1f): List<Control> {
         val s = spec(console)
         val out = ArrayList<Control>()
         val portrait = h > w
-        // Tamanho base limitado pelo lado menor, pra caber em tela pequena.
-        val u = minOf(dp, minOf(w, h) / 360f)
+        // Tamanho base limitado pelo lado menor, pra caber em tela pequena; [size] é o do jogador.
+        val u = minOf(dp, minOf(w, h) / 360f) * size
         val m = 20 * u
         val pillW = 34 * u
         val pillH = 16 * u
@@ -379,6 +390,9 @@ object TouchLayout {
         }
         // Menu do jogo: pequeno, no alto do meio (em cima do jogo, mas fora dos botões).
         out += Control(Kind.MENU, w / 2, m + MENU_R * u, MENU_R * u)
+        // Voltar no tempo e acelerar dos lados do menu.
+        out += Control(Kind.ACTION, w / 2 - 2.6f * MENU_R * u, m + MENU_R * u, MENU_R * u, label = "⏪", action = ACTION_REWIND)
+        out += Control(Kind.ACTION, w / 2 + 2.6f * MENU_R * u, m + MENU_R * u, MENU_R * u, label = "⏩", action = ACTION_FAST)
 
         val sel = s.select
         if (sel != null) {
@@ -389,6 +403,43 @@ object TouchLayout {
         }
         return out
     }
+
+    /**
+     * Botões combinados do jogador ([bits] cada um, vários botões de uma vez),
+     * numa fileira no meio da altura, do lado direito; ele arrasta pra onde quiser.
+     */
+    fun extras(console: String, bits: List<Int>, w: Float, h: Float, dp: Float, size: Float = 1f): List<Control> {
+        val u = minOf(dp, minOf(w, h) / 360f) * size
+        val r = 24 * u
+        return bits.mapIndexed { i, b ->
+            Control(Kind.ROUND, w - 20 * u - r - i * 2.4f * r, h * 0.42f, r, bits = b, label = comboLabel(console, b))
+        }
+    }
+
+    /** Os botões do console, com o nome que têm nele, pra montar um combinado. */
+    fun buttons(console: String): List<Pair<String, Int>> {
+        val s = spec(console)
+        val out = LinkedHashMap<Int, String>()
+        for (b in s.face) out.putIfAbsent(b.bits, b.label)
+        for ((l, r) in s.shoulders) {
+            l?.let { out.putIfAbsent(it.bits, it.label) }
+            r?.let { out.putIfAbsent(it.bits, it.label) }
+        }
+        s.nearStick?.let { out.putIfAbsent(it.bits, it.label) }
+        if (s.sticks >= 1) out.putIfAbsent(ICore.BUTTON_L3, "L3")
+        if (s.sticks >= 2) out.putIfAbsent(ICore.BUTTON_R3, "R3")
+        s.select?.let { out.putIfAbsent(it.bits, it.label) }
+        out.putIfAbsent(s.start.bits, s.start.label)
+        out.putIfAbsent(ICore.BUTTON_UP, "↑")
+        out.putIfAbsent(ICore.BUTTON_DOWN, "↓")
+        out.putIfAbsent(ICore.BUTTON_LEFT, "←")
+        out.putIfAbsent(ICore.BUTTON_RIGHT, "→")
+        return out.map { (bit, label) -> label to bit }
+    }
+
+    /** "A+B": os nomes dos botões de [bits] no console, na ordem de [buttons]. */
+    fun comboLabel(console: String, bits: Int): String =
+        buttons(console).filter { bits and it.second != 0 }.joinToString("+") { it.first }
 
     private fun round(b: Btn, cx: Float, cy: Float, r: Float, group: Int = FACE) =
         Control(Kind.ROUND, cx, cy, r, bits = b.bits, label = b.label, group = group)
@@ -471,6 +522,11 @@ object TouchLayout {
     /** O botão de menu, se o dedo em ([x], [y]) pegou ele (com folga pro dedo). */
     fun menuAt(controls: List<Control>, x: Float, y: Float): Control? =
         controls.firstOrNull { it.kind == Kind.MENU && hypot(x - it.cx, y - it.cy) <= it.r * 1.4f }
+
+    /** Acelerar ou voltar no tempo, se o dedo em ([x], [y]) pegou (com folga pro dedo). */
+    fun actionAt(controls: List<Control>, x: Float, y: Float): Control? = controls
+        .filter { it.kind == Kind.ACTION && hypot(x - it.cx, y - it.cy) <= it.r * 1.4f }
+        .minByOrNull { hypot(x - it.cx, y - it.cy) }
 
     /** Raio do botão de menu, em dp. */
     private const val MENU_R = 18f
