@@ -192,6 +192,8 @@ pacote de terceiro ainda não existe.
    vibração ligada, o shell pergunta `getRumble(0)` umas 25 vezes por
    segundo; o core que não vibra responde -1 e o shell para de perguntar.
    `setOption(OPTION_SPEED, "2")` acelera, `"0.5"` deixa em câmera lenta.
+   Ao abrir o menu o shell lê `getDiscs()` (troca de disco por `setDisc`) e,
+   depois do `loadGame`, manda as trapaças ligadas do jogo por `setCheats`.
 
 O áudio é do core (AAudio, Oboe, `AudioTrack`); o shell não mexe.
 

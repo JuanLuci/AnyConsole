@@ -25,6 +25,26 @@
     <string name="options_fps">Contador de FPS</string>
     <string name="options_fps_on">Ligado</string>
     <string name="options_fps_off">Desligado</string>
+    <string name="menu_discs">Trocar disco</string>
+    <string name="discs_hint">O jogo continua com o disco escolhido no leitor.</string>
+    <string name="discs_n">Disco %1$d</string>
+    <string name="discs_current">%1$s (no leitor)</string>
+    <string name="discs_changed">%1$s no leitor</string>
+    <string name="discs_failed">O core não trocou o disco</string>
+    <string name="menu_cheats">Trapaças</string>
+    <string name="cheats_empty">Nenhuma trapaça neste jogo ainda. Digite um código (Game Genie, Action Replay, GameShark…) ou importe um arquivo .cht do libretro.</string>
+    <string name="cheats_unsupported">Este core não aceita trapaças.</string>
+    <string name="cheats_new">Nova trapaça</string>
+    <string name="cheats_name">Nome (opcional)</string>
+    <string name="cheats_code">Código</string>
+    <string name="cheats_add">Adicionar</string>
+    <string name="cheats_import">Importar .cht</string>
+    <string name="cheats_delete">Apagar</string>
+    <string name="cheats_import_none">Nenhuma trapaça neste arquivo</string>
+    <plurals name="cheats_imported">
+        <item quantity="one">%1$d trapaça importada (desligada)</item>
+        <item quantity="other">%1$d trapaças importadas (desligadas)</item>
+    </plurals>
     <string name="options_speed">Velocidade do jogo</string>
     <string name="options_speed_normal">Normal</string>
     <string name="options_rumble">Vibração do jogo</string>

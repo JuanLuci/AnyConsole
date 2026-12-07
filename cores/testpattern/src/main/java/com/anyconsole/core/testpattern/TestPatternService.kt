@@ -102,6 +102,21 @@ class TestPatternService : Service() {
             caller.enforce()
             return -1
         }
+
+        override fun getDiscs(): String {
+            caller.enforce()
+            return "{}"
+        }
+
+        override fun setDisc(index: Int): Boolean {
+            caller.enforce()
+            return false
+        }
+
+        override fun setCheats(codes: Array<out String?>?): Boolean {
+            caller.enforce()
+            return false
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder = binder

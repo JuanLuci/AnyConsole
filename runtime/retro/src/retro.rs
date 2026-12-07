@@ -37,6 +37,9 @@ pub const ENV_SET_CONTROLLER_INFO: c_uint = 35;
 pub const ENV_SET_MEMORY_MAPS: c_uint = 36 | 0x10000; // EXPERIMENTAL
 pub const ENV_GET_LANGUAGE: c_uint = 39;
 pub const ENV_GET_RUMBLE_INTERFACE: c_uint = 23;
+pub const ENV_SET_DISK_CONTROL_INTERFACE: c_uint = 13;
+pub const ENV_GET_DISK_CONTROL_INTERFACE_VERSION: c_uint = 57;
+pub const ENV_SET_DISK_CONTROL_EXT_INTERFACE: c_uint = 58;
 pub const ENV_GET_VFS_INTERFACE: c_uint = 45 | 0x10000; // EXPERIMENTAL
 pub const ENV_GET_AUDIO_VIDEO_ENABLE: c_uint = 47 | 0x10000; // EXPERIMENTAL
 pub const ENV_GET_INPUT_BITMASKS: c_uint = 51 | 0x10000; // EXPERIMENTAL
@@ -136,6 +139,30 @@ pub type HwGetProcAddressFn = unsafe extern "C" fn(sym: *const c_char) -> ProcAd
 /// retro_hw_render_callback (SET_HW_RENDER). O core preenche o tipo de
 /// contexto, a versão e os callbacks dele; o frontend preenche
 /// `get_current_framebuffer` e `get_proc_address`.
+/// `retro_disk_control_ext_callback`: troca de disco. A interface antiga
+/// (`retro_disk_control_callback`) são só os 7 primeiros campos.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct DiskControl {
+    pub set_eject_state: Option<unsafe extern "C" fn(bool) -> bool>,
+    pub get_eject_state: Option<unsafe extern "C" fn() -> bool>,
+    pub get_image_index: Option<unsafe extern "C" fn() -> c_uint>,
+    pub set_image_index: Option<unsafe extern "C" fn(c_uint) -> bool>,
+    pub get_num_images: Option<unsafe extern "C" fn() -> c_uint>,
+    pub replace_image_index: Option<unsafe extern "C" fn(c_uint, *const GameInfo) -> bool>,
+    pub add_image_index: Option<unsafe extern "C" fn() -> bool>,
+    pub set_initial_image: Option<unsafe extern "C" fn(c_uint, *const c_char) -> bool>,
+    pub get_image_path: Option<unsafe extern "C" fn(c_uint, *mut c_char, usize) -> bool>,
+    pub get_image_label: Option<unsafe extern "C" fn(c_uint, *mut c_char, usize) -> bool>,
+}
+
+/// Campos da interface antiga de troca de disco.
+pub const DISK_CONTROL_BASIC_FIELDS: usize = 7;
+
+/// `retro_cheat_reset` e `retro_cheat_set(index, enabled, code)`.
+pub type CheatResetFn = unsafe extern "C" fn();
+pub type CheatSetFn = unsafe extern "C" fn(c_uint, bool, *const c_char);
+
 /// `retro_rumble_interface`: o core chama pra ligar e desligar a vibração.
 /// `effect` 0 é o motor forte, 1 o fraco; força de 0 a 65535.
 #[repr(C)]
@@ -268,6 +295,22 @@ impl CoreLib {
 
     /// `retro_reset`, se o core exportar (é obrigatório na API, mas nem todo
     /// core o implementa de verdade).
+    pub fn cheat_fns(&self) -> Option<(CheatResetFn, CheatSetFn)> {
+        use crate::android::dlsym;
+        // SAFETY: handle válido; as assinaturas são as da API libretro.
+        unsafe {
+            let reset = dlsym(self.handle, c"retro_cheat_reset".as_ptr());
+            let set = dlsym(self.handle, c"retro_cheat_set".as_ptr());
+            if reset.is_null() || set.is_null() {
+                return None;
+            }
+            Some((
+                core::mem::transmute::<*mut c_void, CheatResetFn>(reset),
+                core::mem::transmute::<*mut c_void, CheatSetFn>(set),
+            ))
+        }
+    }
+
     pub fn reset_fn(&self) -> Option<unsafe extern "C" fn()> {
         use crate::android::dlsym;
         // SAFETY: handle válido; a assinatura é a da API libretro.

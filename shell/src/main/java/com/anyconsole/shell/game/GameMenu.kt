@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -14,12 +15,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.anyconsole.core.ICore
 import com.anyconsole.shell.R
@@ -30,6 +36,7 @@ import com.anyconsole.shell.settings.nextZoom
 import com.anyconsole.shell.settings.pixelsLabel
 import com.anyconsole.shell.settings.scaleLabel
 import com.anyconsole.shell.touch.AimPrefs
+import com.anyconsole.shell.ui.appearance.AcTextField
 import com.anyconsole.shell.ui.components.AcButton
 import com.anyconsole.shell.ui.components.AcButtonStyle
 import com.anyconsole.shell.ui.theme.AcTheme
@@ -68,6 +75,14 @@ interface GameMenuActions {
     /** Próxima velocidade de [SPEEDS] (acelerar ou câmera lenta). */
     fun cycleSpeed()
     fun toggleRumble()
+    fun openDiscs()
+    fun setDisc(index: Int)
+    fun openCheats()
+    fun toggleCheat(index: Int)
+    fun deleteCheat(index: Int)
+    fun addCheat(name: String, code: String)
+    /** Abre um arquivo .cht do libretro. */
+    fun importCheats()
     /** Mira e analógicos do controle da tela, e o giroscópio. */
     fun setAim(aim: AimPrefs)
 }
@@ -75,8 +90,11 @@ interface GameMenuActions {
 /** Salvar por cima de um slot ou carregar um, esperando o usuário confirmar. */
 data class SlotConfirm(val slot: Int, val load: Boolean, val savedAt: Long)
 
-/** Página do menu: a principal, a de opções ou a do controle físico. */
-enum class MenuPage { MAIN, OPTIONS, PAD }
+/** Página do menu: a principal, a de opções, a do controle físico, discos ou trapaças. */
+enum class MenuPage { MAIN, OPTIONS, PAD, DISCS, CHEATS }
+
+/** As trapaças do jogo; [supported] false se o core recusou. */
+data class CheatsState(val list: List<Cheat> = emptyList(), val supported: Boolean = true)
 
 /** O que a página do controle físico mostra. */
 data class PadState(
@@ -130,6 +148,11 @@ fun GameMenu(
     pad: PadState,
     actions: GameMenuActions,
     confirm: SlotConfirm? = null,
+    /** Discos do jogo; null se o core não troca disco. */
+    discs: Discs? = null,
+    /** O core é da API 7 (tem trapaças). */
+    cheatsAvailable: Boolean = false,
+    cheats: CheatsState = CheatsState(),
 ) {
     val c = AcTheme.colors
     val first = remember(page, confirm) { FocusRequester() }
@@ -152,6 +175,8 @@ fun GameMenu(
             when (page) {
                 MenuPage.OPTIONS -> return@Column OptionsPage(options, actions, first)
                 MenuPage.PAD -> return@Column PadPage(pad, actions, first)
+                MenuPage.DISCS -> return@Column DiscsPage(discs, actions, first)
+                MenuPage.CHEATS -> return@Column CheatsPage(cheats, actions, first)
                 MenuPage.MAIN -> Unit
             }
             if (confirm != null) return@Column ConfirmSlot(confirm, actions, first)
@@ -170,6 +195,13 @@ fun GameMenu(
                     stringResource(if (touchVisible) R.string.menu_hide_touch else R.string.menu_show_touch),
                     onClick = actions::toggleTouch,
                 )
+            }
+            val multiDisc = discs != null && discs.count > 1
+            if (multiDisc || cheatsAvailable) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (multiDisc) AcButton(stringResource(R.string.menu_discs), onClick = actions::openDiscs)
+                    if (cheatsAvailable) AcButton(stringResource(R.string.menu_cheats), onClick = actions::openCheats)
+                }
             }
             AcButton(stringResource(R.string.menu_options), onClick = actions::openOptions)
             AcButton(stringResource(R.string.menu_exit), onClick = actions::exit, style = AcButtonStyle.Danger)
@@ -287,6 +319,70 @@ private fun PadPage(pad: PadState, actions: GameMenuActions, first: FocusRequest
         OptionRow(padLabel(bit), value) { actions.capturePad(bit) }
     }
     AcButton(stringResource(R.string.pad_reset), onClick = actions::resetPad)
+}
+
+@Composable
+private fun DiscsPage(discs: Discs?, actions: GameMenuActions, first: FocusRequester) {
+    val c = AcTheme.colors
+    Text(stringResource(R.string.menu_discs), style = AcTheme.type.title, color = c.text)
+    AcButton(stringResource(R.string.menu_back), onClick = actions::back, style = AcButtonStyle.Primary, focusRequester = first)
+    if (discs == null) return
+    Text(stringResource(R.string.discs_hint), style = AcTheme.type.label, color = c.textSecondary)
+    discs.labels.forEachIndexed { i, label ->
+        val name = label ?: stringResource(R.string.discs_n, i + 1)
+        val current = i == discs.index
+        AcButton(
+            if (current) stringResource(R.string.discs_current, name) else name,
+            onClick = { actions.setDisc(i) },
+            enabled = !current,
+        )
+    }
+}
+
+@Composable
+private fun CheatsPage(cheats: CheatsState, actions: GameMenuActions, first: FocusRequester) {
+    val c = AcTheme.colors
+    Text(stringResource(R.string.menu_cheats), style = AcTheme.type.title, color = c.text)
+    AcButton(stringResource(R.string.menu_back), onClick = actions::back, style = AcButtonStyle.Primary, focusRequester = first)
+    if (!cheats.supported) Text(stringResource(R.string.cheats_unsupported), style = AcTheme.type.label, color = c.textSecondary)
+    if (cheats.list.isEmpty()) Text(stringResource(R.string.cheats_empty), style = AcTheme.type.label, color = c.textSecondary)
+    cheats.list.forEachIndexed { i, cheat ->
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(cheat.name, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(cheat.code, style = AcTheme.type.label, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            AcButton(
+                stringResource(if (cheat.enabled) R.string.options_on else R.string.options_off),
+                onClick = { actions.toggleCheat(i) },
+                style = if (cheat.enabled) AcButtonStyle.Primary else AcButtonStyle.Secondary,
+            )
+            AcButton(stringResource(R.string.cheats_delete), onClick = { actions.deleteCheat(i) }, style = AcButtonStyle.Danger)
+        }
+    }
+    Text(stringResource(R.string.cheats_new), style = AcTheme.type.label, color = c.textSecondary)
+    var name by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    AcTextField(name, { name = it }, Modifier.fillMaxWidth(), placeholder = stringResource(R.string.cheats_name))
+    AcTextField(
+        code,
+        { code = it },
+        Modifier.fillMaxWidth(),
+        placeholder = stringResource(R.string.cheats_code),
+        capitalization = KeyboardCapitalization.Characters,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        AcButton(
+            stringResource(R.string.cheats_add),
+            onClick = {
+                actions.addCheat(name, code)
+                name = ""
+                code = ""
+            },
+            enabled = code.isNotBlank(),
+        )
+        AcButton(stringResource(R.string.cheats_import), onClick = actions::importCheats)
+    }
 }
 
 /** Nome de um botão do [ICore] no editor do controle físico. */

@@ -164,4 +164,17 @@ interface ICore {
     // cada motor de 0 a 255. -1 se o core não vibra (não pediu a interface
     // de vibração do libretro): o shell para de perguntar até o próximo jogo.
     int getRumble(int port);
+
+    // Discos do jogo, pra trocar de disco. JSON:
+    //   {"index": 0, "count": 2, "labels": ["Disco 1", null]}
+    // Rótulo null: o shell mostra "Disco N". "{}" se o core não troca disco.
+    String getDiscs();
+
+    // Troca pro disco `index` (abre a bandeja, troca e fecha). False se recusou.
+    boolean setDisc(int index);
+
+    // Trapaças ligadas, no formato do core (Game Genie, Action Replay,
+    // GameShark...). Substitui as anteriores; vazio desliga todas. False se o
+    // core não tem trapaças.
+    boolean setCheats(in String[] codes);
 }

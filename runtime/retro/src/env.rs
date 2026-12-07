@@ -33,6 +33,14 @@ static OPTIONS: Mutex<Option<Options>> = Mutex::new(None);
 static DIRS: OnceLock<(CString, CString)> = OnceLock::new();
 static LOGGER: OnceLock<fn(Level, &str)> = OnceLock::new();
 static HW_HOOK: Mutex<Option<HwHook>> = Mutex::new(None);
+/// Troca de disco do core (SET_DISK_CONTROL_(EXT_)INTERFACE).
+static DISK: Mutex<Option<DiskControl>> = Mutex::new(None);
+
+/// A interface de troca de disco que o core entregou.
+pub fn disk_control() -> Option<DiskControl> {
+    *DISK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Vibração pedida pelo core, por porta: (forte << 16) | fraca.
 static RUMBLE: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
 /// O core pediu a interface de vibração (GET_RUMBLE_INTERFACE).
@@ -57,8 +65,9 @@ pub fn rumble(port: usize) -> Option<u32> {
     RUMBLE.get(port).map(|r| r.load(Relaxed))
 }
 
-/// Jogo novo: o core pede a interface de novo se quiser.
-pub fn reset_rumble() {
+/// Jogo novo: o core entrega as interfaces (vibração, discos) de novo se quiser.
+pub fn reset_session_interfaces() {
+    *DISK.lock().unwrap_or_else(|e| e.into_inner()) = None;
     RUMBLE_USED.store(false, Relaxed);
     for r in &RUMBLE {
         r.store(0, Relaxed);
@@ -216,6 +225,25 @@ pub unsafe fn environment(cmd: c_uint, data: *mut c_void, pixel_format: &AtomicU
                 true
             }
             ENV_GET_INPUT_BITMASKS => true,
+            ENV_GET_DISK_CONTROL_INTERFACE_VERSION if !data.is_null() => {
+                *(data as *mut c_uint) = 1;
+                true
+            }
+            ENV_SET_DISK_CONTROL_INTERFACE if !data.is_null() => {
+                let mut d = DiskControl::default();
+                // Só os campos da interface antiga existem do lado do core.
+                core::ptr::copy_nonoverlapping(
+                    data as *const u8,
+                    (&raw mut d).cast::<u8>(),
+                    DISK_CONTROL_BASIC_FIELDS * size_of::<usize>(),
+                );
+                *DISK.lock().unwrap_or_else(|e| e.into_inner()) = Some(d);
+                true
+            }
+            ENV_SET_DISK_CONTROL_EXT_INTERFACE if !data.is_null() => {
+                *DISK.lock().unwrap_or_else(|e| e.into_inner()) = Some(*(data as *const DiskControl));
+                true
+            }
             ENV_GET_RUMBLE_INTERFACE if !data.is_null() => {
                 (*(data as *mut RumbleInterface)).set_rumble_state = Some(set_rumble_state);
                 RUMBLE_USED.store(true, Relaxed);
@@ -407,7 +435,7 @@ mod tests {
     #[test]
     fn rumble_interface_keeps_both_motors_per_port() {
         let _g = serial();
-        reset_rumble();
+        reset_session_interfaces();
         assert_eq!(rumble(0), None, "o core ainda não pediu");
         let mut iface = RumbleInterface { set_rumble_state: None };
         assert!(env(ENV_GET_RUMBLE_INTERFACE, (&raw mut iface).cast()));
@@ -424,8 +452,30 @@ mod tests {
         // SAFETY: idem.
         unsafe { assert!(set(0, 0, 0)) };
         assert_eq!(rumble(0), Some(0x1234));
-        reset_rumble();
+        reset_session_interfaces();
         assert_eq!(rumble(0), None);
+    }
+
+    #[test]
+    fn disk_control_old_interface_has_no_labels() {
+        let _g = serial();
+        reset_session_interfaces();
+        assert!(disk_control().is_none());
+        unsafe extern "C" fn three() -> c_uint {
+            3
+        }
+        let mut basic = [0usize; DISK_CONTROL_BASIC_FIELDS];
+        basic[4] = three as usize; // get_num_images
+        assert!(env(ENV_SET_DISK_CONTROL_INTERFACE, basic.as_mut_ptr().cast()));
+        let d = disk_control().expect("interface guardada");
+        // SAFETY: a função do teste.
+        assert_eq!(unsafe { d.get_num_images.unwrap()() }, 3);
+        assert!(d.get_image_label.is_none() && d.get_image_path.is_none());
+        let mut version: c_uint = 0;
+        assert!(env(ENV_GET_DISK_CONTROL_INTERFACE_VERSION, (&raw mut version).cast()));
+        assert_eq!(version, 1);
+        reset_session_interfaces();
+        assert!(disk_control().is_none());
     }
 
     #[test]

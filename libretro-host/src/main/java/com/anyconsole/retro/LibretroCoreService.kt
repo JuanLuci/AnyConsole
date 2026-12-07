@@ -183,6 +183,23 @@ abstract class LibretroCoreService : Service() {
             return RetroNative.getRumble(port)
         }
 
+        override fun getDiscs(): String {
+            caller.enforce()
+            return RetroNative.getDiscs()
+        }
+
+        override fun setDisc(index: Int): Boolean {
+            caller.enforce()
+            return RetroNative.setDisc(index)
+        }
+
+        override fun setCheats(codes: Array<out String?>?): Boolean {
+            caller.enforce()
+            // Uma por linha: um código com quebra de linha viraria dois.
+            val lines = codes.orEmpty().filterNotNull().map { it.replace('\n', '+').replace('\r', ' ') }
+            return RetroNative.setCheats(lines.joinToString("\n"))
+        }
+
         override fun saveStateTo(file: ParcelFileDescriptor?): Boolean {
             caller.enforce()
             requireNotNull(file) { "arquivo ausente" }

@@ -34,6 +34,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +49,11 @@ import com.anyconsole.core.ICore
 import com.anyconsole.core.InputChannel
 import com.anyconsole.shell.game.CoreOption
 import com.anyconsole.shell.game.CoreOptionStore
+import com.anyconsole.shell.game.Cheat
+import com.anyconsole.shell.game.CheatStore
+import com.anyconsole.shell.game.Cheats
+import com.anyconsole.shell.game.CheatsState
+import com.anyconsole.shell.game.Discs
 import com.anyconsole.shell.game.FpsMeter
 import com.anyconsole.shell.game.Rumble
 import com.anyconsole.shell.game.nextSpeed
@@ -111,6 +117,24 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     private val rumble by lazy { Rumble(this) { core.takeIf { apiVersion >= 7 && appSettings.rumble && !menuOpen } } }
     /** Velocidade do jogo (1 normal); volta ao normal a cada jogo. */
     private var speed = 1f
+    /** Discos do jogo (API 7), lidos ao abrir o menu. */
+    private var discs by mutableStateOf<Discs?>(null)
+    private var cheats by mutableStateOf(CheatsState())
+    private val cheatStore by lazy { CheatStore(this, gameId) }
+    /** O core aceitou trapaças da última vez (some quando recusa). */
+    @Volatile private var cheatsSupported = true
+    /** Arquivo .cht escolhido no seletor do sistema. */
+    private val importCht = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val text = runCatching { contentResolver.openInputStream(uri)?.use { it.reader().readText() } }.getOrNull()
+        val found = text?.let(Cheats::parseCht).orEmpty()
+        if (found.isEmpty()) {
+            toast(getString(R.string.cheats_import_none))
+            return@registerForActivityResult
+        }
+        applyCheats(cheats.list + found)
+        toast(resources.getQuantityString(R.plurals.cheats_imported, found.size, found.size))
+    }
 
     // ---- Contador de FPS (API 7): lê os contadores do core a cada segundo ----
     private lateinit var fpsView: TextView
@@ -245,6 +269,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                             pad = pad,
                             actions = menuActions,
                             confirm = confirm,
+                            discs = discs,
+                            cheatsAvailable = apiVersion >= 7,
+                            cheats = cheats,
                         )
                     }
                 }
@@ -311,6 +338,12 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         fpsMeter.reset()
         updateLive()
         slots = states.slots()
+        if (apiVersion >= 7) {
+            onCore { c ->
+                val d = Discs.parse(c.discs)
+                runOnUiThread { discs = d }
+            }
+        }
         touchShown = touchControls.visibility == View.VISIBLE
         menuView.visibility = View.VISIBLE
         onCore { it.setSurface(null) }
@@ -336,8 +369,20 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             touchControls.editing -> touchControls.finishEditing()
             pad.capturing != null -> pad = pad.copy(capturing = null)
             menuPage == MenuPage.PAD -> menuPage = MenuPage.OPTIONS
-            menuPage == MenuPage.OPTIONS -> menuPage = MenuPage.MAIN
+            menuPage != MenuPage.MAIN -> menuPage = MenuPage.MAIN
             else -> closeMenu()
+        }
+    }
+
+    /** Guarda as trapaças do jogo e manda as ligadas pro core. */
+    private fun applyCheats(list: List<Cheat>) {
+        cheatStore.save(list)
+        cheats = cheats.copy(list = list)
+        val codes = Cheats.codes(list).toTypedArray()
+        onCore { c ->
+            val ok = c.setCheats(codes)
+            cheatsSupported = ok
+            runOnUiThread { cheats = cheats.copy(supported = ok) }
         }
     }
 
@@ -490,6 +535,48 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             aimPrefs = aim
             touchControls.aim = aim
             options = options.copy(aim = aim)
+        }
+
+        override fun openDiscs() {
+            menuPage = MenuPage.DISCS
+        }
+
+        override fun setDisc(index: Int) = onCore { c ->
+            val ok = c.setDisc(index)
+            val d = if (ok) Discs.parse(c.discs) else null
+            runOnUiThread {
+                if (!ok) return@runOnUiThread toast(getString(R.string.discs_failed))
+                discs = d
+                val name = d?.labels?.getOrNull(index) ?: getString(R.string.discs_n, index + 1)
+                toast(getString(R.string.discs_changed, name))
+                closeMenu()
+            }
+        }
+
+        override fun openCheats() {
+            cheats = CheatsState(cheatStore.load(), cheatsSupported)
+            menuPage = MenuPage.CHEATS
+        }
+
+        override fun toggleCheat(index: Int) {
+            val list = cheats.list.toMutableList()
+            val cheat = list.getOrNull(index) ?: return
+            list[index] = cheat.copy(enabled = !cheat.enabled)
+            applyCheats(list)
+        }
+
+        override fun deleteCheat(index: Int) {
+            if (index !in cheats.list.indices) return
+            applyCheats(cheats.list.filterIndexed { i, _ -> i != index })
+        }
+
+        override fun addCheat(name: String, code: String) {
+            if (code.isBlank()) return
+            applyCheats(cheats.list + Cheat(name.trim().ifEmpty { code.trim() }, code.trim()))
+        }
+
+        override fun importCheats() {
+            runCatching { importCht.launch(arrayOf("*/*")) }
         }
 
         override fun cycleSpeed() {
@@ -715,6 +802,11 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 // O binder duplica o descritor pro processo do core; o nosso fecha aqui.
                 pfd.use { c.loadGame(it) }
                 inputFd?.use { c.setInputChannel(it) }
+                if (version >= 7) {
+                    // Trapaças ligadas deste jogo, depois do load (antes o core não tem a memória).
+                    val codes = Cheats.codes(cheatStore.load())
+                    if (codes.isNotEmpty()) cheatsSupported = c.setCheats(codes.toTypedArray())
+                }
                 if (currentSurface != null) c.setSurface(currentSurface)
                 // O core só diz se vibra depois do load.
                 runOnUiThread { updateLive() }

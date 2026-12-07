@@ -307,7 +307,7 @@ pub fn load(
     // Troca de jogo: encerra a sessão anterior mas fica com a Surface e o
     // canal de input, que o shell pode ter entregue antes do loadGame.
     stop_session();
-    env::reset_rumble();
+    env::reset_session_interfaces();
     // Os extras valem só pra este load, dê certo ou não.
     let extras = std::mem::take(&mut *lock(&EXTRAS));
     env::set_logger(core_log);
@@ -410,7 +410,7 @@ pub fn load(
 
 pub fn unload() {
     stop_session();
-    env::reset_rumble();
+    env::reset_session_interfaces();
     lock(&IO.window).take();
     lock(&IO.input).take();
 }
@@ -511,6 +511,76 @@ pub fn reset() -> bool {
     let Some(reset) = s.lib.reset_fn() else { return false };
     // SAFETY: jogo carregado; entre frames.
     unsafe { reset() };
+    true
+}
+
+/// Discos do jogo em JSON (ICore.getDiscs): `{"index","count","labels"}`,
+/// ou "{}" se o core não troca disco.
+pub fn discs_json() -> String {
+    let guard = lock(&SESSION);
+    let disk = guard.as_ref().and(env::disk_control());
+    let Some((d, count, index)) = disk.and_then(|d| Some((d, d.get_num_images?, d.get_image_index?))) else {
+        return "{}".into();
+    };
+    // SAFETY: entre frames (lock da sessão); funções da interface do core.
+    unsafe {
+        let n = count();
+        let labels: Vec<String> = (0..n).map(|k| disc_label(&d, k).map_or("null".into(), |l| json(&l))).collect();
+        format!(r#"{{"index":{},"count":{n},"labels":[{}]}}"#, index(), labels.join(","))
+    }
+}
+
+/// Nome do disco: o rótulo que o core dá ou o nome do arquivo sem extensão.
+unsafe fn disc_label(d: &DiskControl, k: c_uint) -> Option<String> {
+    let mut buf = [0 as core::ffi::c_char; 512];
+    // SAFETY: buffer com o tamanho informado; o core escreve uma string C.
+    unsafe {
+        if let Some(f) = d.get_image_label {
+            if f(k, buf.as_mut_ptr(), buf.len()) && buf[0] != 0 {
+                return Some(CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned());
+            }
+        }
+        if let Some(f) = d.get_image_path {
+            if f(k, buf.as_mut_ptr(), buf.len()) && buf[0] != 0 {
+                let path = CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned();
+                let name = std::path::Path::new(&path).file_stem()?.to_string_lossy().into_owned();
+                return Some(name);
+            }
+        }
+    }
+    None
+}
+
+/// Troca pro disco `index`: abre a bandeja, troca e fecha.
+pub fn set_disc(index: u32) -> bool {
+    let guard = lock(&SESSION);
+    if guard.is_none() {
+        return false;
+    }
+    let Some(d) = env::disk_control() else { return false };
+    let (Some(eject), Some(set)) = (d.set_eject_state, d.set_image_index) else { return false };
+    // SAFETY: entre frames (lock da sessão).
+    unsafe {
+        eject(true);
+        let ok = set(index);
+        eject(false) && ok
+    }
+}
+
+/// Trapaças (ICore.setCheats): uma por linha, todas ligadas; substitui as
+/// anteriores. False se o core não tem trapaças.
+pub fn set_cheats(codes: &str) -> bool {
+    let guard = lock(&SESSION);
+    let Some(s) = guard.as_ref() else { return false };
+    let Some((reset, set)) = s.lib.cheat_fns() else { return false };
+    // SAFETY: entre frames (lock da sessão); códigos terminados em zero.
+    unsafe {
+        reset();
+        for (i, code) in codes.lines().map(str::trim).filter(|c| !c.is_empty()).enumerate() {
+            let Ok(c) = CString::new(code) else { continue };
+            set(i as c_uint, true, c.as_ptr());
+        }
+    }
     true
 }
 

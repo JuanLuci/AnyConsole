@@ -201,6 +201,32 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_getStats(env
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_getDiscs(env: *mut JNIEnv, _: jclass) -> jstring {
+    let text: Vec<u16> = host::discs_json().encode_utf16().collect();
+    // SAFETY: env válido durante a chamada; o buffer vive até o fim dela.
+    unsafe {
+        let Some(new) = (**env).NewString else { return core::ptr::null_mut() };
+        new(env, text.as_ptr(), text.len() as i32)
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_anyconsole_retro_RetroNative_setDisc(_: *mut JNIEnv, _: jclass, index: jint) -> jboolean {
+    (index >= 0 && host::set_disc(index as u32)) as jboolean
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_setCheats(
+    env: *mut JNIEnv,
+    _: jclass,
+    codes: jstring,
+) -> jboolean {
+    // SAFETY: argumento da chamada JNI.
+    let Some(codes) = (unsafe { to_cstring(env, codes) }) else { return 0 };
+    host::set_cheats(&codes.to_string_lossy()) as jboolean
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_anyconsole_retro_RetroNative_getRumble(_: *mut JNIEnv, _: jclass, port: jint) -> jint {
     if port < 0 { -1 } else { host::rumble(port as usize) }
 }

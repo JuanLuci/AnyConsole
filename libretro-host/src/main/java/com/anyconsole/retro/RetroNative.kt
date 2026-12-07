@@ -44,4 +44,12 @@ internal object RetroNative {
 
     /** Vibração da porta (ver ICore.getRumble). */
     @JvmStatic external fun getRumble(port: Int): Int
+
+    /** Discos do jogo em JSON (ver ICore.getDiscs). */
+    @JvmStatic external fun getDiscs(): String
+
+    @JvmStatic external fun setDisc(index: Int): Boolean
+
+    /** Trapaças ligadas, uma por linha (ver ICore.setCheats). */
+    @JvmStatic external fun setCheats(codes: String): Boolean
 }
