@@ -22,7 +22,7 @@
 //! quando ele pode reusar a imagem que passou naquele índice.
 
 use core::ffi::{CStr, c_char, c_void};
-use std::sync::atomic::{AtomicPtr, AtomicU32, AtomicBool, Ordering::*};
+use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering::*};
 use std::sync::{Condvar, Mutex, OnceLock};
 
 use crate::android::*;
@@ -38,7 +38,19 @@ const SYNC: usize = 2;
 static NEGOTIATION: AtomicPtr<RetroNegotiationVulkan> = AtomicPtr::new(core::ptr::null_mut());
 /// Interface entregue ao core no GET_HW_RENDER_INTERFACE; nulo sem sessão Vulkan.
 static INTERFACE: AtomicPtr<RetroHwRenderInterfaceVulkan> = AtomicPtr::new(core::ptr::null_mut());
-static WARNED: AtomicBool = AtomicBool::new(false);
+/// Erros do Vulkan já logados (limite, pro log não afogar o do core).
+static ERRORS: AtomicU32 = AtomicU32::new(0);
+
+/// Espera máxima por uma fence ou imagem da swapchain. Passou disso, algo
+/// travou (GPU perdida, janela abandonada): loga e segue em vez de congelar.
+const TIMEOUT_NS: u64 = 2_000_000_000;
+
+/// Loga um resultado ruim do Vulkan, até 30 vezes por processo.
+fn vk_error(what: &str, r: VkResult) {
+    if ERRORS.fetch_add(1, Relaxed) < 30 {
+        log(LOG_ERROR, &format!("Vulkan: {what} devolveu {r}"));
+    }
+}
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -221,11 +233,14 @@ impl Shared {
         self.queue_free.notify_one();
     }
 
-    /// Espera a GPU terminar o envio do índice `i`.
+    /// Espera a GPU terminar o envio do índice `i` (no máximo [TIMEOUT_NS]).
     fn wait_index(&self, i: usize) {
         let _guard = lock(&self.fence_guard);
         // SAFETY: fence deste device.
-        unsafe { (self.dev.wait_for_fences)(self.device, 1, &self.fences[i], 1, u64::MAX) };
+        let r = unsafe { (self.dev.wait_for_fences)(self.device, 1, &self.fences[i], 1, TIMEOUT_NS) };
+        if r != VK_SUCCESS {
+            vk_error(&format!("espera da fence {i}"), r);
+        }
     }
 
     /// Fila e device parados (com a fila travada).
@@ -316,8 +331,12 @@ struct Swap {
     /// Um semáforo de "pronto pra apresentar" por imagem da swapchain.
     done: Vec<VkSemaphore>,
     extent: VkExtent2D,
+    /// O tamanho pedido (da janela ou do frame), antes do limite da superfície.
+    wanted: VkExtent2D,
     capture: bool,
-    /// A janela mudou de tamanho (OUT_OF_DATE/SUBOPTIMAL): recriar.
+    /// A swapchain não serve mais (OUT_OF_DATE): recriar. SUBOPTIMAL não
+    /// conta: no Android ele vem em todo frame quando a tela está girada e a
+    /// imagem não (pre_transform IDENTITY), e quem gira é o compositor.
     stale: bool,
 }
 
@@ -558,8 +577,20 @@ impl VkHw {
         let native = win.native();
         let capture = win.capture();
         if let Some(sw) = &self.swap {
-            let same_size = !capture || sw.extent == VkExtent2D { width: w, height: h };
-            if sw.native == native && sw.capture == capture && same_size && !sw.stale {
+            // Tamanho que a swapchain devia ter agora: o do frame na captura,
+            // o da janela na tela.
+            let want = if capture {
+                VkExtent2D { width: w, height: h }
+            } else {
+                // SAFETY: janela viva (lock dela com o chamador).
+                unsafe {
+                    VkExtent2D {
+                        width: ANativeWindow_getWidth(native).max(1) as u32,
+                        height: ANativeWindow_getHeight(native).max(1) as u32,
+                    }
+                }
+            };
+            if sw.native == native && sw.capture == capture && sw.wanted == want && !sw.stale {
                 return true;
             }
             if sw.native != native {
@@ -569,7 +600,7 @@ impl VkHw {
         match self.create_swapchain(native, capture, w, h) {
             Ok(()) => true,
             Err(e) => {
-                if !WARNED.swap(true, Relaxed) {
+                if ERRORS.fetch_add(1, Relaxed) < 30 {
                     log(LOG_ERROR, &format!("swapchain Vulkan: {e}"));
                 }
                 false
@@ -637,6 +668,7 @@ impl VkHw {
                     height: ANativeWindow_getHeight(native).max(1) as u32,
                 }
             };
+            let wanted = extent;
             let extent = VkExtent2D {
                 width: extent.width.clamp(caps.min_image_extent.width.max(1), caps.max_image_extent.width.max(1)),
                 height: extent.height.clamp(caps.min_image_extent.height.max(1), caps.max_image_extent.height.max(1)),
@@ -718,7 +750,7 @@ impl VkHw {
                     if capture { " (captura)" } else { "" }
                 ),
             );
-            self.swap = Some(Swap { native, surface, swapchain, images: list, done, extent, capture, stale: false });
+            self.swap = Some(Swap { native, surface, swapchain, images: list, done, extent, wanted, capture, stale: false });
         }
         Ok(())
     }
@@ -746,13 +778,14 @@ impl VkHw {
         unsafe {
             s.wait_index(i);
             let mut img = 0u32;
-            let r = (dev.acquire_next_image)(device, sw.swapchain, u64::MAX, self.acquired[i], NULL_HANDLE, &mut img);
-            if r == VK_ERROR_OUT_OF_DATE_KHR || (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) {
-                sw.stale = true;
+            let r = (dev.acquire_next_image)(device, sw.swapchain, TIMEOUT_NS, self.acquired[i], NULL_HANDLE, &mut img);
+            if r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR {
+                if r == VK_ERROR_OUT_OF_DATE_KHR {
+                    sw.stale = true;
+                } else {
+                    vk_error("vkAcquireNextImageKHR", r);
+                }
                 return false;
-            }
-            if r == VK_SUBOPTIMAL_KHR {
-                sw.stale = true;
             }
             let target = sw.images[img as usize];
             let (sw_w, sw_h) = (sw.extent.width, sw.extent.height);
@@ -908,10 +941,12 @@ impl VkHw {
             let shown = (dev.queue_present)(s.queue, &present);
             s.unlock_queue();
             if r != VK_SUCCESS {
-                log(LOG_ERROR, &format!("Vulkan: vkQueueSubmit {r}"));
+                vk_error("vkQueueSubmit", r);
             }
-            if shown == VK_ERROR_OUT_OF_DATE_KHR || shown == VK_SUBOPTIMAL_KHR {
+            if shown == VK_ERROR_OUT_OF_DATE_KHR {
                 sw.stale = true;
+            } else if shown != VK_SUCCESS && shown != VK_SUBOPTIMAL_KHR {
+                vk_error("vkQueuePresentKHR", shown);
             }
             s.index.store(((i + 1) % SYNC) as u32, Release);
         }
@@ -949,8 +984,11 @@ impl VkHw {
                 signal_semaphores: signals.as_ptr(),
             };
             s.lock_queue();
-            (s.dev.queue_submit)(s.queue, 1, &submit, s.fences[i]);
+            let r = (s.dev.queue_submit)(s.queue, 1, &submit, s.fences[i]);
             s.unlock_queue();
+            if r != VK_SUCCESS {
+                vk_error("vkQueueSubmit (só do core)", r);
+            }
         }
         s.index.store(((i + 1) % SYNC) as u32, Release);
     }
