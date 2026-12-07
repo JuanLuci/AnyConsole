@@ -160,6 +160,16 @@ class AppSettings(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean("auto_covers", false)
         set(v) = prefs.edit().putBoolean("auto_covers", v).apply()
 
+    /** Pasta (árvore do SAF) do backup automático dos saves; null: desligado. */
+    var backupFolder: String?
+        get() = prefs.getString("backup_folder", null)
+        set(v) = prefs.edit().apply { if (v == null) remove("backup_folder") else putString("backup_folder", v) }.apply()
+
+    /** Quando foi o último backup automático (ms). */
+    var lastBackup: Long
+        get() = prefs.getLong("last_backup", 0L)
+        set(v) = prefs.edit().putLong("last_backup", v).apply()
+
     /** Salvar ao sair e continuar de onde parou ao abrir o jogo. */
     var autoSave: Boolean
         get() = prefs.getBoolean("auto_save", true)
@@ -184,6 +194,11 @@ class AppSettings(private val prefs: SharedPreferences) {
     var showFps: Boolean
         get() = prefs.getBoolean("show_fps", false)
         set(v) = prefs.edit().putBoolean("show_fps", v).apply()
+
+    /** O contador também mostra tempo de frame, temperatura e carga da bateria. */
+    var fpsDetail: Boolean
+        get() = prefs.getBoolean("fps_detail", false)
+        set(v) = prefs.edit().putBoolean("fps_detail", v).apply()
 
     fun overrides(game: String): GameOverrides = GameOverrides(
         ImageScale.of(prefs.getString(gameKey(game, "scale"), null)),

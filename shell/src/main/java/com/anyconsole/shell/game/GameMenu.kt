@@ -84,6 +84,8 @@ interface GameMenuActions {
     fun confirmSlot()
     fun cancelConfirm()
     fun toggleFps()
+    /** Tempo de frame e bateria no contador. */
+    fun toggleFpsDetail()
     /** Próxima velocidade de [SPEEDS] (acelerar ou câmera lenta). */
     fun cycleSpeed()
     fun toggleRumble()
@@ -164,6 +166,7 @@ data class OptionsState(
     val perGame: Boolean = false,
     /** Contador de FPS na tela de jogo. */
     val fps: Boolean = false,
+    val fpsDetail: Boolean = false,
     val aim: AimPrefs = AimPrefs(),
     /** Velocidade do jogo agora (1 normal). Não fica salva: cada jogo começa no normal. */
     val speed: Float = 1f,
@@ -310,6 +313,13 @@ private fun OptionsPage(options: OptionsState, actions: GameMenuActions, first: 
         stringResource(if (options.fps) R.string.options_fps_on else R.string.options_fps_off),
         actions::toggleFps,
     )
+    if (options.fps) {
+        OptionRow(
+            stringResource(R.string.options_fps_detail),
+            stringResource(if (options.fpsDetail) R.string.options_fps_on else R.string.options_fps_off),
+            actions::toggleFpsDetail,
+        )
+    }
     OptionRow(stringResource(R.string.options_speed), speedLabel(options.speed), actions::cycleSpeed)
     OptionRow(
         stringResource(R.string.options_rewind),

@@ -23,6 +23,9 @@
     <string name="menu_confirm_load_body">O jogo volta pra %1$s. O que você jogou depois disso e não salvou se perde.</string>
     <string name="menu_confirm_load">Carregar</string>
     <string name="options_fps">Contador de FPS</string>
+    <string name="options_fps_detail">Tempo de frame e bateria</string>
+    <string name="fps_worst">pior</string>
+    <string name="fps_hot">quente</string>
     <string name="options_fps_on">Ligado</string>
     <string name="options_fps_off">Desligado</string>
     <string name="menu_undo_load">Desfazer o carregar</string>

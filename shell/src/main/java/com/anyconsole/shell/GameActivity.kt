@@ -745,9 +745,32 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             }
             runOnUiThread {
                 if (menuOpen || !showFps) return@runOnUiThread
-                fpsMeter.update(json, SystemClock.elapsedRealtimeNanos())?.let { fpsView.text = it.label() }
+                fpsMeter.update(json, SystemClock.elapsedRealtimeNanos())?.let { r ->
+                    fpsView.text = if (appSettings.fpsDetail) {
+                        listOfNotNull(r.label(), r.timing(getString(R.string.fps_worst)), batteryLine()).joinToString("\n")
+                    } else {
+                        r.label()
+                    }
+                }
             }
         }
+    }
+
+    /** "38,5 °C · 85% · quente": bateria e, se esquentando, o aviso do sistema. */
+    private fun batteryLine(): String? {
+        val b = runCatching { registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }.getOrNull()
+            ?: return null
+        val parts = ArrayList<String>()
+        val temp = b.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+        if (temp != Int.MIN_VALUE) parts += java.text.DecimalFormat("0.0").format(temp / 10.0) + " °C"
+        val level = b.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+        val scale = b.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1)
+        if (level >= 0 && scale > 0) parts += "${level * 100 / scale}%"
+        if (Build.VERSION.SDK_INT >= 29) {
+            val status = getSystemService(android.os.PowerManager::class.java)?.currentThermalStatus ?: 0
+            if (status >= android.os.PowerManager.THERMAL_STATUS_MODERATE) parts += getString(R.string.fps_hot)
+        }
+        return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
     }
 
     private val menuActions = object : GameMenuActions {
@@ -913,6 +936,12 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             updateFpsView()
         }
 
+        override fun toggleFpsDetail() {
+            appSettings.fpsDetail = !appSettings.fpsDetail
+            options = options.copy(fpsDetail = appSettings.fpsDetail)
+            updateFpsView()
+        }
+
         fun saveNow(slot: Int) = onCore { c ->
             val result = try {
                 if (states.saveFrom(c, apiVersion, slot)) {
@@ -1010,6 +1039,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 view = appSettings.viewFor(gameId),
                 perGame = !appSettings.overrides(gameId).isEmpty || gameCoreOptions.saved().isNotEmpty(),
                 fps = showFps,
+                fpsDetail = appSettings.fpsDetail,
                 aim = aimPrefs,
                 speed = speed,
                 rumble = appSettings.rumble,

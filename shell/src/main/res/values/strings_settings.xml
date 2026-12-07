@@ -24,6 +24,16 @@
     <string name="settings_sound">Sound</string>
     <string name="sound_on">On</string>
     <string name="sound_off">Off</string>
+    <string name="backup_title">Save backup</string>
+    <string name="backup_now">Back up now</string>
+    <string name="backup_restore">Restore backup</string>
+    <string name="backup_auto">Automatic backup to a folder</string>
+    <string name="backup_auto_hint">Pick a folder (it can be synced to the cloud): every time you come back from a game, at most once an hour, AnyConsole-saves.zip there is updated.</string>
+    <string name="backup_auto_on">Folder %1$s · last: %2$s</string>
+    <string name="backup_done">Backup saved (%1$d files)</string>
+    <string name="backup_restored">Backup restored (%1$d files)</string>
+    <string name="backup_auto_started">Automatic backup on: first copy saved</string>
+    <string name="backup_failed">The backup did not work.</string>
     <string name="settings_library">Library</string>
     <string name="settings_auto_covers">Download covers</string>
     <string name="settings_auto_covers_hint">From thumbnails.libretro.com, by the game file name. Each game is tried once; Download cover in the game details tries again.</string>

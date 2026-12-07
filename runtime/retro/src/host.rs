@@ -273,6 +273,10 @@ static RUNS: AtomicU64 = AtomicU64::new(0);
 static FRAMES: AtomicU64 = AtomicU64::new(0);
 /// Taxa nativa do console (bits de f64), atualizada a cada frame.
 static TARGET_FPS: AtomicU64 = AtomicU64::new(0);
+/// Tempo de trabalho de cada frame (emular e desenhar, sem a espera do
+/// ritmo), em ns: a soma da sessão e o pior desde a última leitura.
+static WORK_NS: AtomicU64 = AtomicU64::new(0);
+static WORK_MAX_NS: AtomicU64 = AtomicU64::new(0);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -402,6 +406,8 @@ pub fn load(
 
     RUNS.store(0, Relaxed);
     FRAMES.store(0, Relaxed);
+    WORK_NS.store(0, Relaxed);
+    WORK_MAX_NS.store(0, Relaxed);
     RUNNING.store(true, Release);
     *lock(&THREAD) = Some(
         std::thread::Builder::new()
@@ -505,6 +511,8 @@ pub fn stats_json() -> String {
     if fps.is_finite() && fps > 0.0 {
         out += &format!(r#","fps":{fps:.4}"#);
     }
+    // O pior frame vale desde a leitura anterior: zera ao ler.
+    out += &format!(r#","work_ns":{},"work_max_ns":{}"#, WORK_NS.load(Relaxed), WORK_MAX_NS.swap(0, Relaxed));
     out + "}"
 }
 
@@ -638,6 +646,7 @@ fn emu_loop() {
         // (como no RetroArch): tocado no ritmo certo ele seria só chiado ou eco.
         let normal = speed == 1.0 && !rewinding;
         env::FRAME_QUIET.store(!normal, Relaxed);
+        let work = Instant::now();
         let fps = {
             let guard = lock(&SESSION);
             let Some(s) = guard.as_ref() else { break };
@@ -672,6 +681,9 @@ fn emu_loop() {
             // Com o lock da janela: o shell não troca a Surface no meio do desenho.
             hw.present(lock(&IO.window).as_ref(), view);
         }
+        let spent = u64::try_from(work.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        WORK_NS.fetch_add(spent, Relaxed);
+        WORK_MAX_NS.fetch_max(spent, Relaxed);
         flush_pending_audio();
 
         // Com áudio, a espera pela fila já dita o ritmo. Sem áudio, ou fora da

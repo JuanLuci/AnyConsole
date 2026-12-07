@@ -96,8 +96,18 @@ fun AppRoot(launchGame: String? = null, onLaunched: () -> Unit = {}) {
 
     var cores by remember { mutableStateOf(emptyList<CoreInfo>()) }
     // Cores podem ser instalados ou removidos com o app em segundo plano.
+    // Backup automático dos saves (opção): ao voltar pro app, no máximo de hora em hora.
+    val backupScope = rememberCoroutineScope()
     LifecycleResumeEffect(Unit) {
         cores = CoreRegistry.query(context)
+        val settings = com.anyconsole.shell.settings.AppSettings(context)
+        val folder = settings.backupFolder
+        if (folder != null && System.currentTimeMillis() - settings.lastBackup > BACKUP_EVERY_MS) {
+            settings.lastBackup = System.currentTimeMillis()
+            backupScope.launch(Dispatchers.IO) {
+                if (!com.anyconsole.shell.library.SaveBackup.toFolder(context, Uri.parse(folder))) settings.lastBackup = 0L
+            }
+        }
         onPauseOrDispose { }
     }
 
@@ -343,6 +353,8 @@ fun AppRoot(launchGame: String? = null, onLaunched: () -> Unit = {}) {
         )
     }
 }
+
+private const val BACKUP_EVERY_MS = 60 * 60 * 1000L
 
 private val DPAD_KEYS = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight, Key.DirectionCenter)
 

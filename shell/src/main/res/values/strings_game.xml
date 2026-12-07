@@ -23,6 +23,9 @@
     <string name="menu_confirm_load_body">The game goes back to %1$s. Anything you played since then and didn’t save will be lost.</string>
     <string name="menu_confirm_load">Load</string>
     <string name="options_fps">FPS counter</string>
+    <string name="options_fps_detail">Frame time and battery</string>
+    <string name="fps_worst">worst</string>
+    <string name="fps_hot">hot</string>
     <string name="options_fps_on">On</string>
     <string name="options_fps_off">Off</string>
     <string name="menu_undo_load">Undo load</string>

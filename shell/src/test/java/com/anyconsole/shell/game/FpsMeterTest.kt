@@ -41,6 +41,21 @@ class FpsMeterTest {
     }
 
     @Test
+    fun tempoDeFrame() {
+        val m = FpsMeter()
+        m.update("""{"runs":0,"frames":0,"fps":60,"work_ns":0,"work_max_ns":0}""", 0)
+        // 60 frames em 1 s, 480 ms de trabalho: 8 ms por frame; o pior foi 15 ms.
+        val r = m.update("""{"runs":60,"frames":60,"fps":60,"work_ns":480000000,"work_max_ns":15000000}""", second)!!
+        assertEquals(8.0, r.frameMs!!, 0.001)
+        assertEquals(15.0, r.worstMs!!, 0.001)
+        assertEquals(true, r.timing("pior")!!.endsWith(" ms"))
+        // Core antigo, sem medir: sem a linha.
+        val old = FpsMeter()
+        old.update("""{"runs":0,"frames":0,"fps":60}""", 0)
+        assertNull(old.update("""{"runs":60,"frames":60,"fps":60}""", second)!!.timing("pior"))
+    }
+
+    @Test
     fun coreSemJogoOuResposta() {
         val m = FpsMeter()
         assertNull(m.update("{}", 0))

@@ -1,11 +1,7 @@
 package com.anyconsole.shell.library
 
 import android.content.Context
-import android.net.Uri
-import android.os.Bundle
 import android.util.Log
-import com.anyconsole.core.AppFilesProvider
-import com.anyconsole.core.CoreFilesBridge
 import com.anyconsole.shell.CoreInfo
 import com.anyconsole.shell.store.CoreStore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -71,7 +67,7 @@ class BiosVault private constructor(context: Context) {
                         wroteShared = true
                     }
                 } else {
-                    writeToPlugin(core.packageName, path, bytes)
+                    PluginFiles.write(app, core.packageName, "system/$path", bytes)
                 }
             }.onFailure { Log.w(TAG, "BIOS $path em ${core.label}", it) }.isSuccess
             if (ok) {
@@ -119,36 +115,6 @@ class BiosVault private constructor(context: Context) {
     private fun markInstalled(path: String, stamps: Set<String>) {
         if (stamps.isEmpty()) return
         save(_entries.value.map { if (it.path == path) it.copy(installed = it.installed + stamps) else it })
-    }
-
-    /** Grava em `system/<path>` de um plugin, pelo [CoreFilesBridge] dele. */
-    private fun writeToPlugin(pkg: String, path: String, bytes: ByteArray) {
-        val resolver = app.contentResolver
-        val authority = CoreFilesBridge.authority(pkg)
-        fun uri(id: String, children: Boolean = false) = Uri.Builder().scheme("content").authority(authority).path(id)
-            .apply { if (children) appendQueryParameter("children", "1") }.build()
-
-        var dir = "${AppFilesProvider.ROOT_ID}/system"
-        for (part in path.split('/').dropLast(1)) {
-            val exists = resolver.query(uri(dir, children = true), null, null, null, null)?.use { c ->
-                var found = false
-                while (c.moveToNext()) if (c.getString(1) == part && c.getInt(2) == 1) found = true
-                found
-            } ?: throw java.io.FileNotFoundException("o core $pkg não respondeu")
-            dir = if (exists) {
-                "$dir/$part"
-            } else {
-                val extras = Bundle().apply {
-                    putString(CoreFilesBridge.EXTRA_NAME, part)
-                    putBoolean(CoreFilesBridge.EXTRA_DIR, true)
-                }
-                resolver.call(Uri.parse("content://$authority"), CoreFilesBridge.CREATE, dir, extras)
-                    ?.getString(CoreFilesBridge.EXTRA_ID) ?: throw java.io.FileNotFoundException("não deu pra criar $part")
-            }
-        }
-        val file = "$dir/${path.substringAfterLast('/')}"
-        resolver.openOutputStream(uri(file), "wt")?.use { it.write(bytes) }
-            ?: throw java.io.FileNotFoundException("não deu pra gravar $file")
     }
 
     private fun load(): List<Entry> = runCatching {

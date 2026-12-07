@@ -24,6 +24,16 @@
     <string name="settings_sound">Som</string>
     <string name="sound_on">Ligado</string>
     <string name="sound_off">Desligado</string>
+    <string name="backup_title">Backup dos saves</string>
+    <string name="backup_now">Fazer backup agora</string>
+    <string name="backup_restore">Restaurar backup</string>
+    <string name="backup_auto">Backup automático numa pasta</string>
+    <string name="backup_auto_hint">Escolha uma pasta (pode ser uma sincronizada com a nuvem): toda vez que você volta de um jogo, no máximo de hora em hora, o AnyConsole-saves.zip dela é atualizado.</string>
+    <string name="backup_auto_on">Pasta %1$s · último: %2$s</string>
+    <string name="backup_done">Backup salvo (%1$d arquivos)</string>
+    <string name="backup_restored">Backup restaurado (%1$d arquivos)</string>
+    <string name="backup_auto_started">Backup automático ligado: primeira cópia salva</string>
+    <string name="backup_failed">O backup não deu certo.</string>
     <string name="settings_library">Biblioteca</string>
     <string name="settings_auto_covers">Baixar capas</string>
     <string name="settings_auto_covers_hint">De thumbnails.libretro.com, pelo nome do arquivo do jogo. Cada jogo tenta uma vez; Baixar capa nos detalhes tenta de novo.</string>

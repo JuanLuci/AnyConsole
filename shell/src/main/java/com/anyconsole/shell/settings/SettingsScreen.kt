@@ -1,6 +1,9 @@
 package com.anyconsole.shell.settings
 
 import androidx.activity.compose.BackHandler
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +43,8 @@ import com.anyconsole.shell.game.padLabel
 import com.anyconsole.shell.library.Consoles
 import com.anyconsole.shell.library.Game
 import com.anyconsole.shell.library.GameLibrary
+import com.anyconsole.shell.library.SaveBackup
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import com.anyconsole.shell.touch.TouchSettings
@@ -90,7 +95,51 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
     var autoHide by remember { mutableStateOf(settings.autoHideTouch) }
     var autoCovers by remember { mutableStateOf(settings.autoCovers) }
     val coverScope = rememberCoroutineScope()
+    var backupFolder by remember { mutableStateOf(settings.backupFolder) }
+    var lastBackup by remember { mutableStateOf(settings.lastBackup) }
+    val strBackupDone = stringResource(R.string.backup_done)
+    val strBackupFailed = stringResource(R.string.backup_failed)
+    val strRestored = stringResource(R.string.backup_restored)
+    val strAutoOn = stringResource(R.string.backup_auto_started)
+    val backupTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        coverScope.launch {
+            val n = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openOutputStream(uri, "wt")?.use { SaveBackup.write(context, it) } }.getOrNull()
+            }
+            onMessage(if (n != null) strBackupDone.format(n) else strBackupFailed)
+        }
+    }
+    val restoreFrom = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        coverScope.launch {
+            val n = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openInputStream(uri)?.use { SaveBackup.restore(context, it) } }.getOrNull()
+            }
+            onMessage(if (n != null) strRestored.format(n) else strBackupFailed)
+        }
+    }
+    val pickBackupFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree == null) return@rememberLauncherForActivityResult
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                tree,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        }
+        settings.backupFolder = tree.toString()
+        backupFolder = settings.backupFolder
+        coverScope.launch {
+            val ok = withContext(Dispatchers.IO) { SaveBackup.toFolder(context, tree) }
+            if (ok) {
+                settings.lastBackup = System.currentTimeMillis()
+                lastBackup = settings.lastBackup
+            }
+            onMessage(if (ok) strAutoOn else strBackupFailed)
+        }
+    }
     var showFps by remember { mutableStateOf(settings.showFps) }
+    var fpsDetail by remember { mutableStateOf(settings.fpsDetail) }
     var rumble by remember { mutableStateOf(settings.rumble) }
     var rewind by remember { mutableStateOf(settings.rewind) }
     var autoSave by remember { mutableStateOf(settings.autoSave) }
@@ -177,6 +226,42 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
                         }
                     }
                 }
+                item(key = "backup") { SectionTitle(stringResource(R.string.backup_title)) }
+                item(key = "backup-now") {
+                    Row(Modifier.widthIn(max = 720.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AcButton(stringResource(R.string.backup_now), onClick = {
+                            runCatching { backupTo.launch("AnyConsole-saves-" + java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(java.util.Date()) + ".zip") }
+                        })
+                        AcButton(stringResource(R.string.backup_restore), onClick = {
+                            runCatching { restoreFrom.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
+                        })
+                    }
+                }
+                item(key = "backup-auto") {
+                    val folder = backupFolder
+                    Setting(
+                        stringResource(R.string.backup_auto),
+                        stringResource(if (folder != null) R.string.options_on else R.string.options_off),
+                        detail = if (folder != null) {
+                            val name = Uri.parse(folder).lastPathSegment?.substringAfterLast(':') ?: folder
+                            val at = if (lastBackup > 0) {
+                                android.text.format.DateUtils.getRelativeTimeSpanString(lastBackup).toString()
+                            } else {
+                                "—"
+                            }
+                            stringResource(R.string.backup_auto_on, name, at)
+                        } else {
+                            stringResource(R.string.backup_auto_hint)
+                        },
+                    ) {
+                        if (backupFolder != null) {
+                            settings.backupFolder = null
+                            backupFolder = null
+                        } else {
+                            runCatching { pickBackupFolder.launch(null) }
+                        }
+                    }
+                }
                 item(key = "image") { SectionTitle(stringResource(R.string.settings_image)) }
                 item(key = "scale") {
                     Setting(stringResource(R.string.settings_scale), scaleLabel(view.scale)) { setView(view.copy(scale = view.scale.next())) }
@@ -203,6 +288,12 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
                     Setting(stringResource(R.string.options_fps), stringResource(if (showFps) R.string.options_fps_on else R.string.options_fps_off)) {
                         settings.showFps = !settings.showFps
                         showFps = settings.showFps
+                    }
+                }
+                item(key = "fps-detail") {
+                    Setting(stringResource(R.string.options_fps_detail), stringResource(if (fpsDetail) R.string.options_fps_on else R.string.options_fps_off)) {
+                        settings.fpsDetail = !settings.fpsDetail
+                        fpsDetail = settings.fpsDetail
                     }
                 }
                 item(key = "autosave") {
