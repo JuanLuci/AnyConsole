@@ -43,6 +43,19 @@ pub struct HwHook {
     /// `get_current_framebuffer` e `get_proc_address` e guarda uma cópia; o
     /// contexto é criado depois do retro_load_game, como libretro.h pede.
     pub request: fn(&mut HwRenderCallback) -> bool,
+    /// Vulkan (libretro_vulkan.h), na plataforma que tem.
+    pub vulkan: Option<VulkanHook>,
+}
+
+/// Os comandos do environment que só o Vulkan usa.
+#[derive(Clone, Copy, Debug)]
+pub struct VulkanHook {
+    /// GET_HW_RENDER_INTERFACE: a interface da sessão atual (NULL sem sessão).
+    pub interface: fn() -> *const c_void,
+    /// SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE: guarda a do core.
+    pub negotiation: unsafe fn(*const c_void) -> bool,
+    /// GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT: preenche a versão.
+    pub negotiation_support: unsafe fn(*mut c_void) -> bool,
 }
 
 /// Registra (ou tira, com None) quem atende a renderização por hardware. Sem
@@ -198,7 +211,27 @@ pub unsafe fn environment(cmd: c_uint, data: *mut c_void, pixel_format: &AtomicU
                 }
                 None => false,
             },
-            // Vulkan, rumble, câmera etc.: ainda não.
+            ENV_GET_HW_RENDER_INTERFACE if !data.is_null() => match hw_hook().and_then(|h| h.vulkan) {
+                Some(vk) => {
+                    let iface = (vk.interface)();
+                    *(data as *mut *const c_void) = iface;
+                    !iface.is_null()
+                }
+                None => false,
+            },
+            ENV_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE if !data.is_null() => {
+                match hw_hook().and_then(|h| h.vulkan) {
+                    Some(vk) => (vk.negotiation)(data),
+                    None => false,
+                }
+            }
+            ENV_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT if !data.is_null() => {
+                match hw_hook().and_then(|h| h.vulkan) {
+                    Some(vk) => (vk.negotiation_support)(data),
+                    None => false,
+                }
+            }
+            // Rumble, câmera etc.: ainda não.
             _ => false,
         }
     }
@@ -384,7 +417,7 @@ mod tests {
         assert!(!env(ENV_SET_HW_RENDER, (&raw mut cb).cast()), "sem hook: só software");
         assert!(!env(ENV_GET_PREFERRED_HW_RENDER, (&raw mut preferred).cast()));
 
-        set_hw_hook(Some(HwHook { preferred: HW_CONTEXT_OPENGL_CORE, request: hw_request }));
+        set_hw_hook(Some(HwHook { preferred: HW_CONTEXT_OPENGL_CORE, request: hw_request, vulkan: None }));
         assert!(env(ENV_GET_PREFERRED_HW_RENDER, (&raw mut preferred).cast()));
         assert_eq!(preferred, HW_CONTEXT_OPENGL_CORE);
         assert!(env(ENV_SET_HW_RENDER, (&raw mut cb).cast()));

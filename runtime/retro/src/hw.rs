@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! Renderização por hardware no Android: EGL + GLES 3.
+//! Renderização por hardware no Android: EGL + GLES 3 (aqui) ou Vulkan
+//! (`hwvk.rs`), conforme o tipo que o core pede no SET_HW_RENDER.
 //!
 //! O core pede GLES (2, 3 ou 3.x) com SET_HW_RENDER no retro_load_game; a
 //! thread de emulação cria o contexto EGL antes do primeiro frame e o mantém
@@ -21,8 +22,9 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::*};
 use std::sync::{Mutex, OnceLock};
 
 use crate::android::*;
-use crate::env::HwHook;
+use crate::env::{HwHook, VulkanHook};
 use crate::gl::{self, Fbo, Gl, GlDraw};
+use crate::hwvk::{self, VkHw};
 use crate::retro::*;
 use crate::video::Window;
 
@@ -39,12 +41,32 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// O que o host registra no `env`: GLES 3 (aceita 2 e 3.x também).
+/// O que o host registra no `env`: GLES 3 como preferido (aceita 2 e 3.x
+/// também) e Vulkan pra quem pedir (ver `hwvk.rs`).
 pub fn hook() -> HwHook {
-    HwHook { preferred: HW_CONTEXT_OPENGLES3, request }
+    HwHook {
+        preferred: HW_CONTEXT_OPENGLES3,
+        request,
+        vulkan: Some(VulkanHook {
+            interface: hwvk::interface,
+            negotiation: hwvk::set_negotiation,
+            negotiation_support: hwvk::negotiation_support,
+        }),
+    }
+}
+
+/// Início de um load: esquece pedido e negociação de um load anterior.
+pub fn reset() {
+    lock(&PENDING).take();
+    hwvk::reset_negotiation();
 }
 
 fn request(cb: &mut HwRenderCallback) -> bool {
+    if cb.context_type == HW_CONTEXT_VULKAN {
+        log(LOG_INFO, "SET_HW_RENDER: Vulkan");
+        *lock(&PENDING) = Some(*cb);
+        return true;
+    }
     let ok = match cb.context_type {
         HW_CONTEXT_OPENGLES2 | HW_CONTEXT_OPENGLES3 => true,
         HW_CONTEXT_OPENGLES_VERSION => cb.version_major <= 3,
@@ -53,7 +75,7 @@ fn request(cb: &mut HwRenderCallback) -> bool {
     if !ok {
         log(
             LOG_WARN,
-            &format!("SET_HW_RENDER: contexto tipo {} {}.{} não suportado (só GLES)", cb.context_type, cb.version_major, cb.version_minor),
+            &format!("SET_HW_RENDER: contexto tipo {} {}.{} não suportado (só GLES e Vulkan)", cb.context_type, cb.version_major, cb.version_minor),
         );
         return false;
     }
@@ -134,8 +156,66 @@ struct WindowSurface {
     geometry: (u32, u32),
 }
 
+/// Renderização por hardware da sessão: GLES (aqui) ou Vulkan (`hwvk.rs`),
+/// conforme o core pediu. Vive na thread de emulação.
+pub enum Hw {
+    Gles(Box<Gles>),
+    Vulkan(Box<VkHw>),
+}
+
+impl Hw {
+    /// Cria o contexto do tipo pedido no SET_HW_RENDER e chama o
+    /// context_reset do core. Na thread de emulação, com o lock da sessão.
+    pub fn new(cb: HwRenderCallback, max_w: u32, max_h: u32) -> Result<Hw, String> {
+        if cb.context_type == HW_CONTEXT_VULKAN {
+            VkHw::new(cb).map(|v| Hw::Vulkan(Box::new(v)))
+        } else {
+            Gles::new(cb, max_w, max_h).map(|g| Hw::Gles(Box::new(g)))
+        }
+    }
+
+    /// "Vulkan" ou "GLES", pro log.
+    pub fn api(cb: &HwRenderCallback) -> &'static str {
+        if cb.context_type == HW_CONTEXT_VULKAN { "Vulkan" } else { "GLES" }
+    }
+
+    /// Larga a superfície da janela (Surface sumiu ou trocou).
+    pub fn drop_window(&mut self) {
+        match self {
+            Hw::Gles(g) => g.drop_window(),
+            Hw::Vulkan(v) => v.drop_window(),
+        }
+    }
+
+    /// Depois do retro_run: se saiu frame novo, desenha na janela.
+    /// `window` é a da sessão, com o lock dela seguro pelo chamador.
+    pub fn present(&mut self, window: Option<&Window>, view: crate::options::View) {
+        let Some(frame) = take_frame() else { return };
+        match self {
+            Hw::Gles(g) => g.present(frame, window, view),
+            Hw::Vulkan(v) => v.present(frame, window, view),
+        }
+    }
+
+    /// context_destroy do core. Vem antes do retro_unload_game.
+    pub fn context_destroy(&self) {
+        match self {
+            Hw::Gles(g) => g.context_destroy(),
+            Hw::Vulkan(v) => v.context_destroy(),
+        }
+    }
+
+    /// Fim da sessão.
+    pub fn destroy(self) {
+        match self {
+            Hw::Gles(g) => g.destroy(),
+            Hw::Vulkan(v) => v.destroy(),
+        }
+    }
+}
+
 /// Contexto EGL da sessão. Vive na thread de emulação.
-pub struct Hw {
+pub struct Gles {
     cb: HwRenderCallback,
     display: EGLDisplay,
     config: EGLConfig,
@@ -151,10 +231,10 @@ pub struct Hw {
     u_uv: i32,
 }
 
-impl Hw {
+impl Gles {
     /// Cria o contexto (num pbuffer 1x1), o FBO e o shader da tela, e chama
     /// o context_reset do core. Na thread de emulação, com o lock da sessão.
-    pub fn new(cb: HwRenderCallback, max_w: u32, max_h: u32) -> Result<Hw, String> {
+    pub fn new(cb: HwRenderCallback, max_w: u32, max_h: u32) -> Result<Gles, String> {
         // SAFETY: EGL/GL na ordem da especificação; erros checados.
         unsafe {
             let display = eglGetDisplay(core::ptr::null_mut());
@@ -213,7 +293,7 @@ impl Hw {
             FBO.store(fbo.fbo, Relaxed);
             FRAME.store(0, Relaxed);
             let hw =
-                Hw { cb, display, config, visual, context, pbuffer, window: None, gl, draw, fbo, program, vao, u_uv };
+                Gles { cb, display, config, visual, context, pbuffer, window: None, gl, draw, fbo, program, vao, u_uv };
             if let Some(reset) = cb.context_reset {
                 reset();
             }
@@ -273,10 +353,8 @@ impl Hw {
         true
     }
 
-    /// Depois do retro_run: se saiu frame novo, desenha na janela e troca o
-    /// buffer. `window` é a da sessão, com o lock dela seguro pelo chamador.
-    pub fn present(&mut self, window: Option<&Window>, view: crate::options::View) {
-        let Some((w, h)) = take_frame() else { return };
+    /// Desenha o frame novo (`w` x `h` no FBO) na janela e troca o buffer.
+    fn present(&mut self, (w, h): (u32, u32), window: Option<&Window>, view: crate::options::View) {
         let Some(win) = window else { return };
         let (w, h) = (w.min(self.fbo.width), h.min(self.fbo.height));
         if w == 0 || h == 0 || !self.ensure_surface(win, w, h) {
@@ -353,7 +431,7 @@ impl Hw {
     }
 }
 
-/// O estado GL do core que o [Hw::present] muda: volta igual depois do
+/// O estado GL do core que o [Gles::present] muda: volta igual depois do
 /// desenho, pro próximo retro_run achar tudo como deixou.
 struct CoreState {
     draw_fbo: u32,

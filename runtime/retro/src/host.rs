@@ -10,8 +10,9 @@
 //! callbacks, chamados de dentro de retro_run(), só tocam em IO. Quem vem de
 //! fora (binder) pega SESSION pra save state, o que espera no máximo um frame.
 //!
-//! Core com renderização por hardware (GLES): ver `hw.rs`. O contexto EGL é
-//! da thread de emulação, que nesse caso também descarrega o jogo no fim.
+//! Core com renderização por hardware (GLES ou Vulkan): ver `hw.rs`. O
+//! contexto é da thread de emulação, que nesse caso também descarrega o
+//! jogo no fim.
 
 use core::ffi::{CStr, c_int, c_uint, c_void};
 use std::ffi::CString;
@@ -345,7 +346,7 @@ pub fn load(
                 return Err(e);
             }
         };
-        hw::take_pending(); // só vale o pedido feito durante este load
+        hw::reset(); // só vale o pedido (e a negociação) feito durante este load
         let game = GameInfo {
             path: rom.path.as_ptr(),
             data: if rom.data.is_empty() { core::ptr::null() } else { rom.data.as_ptr().cast() },
@@ -381,7 +382,7 @@ pub fn load(
                 av.geometry.base_height,
                 av.timing.fps,
                 av.timing.sample_rate,
-                if session.hw.is_some() { "GLES" } else { "software" },
+                session.hw.as_ref().map_or("software", Hw::api),
                 session.sram_path.display()
             ),
         );

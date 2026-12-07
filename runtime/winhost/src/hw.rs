@@ -61,7 +61,7 @@ fn log(msg: &str) {
 /// O que o corehost registra no `env`: prefere OpenGL core profile (o que os
 /// cores modernos pedem quando ouvem isso) e aceita OpenGL de compatibilidade.
 pub fn hook() -> HwHook {
-    HwHook { preferred: HW_CONTEXT_OPENGL_CORE, request }
+    HwHook { preferred: HW_CONTEXT_OPENGL_CORE, request, vulkan: None }
 }
 
 fn request(cb: &mut HwRenderCallback) -> bool {

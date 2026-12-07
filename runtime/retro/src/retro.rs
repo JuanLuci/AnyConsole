@@ -42,6 +42,9 @@ pub const ENV_GET_INPUT_BITMASKS: c_uint = 51 | 0x10000; // EXPERIMENTAL
 pub const ENV_GET_CORE_OPTIONS_VERSION: c_uint = 52;
 pub const ENV_SET_HW_RENDER: c_uint = 14;
 pub const ENV_GET_PREFERRED_HW_RENDER: c_uint = 56;
+pub const ENV_GET_HW_RENDER_INTERFACE: c_uint = 41 | 0x10000; // EXPERIMENTAL
+pub const ENV_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE: c_uint = 43 | 0x10000; // EXPERIMENTAL
+pub const ENV_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT: c_uint = 73 | 0x10000; // EXPERIMENTAL
 
 /// `data` do video_refresh quando o frame está no framebuffer do core
 /// (renderização por hardware): `RETRO_HW_FRAME_BUFFER_VALID`, `(void*)-1`.
