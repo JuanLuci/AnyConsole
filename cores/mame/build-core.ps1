@@ -40,10 +40,24 @@ git -C $src fetch origin $Commit
 git -C $src checkout --detach --force $Commit
 if ($LASTEXITCODE) { throw "checkout de $Commit falhou" }
 
-# O makefile do MAME acha o clang do NDK por ANDROID_NDK_HOME; o padrão do
-# toolchain dele é a API 24, a mesma base do app (minSdk 29 cobre).
+# A regra android-arm64 do makefile passa --NOASM=1, que no GENie força o
+# backend de DRC em C; sem ele o MAME usa o recompilador ARM64 dele
+# (drcbearm64, com asmjit) nas CPUs com DRC (SH-2, MIPS3, PowerPC...).
+$makefile = Join-Path $src "makefile"
+$text = [IO.File]::ReadAllText($makefile)
+$rule = "--osd=retro --targetos=android --PLATFORM=arm64 --NO_USE_MIDI=1 --NO_OPENGL=1 --USE_QTDEBUG=0 --DONT_USE_NETWORK=1 --NOASM=1"
+if (-not $text.Contains($rule)) { throw "a regra android-arm64 do makefile do MAME mudou" }
+[IO.File]::WriteAllText($makefile, $text.Replace($rule, $rule.Replace(" --NOASM=1", "")))
+
+# O makefile acha o clang do NDK por ANDROID_NDK_HOME, mas o Makefile.libretro
+# troca pelo ANDROID_NDK_ROOT quando existe (o runner do GitHub aponta pra
+# outro NDK). O padrão do toolchain dele é a API 24 (minSdk 29 cobre).
+# __BIONIC_NO_PAGE_SIZE_MACRO: o <sys/user.h> do NDK define PAGE_MASK, que
+# atropela a constante de mesmo nome do eeprom28.h; no glibc ela não existe.
 $env:ANDROID_NDK_HOME = $Ndk
-& make -C $src -f Makefile.libretro platform=android-arm64 "-j$Jobs" NOWERROR=1 PYTHON_EXECUTABLE=python3
+$env:ANDROID_NDK_ROOT = $Ndk
+& make -C $src -f Makefile.libretro platform=android-arm64 "-j$Jobs" NOWERROR=1 PYTHON_EXECUTABLE=python3 `
+    "ARCHOPTS=-D__BIONIC_NO_PAGE_SIZE_MACRO"
 if ($LASTEXITCODE) { throw "build do MAME falhou" }
 
 $lib = Get-ChildItem $src -Filter "*libretro*.so" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
