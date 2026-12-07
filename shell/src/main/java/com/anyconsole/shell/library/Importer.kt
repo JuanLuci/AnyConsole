@@ -115,7 +115,7 @@ class Importer private constructor(context: Context) {
             names[uri] = name
             val size = sizeOf(uri)
             when {
-                Archives.isArchive(name) && !isDosArchive(uri, name, cores) -> runStep { addArchive(uri, name, cores, batch) }
+                Archives.isArchive(name) && !Bios.isNamed(name) && !keepsWhole(uri, name, cores) -> runStep { addArchive(uri, name, cores, batch) }
                 Bios.isCandidate(name, size) && installIfBios(name, size, batch) { app.contentResolver.openInputStream(uri) } -> Unit
                 else -> plain += uri
             }
@@ -138,7 +138,7 @@ class Importer private constructor(context: Context) {
             val rest = ArrayList<FolderScan.Entry<Uri>>()
             for (f in files) {
                 when {
-                    Archives.isArchive(f.name) && !isDosArchive(f.ref, f.name, cores) -> runStep { addArchive(f.ref, f.name, cores, batch) }
+                    Archives.isArchive(f.name) && !Bios.isNamed(f.name) && !keepsWhole(f.ref, f.name, cores) -> runStep { addArchive(f.ref, f.name, cores, batch) }
                     Bios.isCandidate(f.name, f.size) && installIfBios(f.name, f.size, batch) { resolver.openInputStream(f.ref) } -> Unit
                     else -> rest += f
                 }
@@ -156,16 +156,21 @@ class Importer private constructor(context: Context) {
     // ---- .zip e .7z ----
 
     /**
-     * Um .zip de DOS (com .exe/.com/.bat dentro) entra inteiro, se algum core
-     * abre .zip: o DOSBox monta o compactado como disco.
+     * Compactados que entram inteiros, sem extrair, se algum core abre a
+     * extensão deles:
+     * - .zip de DOS (com .exe/.com/.bat dentro): o DOSBox monta o compactado
+     *   como disco;
+     * - romset de arcade (vários chips, sem folha de disco nem BIOS), se há
+     *   core de arcade: o MAME lê os chips de dentro do .zip.
      */
-    private fun isDosArchive(uri: Uri, name: String, cores: List<CoreInfo>): Boolean {
+    private fun keepsWhole(uri: Uri, name: String, cores: List<CoreInfo>): Boolean {
         val ext = CoreMatch.extensionOf(name)
         if (cores.none { ext in it.extensions }) return false
+        val arcade = cores.any { it.console == "arcade" && ext in it.extensions }
         return runCatching {
             app.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
                 FileInputStream(pfd.fileDescriptor).channel.use { ch ->
-                    Archives.open(name, ch).use { r -> r.items.any { CoreMatch.extensionOf(it.name) in DOS_PROGRAMS } }
+                    Archives.open(name, ch).use { r -> keepsWhole(r.items, arcade) }
                 }
             }
         }.getOrNull() == true
@@ -262,7 +267,9 @@ class Importer private constructor(context: Context) {
      * [open] só é chamado se o nome e o tamanho deixam a dúvida.
      */
     private fun installIfBios(name: String, size: Long, batch: Batch, open: () -> InputStream?): Boolean {
-        val bytes = runCatching { open()?.use { readUpTo(it, Bios.PS2_SIZES.last + 1) } }.getOrNull() ?: return false
+        // Romsets de BIOS de arcade (naomi.zip...) passam dos 8 MB das de PS2.
+        val limit = if (Archives.isArchive(name)) ARCHIVE_BIOS_MAX else Bios.PS2_SIZES.last + 1
+        val bytes = runCatching { open()?.use { readUpTo(it, limit) } }.getOrNull() ?: return false
         val realSize = if (size >= 0) size else bytes.size.toLong()
         if (bytes.size.toLong() != realSize) return false
         val match = Bios.identify(name, realSize, bytes) ?: return false
@@ -403,6 +410,14 @@ class Importer private constructor(context: Context) {
     companion object {
         private const val TAG = "Importer"
         private val DOS_PROGRAMS = setOf("exe", "com", "bat")
+        private const val ARCHIVE_BIOS_MAX = 64L * 1024 * 1024
+
+        /** O que fica num compactado que entra inteiro (ver [keepsWhole]); [arcade]: há core de arcade que abre a extensão. */
+        internal fun keepsWhole(items: List<Archives.Item>, arcade: Boolean): Boolean {
+            if (items.any { CoreMatch.extensionOf(it.name) in DOS_PROGRAMS }) return true
+            return arcade && items.size >= 2 &&
+                items.none { CoreMatch.extensionOf(it.name) in GameFiles.SHEETS || Bios.hasBiosName(it.name) }
+        }
 
         /** Lê até [limit] bytes (a BIOS inteira, nunca um jogo). */
         fun readUpTo(input: InputStream, limit: Long): ByteArray {

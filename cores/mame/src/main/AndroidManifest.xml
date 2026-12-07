@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Sem activity LAUNCHER: o core não aparece na gaveta, só no AnyConsole. -->
+    <application android:label="AnyConsole MAME">
+        <service
+            android:name=".MameCoreService"
+            android:exported="true"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="com.anyconsole.CORE" />
+            </intent-filter>
+            <meta-data
+                android:name="com.anyconsole.core.CONSOLE"
+                android:value="arcade" />
+            <!-- O romset é o próprio .zip/.7z: o shell não extrai (Importer.keepsWhole). -->
+            <meta-data
+                android:name="com.anyconsole.core.EXTENSIONS"
+                android:value="zip,7z" />
+        </service>
+    </application>
+</manifest>

@@ -23,7 +23,8 @@ jobs:
   core:
     name: core ${{ matrix.core }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 180
+    # O MAME inteiro leva horas; o limite do GitHub por job é 6 h.
+    timeout-minutes: ${{ matrix.timeout || 180 }}
     strategy:
       fail-fast: false
       matrix:
@@ -51,6 +52,9 @@ jobs:
           - { core: saturn, os: ubuntu-latest, shared: "cores/source-*.ps1" }
           - { core: lrps2, os: ubuntu-latest, shared: "cores/source-*.ps1" }
           - { core: play, os: ubuntu-latest, shared: "cores/source-*.ps1" }
+          - { core: yabasanshiro, os: ubuntu-latest, shared: "cores/source-*.ps1" }
+          # Build próprio (GENie + make), sem o source-core.ps1.
+          - { core: mame, os: ubuntu-latest, timeout: 355 }
     steps:
       - uses: actions/checkout@v4
 

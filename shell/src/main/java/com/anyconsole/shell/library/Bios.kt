@@ -29,7 +29,8 @@ object Bios {
     /** BIOS pelo nome exato que os cores procuram (minúsculas). */
     private val NAMED: Map<String, Named> = buildMap {
         val saturn = Named(setOf("saturn"), "", "Saturn", setOf(512 * KB))
-        listOf("sega_101.bin", "mpr-17933.bin").forEach { put(it, saturn) }
+        // saturn_bios.bin: o nome que o Yaba Sanshiro procura primeiro.
+        listOf("sega_101.bin", "mpr-17933.bin", "saturn_bios.bin").forEach { put(it, saturn) }
         listOf("mpr-18811-mx.ic1", "mpr-19367-mx.ic1").forEach { put(it, saturn.copy(sizes = emptySet())) }
         put("bios7.bin", Named(setOf("nds"), "", "DS", setOf(16 * KB)))
         put("bios9.bin", Named(setOf("nds"), "", "DS", setOf(4 * KB)))
@@ -46,6 +47,16 @@ object Bios {
         put("disksys.rom", Named(setOf("nes"), "", "Famicom Disk System", setOf(8 * KB)))
         put("bios.sms", Named(setOf("sms"), "", "Master System"))
         put("bios.gg", Named(setOf("sms"), "", "Game Gear"))
+        // Romsets só de BIOS de placas de arcade: o MAME procura em
+        // system/mame/bios (além da pasta do jogo), e o jogo não roda sem eles.
+        listOf(
+            "neogeo", "pgm", "naomi", "naomi2", "naomigd", "awbios", "hod2bios", "f355bios", "f355dlx",
+            "cpzn1", "cpzn2", "tps", "coh1000a", "coh1000c", "coh1000t", "coh1000w", "coh1001l", "coh1002e",
+            "coh1002m", "coh1002v", "coh3002c", "coh3002t", "stvbios", "skns", "decocass", "isgsm", "nss",
+            "playch10", "megatech", "megaplay", "konamigx", "crysbios", "chihiro", "triforce", "segasp",
+            "hikaru", "sys573", "sys246", "sys256", "hng64", "cdibios", "ar_bios", "alg_bios", "bubsys",
+            "kf2k3pcb", "pgm2", "sammymdl", "mquake", "qsound_hle",
+        ).forEach { put("$it.zip", Named(setOf("arcade"), "mame/bios", "Arcade")) }
     }
 
     /** Tamanho de uma BIOS de PS1. */
@@ -68,6 +79,20 @@ object Bios {
         val ext = CoreMatch.extensionOf(lower)
         if (ext !in CONTENT_EXTENSIONS) return false
         return size == PS1_SIZE || size in PS2_SIZES
+    }
+
+    /** Um nome da lista de BIOS conhecidas (ex.: neogeo.zip), que se instala inteiro, mesmo sendo compactado. */
+    fun isNamed(name: String): Boolean = name.lowercase() in NAMED
+
+    /**
+     * Nome de BIOS, sem olhar o tamanho: um da lista conhecida, ou um dump de
+     * PlayStation ("SCPH-...") ou com "bios" no nome. Serve pra separar um
+     * pacote de BIOS de um romset de arcade, cujos chips têm os mesmos
+     * tamanhos (512 KB, 2-8 MB) que [isCandidate] aceita.
+     */
+    fun hasBiosName(name: String): Boolean {
+        val lower = name.lowercase()
+        return lower in NAMED || lower.startsWith("scph") || "bios" in lower
     }
 
     /** Extensões das BIOS de PS1/PS2 que aparecem nos dumps. */
