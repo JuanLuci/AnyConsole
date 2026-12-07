@@ -3,6 +3,8 @@
 Shell que junta emuladores open source (cada um num processo/APK separado) em Android e Windows, com configuração automática por aparelho como diferencial.
 
 - [Contexto e decisões](docs/contexto.md)
+- [Cores: como funcionam, como instalar e como fazer o seu](docs/cores.md)
+- [Plano dos cores que faltam](docs/cores-plano.md)
 - [core-api](core-api): contrato de IPC entre shell e cores (MIT)
 
 ## Estrutura
