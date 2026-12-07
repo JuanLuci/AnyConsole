@@ -8,6 +8,21 @@ import org.json.JSONObject
  */
 data class ControlEdit(val dx: Float = 0f, val dy: Float = 0f, val scale: Float = 1f)
 
+/**
+ * Como um controle da tela age, escolhido na edição. Vale pro console nas
+ * duas orientações ([TouchSettings.modes]).
+ * - [turbo]: aperta e solta sozinho enquanto o dedo está no botão;
+ * - [toggle]: um toque aperta, outro solta (segurar a mira sem dedo);
+ * - [aim]: o dedo que aperta também mira ao arrastar (atirar e mirar juntos);
+ * - [hidden]: some da tela (na edição aparece apagado, pra voltar).
+ */
+data class ControlMode(
+    val turbo: Boolean = false,
+    val toggle: Boolean = false,
+    val aim: Boolean = false,
+    val hidden: Boolean = false,
+)
+
 /** Layout editado: mudanças por controle, por console e orientação ([TouchSettings]). */
 object TouchEdits {
 
@@ -39,6 +54,25 @@ object TouchEdits {
             put(k, JSONObject().put("dx", e.dx.toDouble()).put("dy", e.dy.toDouble()).put("s", e.scale.toDouble()))
         }
     }.toString()
+
+    /** Turbo, travar e mirar são só pra botões; esconder, pra tudo que dá pra editar. */
+    fun hasButtonModes(c: TouchLayout.Control) =
+        (c.kind == TouchLayout.Kind.ROUND || c.kind == TouchLayout.Kind.PILL) && c.bits != 0
+
+    fun encodeModes(modes: Map<String, ControlMode>): String = JSONObject().apply {
+        for ((k, m) in modes) {
+            if (m == ControlMode()) continue
+            put(k, JSONObject().put("turbo", m.turbo).put("toggle", m.toggle).put("aim", m.aim).put("hidden", m.hidden))
+        }
+    }.toString()
+
+    fun decodeModes(text: String?): Map<String, ControlMode> = runCatching {
+        val o = JSONObject(text ?: return emptyMap())
+        o.keys().asSequence().mapNotNull { k ->
+            val m = o.optJSONObject(k) ?: return@mapNotNull null
+            k to ControlMode(m.optBoolean("turbo"), m.optBoolean("toggle"), m.optBoolean("aim"), m.optBoolean("hidden"))
+        }.toMap()
+    }.getOrDefault(emptyMap())
 
     fun decode(text: String?): Map<String, ControlEdit> = runCatching {
         val o = JSONObject(text ?: return emptyMap())

@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
@@ -41,6 +42,22 @@ class TouchControlsView(context: Context) : View(context) {
     /** Textos da barra de edição: diminuir, aumentar, restaurar, pronto. */
     var editLabels = listOf("−", "+", "Restaurar", "Pronto")
 
+    /** Textos da segunda barra, a do controle escolhido: turbo, travar, mirar, esconder. */
+    var modeLabels = listOf("Turbo", "Travar", "Mirar", "Esconder")
+
+    /** Modos por controle de um console ([TouchSettings.modes]). */
+    var modesFor: (console: String) -> Map<String, ControlMode> = { emptyMap() }
+
+    /** Um modo mudou na edição: guardar já. */
+    var onModesChange: (console: String, modes: Map<String, ControlMode>) -> Unit = { _, _ -> }
+
+    /** Mira e analógicos ([TouchSettings.aim]). */
+    var aim = AimPrefs()
+        set(value) {
+            field = value
+            tracker.config = value.config(dp, modes)
+        }
+
     /** Modo de edição: arrastar move, a barra no alto muda o tamanho. */
     var editing = false
         private set
@@ -48,12 +65,14 @@ class TouchControlsView(context: Context) : View(context) {
     /** Layout padrão (sem as mudanças) e as mudanças do usuário. */
     private var base: List<TouchLayout.Control> = emptyList()
     private var edits: Map<String, ControlEdit> = emptyMap()
+    private var modes: Map<String, ControlMode> = emptyMap()
     private var selected: String? = null
     private var dragId = -1
     private var dragX = 0f
     private var dragY = 0f
     private var dragStart = ControlEdit()
     private val toolbar = ArrayList<RectF>()
+    private val modeBar = ArrayList<RectF>()
 
     private fun buzz() {
         if (haptics) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -92,13 +111,37 @@ class TouchControlsView(context: Context) : View(context) {
         if (width == 0 || height == 0) return
         base = TouchLayout.layout(console, width.toFloat(), height.toFloat(), dp)
         edits = editsFor(console, portrait)
+        modes = modesFor(console)
+        tracker.config = aim.config(dp, modes)
         applyEdits()
         update()
     }
 
+    private fun hidden(c: TouchLayout.Control) = modes[TouchEdits.key(c)]?.hidden == true
+
     private fun applyEdits() {
         controls = TouchEdits.apply(base, edits, width.toFloat(), height.toFloat())
-        tracker.controls = controls
+        tracker.controls = controls.filterNot(::hidden)
+        tracker.width = width.toFloat()
+    }
+
+    /** Liga ou desliga um modo do controle escolhido ([modeLabels], na mesma ordem). */
+    private fun modeAction(i: Int) {
+        val c = controls.firstOrNull { TouchEdits.key(it) == selected } ?: return
+        val key = TouchEdits.key(c)
+        if (i < 3 && !TouchEdits.hasButtonModes(c)) return
+        val m = modes[key] ?: ControlMode()
+        val next = when (i) {
+            0 -> m.copy(turbo = !m.turbo)
+            1 -> m.copy(toggle = !m.toggle, aim = false)
+            2 -> m.copy(aim = !m.aim, toggle = false)
+            else -> m.copy(hidden = !m.hidden)
+        }
+        modes = modes + (key to next)
+        onModesChange(console, modes)
+        tracker.config = aim.config(dp, modes)
+        applyEdits()
+        invalidate()
     }
 
     /** Entra no modo de edição (o jogo deve estar pausado). */
@@ -145,6 +188,8 @@ class TouchControlsView(context: Context) : View(context) {
                 val y = event.getY(i)
                 val tool = toolbar.indexOfFirst { it.contains(x, y) }
                 if (tool >= 0) return editAction(tool)
+                val mode = modeBar.indexOfFirst { it.contains(x, y) }
+                if (mode >= 0) return modeAction(mode)
                 val hit = controls.filter(TouchEdits::editable)
                     .minByOrNull { hypot(x - it.cx, y - it.cy) / it.r }
                     ?.takeIf { hypot(x - it.cx, y - it.cy) <= maxOf(it.r, 24 * dp) * 1.3f }
@@ -186,10 +231,10 @@ class TouchControlsView(context: Context) : View(context) {
                     onMenu()
                     return true
                 }
-                tracker.down(event.getPointerId(i), event.getX(i), event.getY(i))
+                tracker.down(event.getPointerId(i), event.getX(i), event.getY(i), event.eventTime)
             }
             MotionEvent.ACTION_MOVE -> for (i in 0 until event.pointerCount) {
-                tracker.move(event.getPointerId(i), event.getX(i), event.getY(i))
+                tracker.move(event.getPointerId(i), event.getX(i), event.getY(i), event.eventTime)
             }
             MotionEvent.ACTION_POINTER_UP -> tracker.up(event.getPointerId(event.actionIndex))
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> tracker.clear()
@@ -198,14 +243,27 @@ class TouchControlsView(context: Context) : View(context) {
         return true
     }
 
-    /** Solta tudo (a tela some ou o jogo pausa). */
+    /** Solta tudo, até os botões travados (a tela some ou o jogo pausa). */
     fun release() {
         tracker.clear()
+        tracker.unlatch()
+        update()
+    }
+
+    private var ticking = false
+
+    /** Mira e turbo mudam sem evento de toque: recalcula a cada quadro da tela enquanto precisar. */
+    private val tick = Runnable {
+        ticking = false
         update()
     }
 
     private fun update() {
-        val next = tracker.output()
+        val next = tracker.output(SystemClock.uptimeMillis())
+        if (!ticking && tracker.needsTick()) {
+            ticking = true
+            postOnAnimation(tick)
+        }
         val nextPressed = tracker.pressedControls()
         val sticksMoving = tracker.activeSticks().isNotEmpty() || state.lx != 0f || state.ly != 0f || state.rx != 0f || state.ry != 0f
         if (next != state) {
@@ -226,28 +284,57 @@ class TouchControlsView(context: Context) : View(context) {
         val active = tracker.activeSticks()
         for (c in controls) {
             if (editing && c.kind == TouchLayout.Kind.MENU) continue
-            val on = c in pressedControls || (c.bits != 0 && state.bits and c.bits == c.bits)
-            fill.color = if (on) 0x66FFFFFF else 0x26FFFFFF
-            when (c.kind) {
-                TouchLayout.Kind.DPAD -> drawDpad(canvas, c)
-                TouchLayout.Kind.STICK -> drawStick(canvas, c, active.firstOrNull { it.control == c })
-                TouchLayout.Kind.MENU -> drawMenu(canvas, c)
-                TouchLayout.Kind.ROUND -> {
-                    canvas.drawCircle(c.cx, c.cy, c.r, fill)
-                    canvas.drawCircle(c.cx, c.cy, c.r, stroke)
-                    text.textSize = c.r * (if (c.label.length > 1) 0.6f else 0.8f)
-                    canvas.drawText(c.label, c.cx, c.cy - (text.ascent() + text.descent()) / 2, text)
-                }
-                TouchLayout.Kind.PILL -> {
-                    rect.set(c.cx - c.r, c.cy - c.halfH, c.cx + c.r, c.cy + c.halfH)
-                    canvas.drawRoundRect(rect, c.halfH, c.halfH, fill)
-                    canvas.drawRoundRect(rect, c.halfH, c.halfH, stroke)
-                    text.textSize = c.halfH * (if (c.label.length > 2) 0.85f else 1.1f)
-                    canvas.drawText(c.label, c.cx, c.cy - (text.ascent() + text.descent()) / 2, text)
-                }
-            }
+            val hide = hidden(c)
+            if (hide && !editing) continue
+            // Escondido, na edição: apagado, pra dar pra escolher e mostrar de novo.
+            val layer = if (hide) canvas.saveLayerAlpha(null, 70) else -1
+            drawControl(canvas, c, active)
+            if (!hide) drawBadges(canvas, c)
+            if (layer >= 0) canvas.restoreToCount(layer)
         }
         if (editing) drawEditing(canvas)
+    }
+
+    /** Marquinhas no canto do botão: T turbo, ● travar, ⌖ mirar. */
+    private fun drawBadges(canvas: Canvas, c: TouchLayout.Control) {
+        val m = modes[TouchEdits.key(c)] ?: return
+        val badge = buildString {
+            if (m.turbo) append('T')
+            if (m.toggle) append('●')
+            if (m.aim) append('⌖')
+        }
+        if (badge.isEmpty()) return
+        val size = maxOf(10 * dp, (if (c.kind == TouchLayout.Kind.PILL) c.halfH else c.r) * 0.45f)
+        text.textSize = size
+        val x = c.cx + (if (c.kind == TouchLayout.Kind.PILL) c.r else c.r * 0.75f)
+        val y = c.cy - (if (c.kind == TouchLayout.Kind.PILL) c.halfH else c.r * 0.75f)
+        val old = text.color
+        text.color = 0xFFFFC107.toInt()
+        canvas.drawText(badge, x, y - (text.ascent() + text.descent()) / 2, text)
+        text.color = old
+    }
+
+    private fun drawControl(canvas: Canvas, c: TouchLayout.Control, active: List<TouchTracker.ActiveStick>) {
+        val on = c in pressedControls || (c.bits != 0 && state.bits and c.bits == c.bits)
+        fill.color = if (on) 0x66FFFFFF else 0x26FFFFFF
+        when (c.kind) {
+            TouchLayout.Kind.DPAD -> drawDpad(canvas, c)
+            TouchLayout.Kind.STICK -> drawStick(canvas, c, active.firstOrNull { it.control == c })
+            TouchLayout.Kind.MENU -> drawMenu(canvas, c)
+            TouchLayout.Kind.ROUND -> {
+                canvas.drawCircle(c.cx, c.cy, c.r, fill)
+                canvas.drawCircle(c.cx, c.cy, c.r, stroke)
+                text.textSize = c.r * (if (c.label.length > 1) 0.6f else 0.8f)
+                canvas.drawText(c.label, c.cx, c.cy - (text.ascent() + text.descent()) / 2, text)
+            }
+            TouchLayout.Kind.PILL -> {
+                rect.set(c.cx - c.r, c.cy - c.halfH, c.cx + c.r, c.cy + c.halfH)
+                canvas.drawRoundRect(rect, c.halfH, c.halfH, fill)
+                canvas.drawRoundRect(rect, c.halfH, c.halfH, stroke)
+                text.textSize = c.halfH * (if (c.label.length > 2) 0.85f else 1.1f)
+                canvas.drawText(c.label, c.cx, c.cy - (text.ascent() + text.descent()) / 2, text)
+            }
+        }
     }
 
     private val highlight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -286,6 +373,30 @@ class TouchControlsView(context: Context) : View(context) {
             canvas.drawText(label, r.centerX(), r.centerY() - (text.ascent() + text.descent()) / 2, text)
             text.color = old
             x += widths[i] + gap
+        }
+
+        // Segunda barra: os modos do controle escolhido (acesos quando ligados).
+        modeBar.clear()
+        val c = controls.firstOrNull { TouchEdits.key(it) == selected } ?: return
+        val m = modes[TouchEdits.key(c)] ?: ControlMode()
+        val states = listOf(m.turbo, m.toggle, m.aim, m.hidden)
+        val usable = if (TouchEdits.hasButtonModes(c)) modeLabels.indices.toList() else listOf(3)
+        val mw = usable.map { maxOf(text.measureText(modeLabels[it]) + 2 * pad, h) }
+        x = (width - mw.sum() - gap * (mw.size - 1)) / 2
+        val top2 = top + h + gap
+        // Os índices de [modeBar] são os de [modeLabels]; o que não vale fica com retângulo vazio.
+        repeat(modeLabels.size) { modeBar += RectF() }
+        for ((k, i) in usable.withIndex()) {
+            val r = RectF(x, top2, x + mw[k], top2 + h)
+            modeBar[i] = r
+            fill.color = if (states[i]) 0xE6FFC107.toInt() else 0xCC202020.toInt()
+            canvas.drawRoundRect(r, h / 2, h / 2, fill)
+            canvas.drawRoundRect(r, h / 2, h / 2, stroke)
+            val old = text.color
+            if (states[i]) text.color = 0xFF000000.toInt()
+            canvas.drawText(modeLabels[i], r.centerX(), r.centerY() - (text.ascent() + text.descent()) / 2, text)
+            text.color = old
+            x += mw[k] + gap
         }
     }
 

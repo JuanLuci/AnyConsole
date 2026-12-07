@@ -26,6 +26,7 @@ import com.anyconsole.shell.R
 import com.anyconsole.shell.settings.GameView
 import com.anyconsole.shell.settings.pixelsLabel
 import com.anyconsole.shell.settings.scaleLabel
+import com.anyconsole.shell.touch.AimPrefs
 import com.anyconsole.shell.ui.components.AcButton
 import com.anyconsole.shell.ui.components.AcButtonStyle
 import com.anyconsole.shell.ui.theme.AcTheme
@@ -59,6 +60,8 @@ interface GameMenuActions {
     fun confirmSlot()
     fun cancelConfirm()
     fun toggleFps()
+    /** Mira e analógicos do controle da tela, e o giroscópio. */
+    fun setAim(aim: AimPrefs)
 }
 
 /** Salvar por cima de um slot ou carregar um, esperando o usuário confirmar. */
@@ -89,6 +92,7 @@ data class OptionsState(
     val perGame: Boolean = false,
     /** Contador de FPS na tela de jogo. */
     val fps: Boolean = false,
+    val aim: AimPrefs = AimPrefs(),
 )
 
 /**
@@ -190,6 +194,9 @@ private fun OptionsPage(options: OptionsState, actions: GameMenuActions, first: 
     )
     AcButton(stringResource(R.string.options_edit_touch), onClick = actions::editTouch)
 
+    Text(stringResource(R.string.touch_aim), style = AcTheme.type.label, color = c.textSecondary)
+    AimRows(options.aim, actions::setAim) { label, value, onClick -> OptionRow(label, value, onClick) }
+
     Text(stringResource(R.string.options_pad), style = AcTheme.type.label, color = c.textSecondary)
     AcButton(stringResource(R.string.options_pad_remap), onClick = actions::openPad)
 
@@ -270,6 +277,27 @@ internal fun padLabel(bit: Int): String = when (bit) {
     ICore.BUTTON_R3 -> "R3"
     ICore.BUTTON_START -> "Start"
     else -> "Select"
+}
+
+/**
+ * As linhas da mira, no menu do jogo e nas configurações ([row] desenha cada
+ * uma no estilo da tela).
+ */
+@Composable
+fun AimRows(aim: AimPrefs, set: (AimPrefs) -> Unit, row: @Composable (String, String, () -> Unit) -> Unit) {
+    val on = stringResource(R.string.options_fps_on)
+    val off = stringResource(R.string.options_fps_off)
+    fun onOff(v: Boolean) = if (v) on else off
+    row(stringResource(R.string.touch_look), onOff(aim.look)) { set(aim.copy(look = !aim.look)) }
+    row(stringResource(R.string.touch_left_anywhere), onOff(aim.leftAnywhere)) { set(aim.copy(leftAnywhere = !aim.leftAnywhere)) }
+    row(stringResource(R.string.touch_look_sens), AimPrefs.sensitivityLabel(aim.sensitivity)) { set(aim.nextSensitivity()) }
+    row(stringResource(R.string.touch_invert_y), onOff(aim.invertY)) { set(aim.copy(invertY = !aim.invertY)) }
+    row(stringResource(R.string.touch_anti_deadzone), AimPrefs.percentLabel(aim.antiDeadzone)) { set(aim.nextDeadzone()) }
+    row(stringResource(R.string.touch_gyro), onOff(aim.gyro)) { set(aim.copy(gyro = !aim.gyro)) }
+    if (aim.gyro) {
+        row(stringResource(R.string.touch_gyro_sens), AimPrefs.sensitivityLabel(aim.gyroSensitivity)) { set(aim.nextGyroSensitivity()) }
+    }
+    Text(stringResource(R.string.touch_aim_hint), style = AcTheme.type.label, color = AcTheme.colors.textSecondary)
 }
 
 /** Nome à esquerda; o valor é um botão que passa pro próximo. */

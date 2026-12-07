@@ -54,4 +54,26 @@ class TouchEditsTest {
         assertEquals(emptyMap<String, ControlEdit>(), TouchEdits.decode("lixo"))
         assertEquals(emptyMap<String, ControlEdit>(), TouchEdits.decode(null))
     }
+
+    @Test
+    fun modosIdaEVolta() {
+        val modes = mapOf(
+            "ROUND:R2:2048:0" to ControlMode(turbo = true),
+            "PILL:L2:1024:0" to ControlMode(toggle = true, hidden = true),
+            "ROUND:R1:512:0" to ControlMode(),
+        )
+        val back = TouchEdits.decodeModes(TouchEdits.encodeModes(modes))
+        // O modo padrão não é guardado.
+        assertEquals(modes - "ROUND:R1:512:0", back)
+        assertEquals(emptyMap<String, ControlMode>(), TouchEdits.decodeModes("lixo"))
+    }
+
+    @Test
+    fun proximaSensibilidadeVolta() {
+        assertEquals(1.5f, AimPrefs.next(AimPrefs.SENSITIVITIES, 1f))
+        assertEquals(0.25f, AimPrefs.next(AimPrefs.SENSITIVITIES, 3f))
+        assertEquals("×1,5", AimPrefs.sensitivityLabel(1.5f))
+        assertEquals("×2", AimPrefs.sensitivityLabel(2f))
+        assertEquals("15%", AimPrefs.percentLabel(0.15f))
+    }
 }

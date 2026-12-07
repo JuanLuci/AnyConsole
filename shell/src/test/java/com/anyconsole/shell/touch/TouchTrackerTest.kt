@@ -96,4 +96,131 @@ class TouchTrackerTest {
         assertEquals(ICore.BUTTON_L2, t.output().bits)
         assertEquals(0f, t.output().lx, 0f)
     }
+
+    // ---- Mira, analógico em qualquer lugar e modos por botão ----
+
+    private fun fps(modes: Map<String, ControlMode> = emptyMap(), aim: AimPrefs = AimPrefs()) = tracker("ps2").apply {
+        width = w
+        config = aim.config(dp, modes)
+    }
+
+    /** Um ponto livre na metade direita, longe dos botões e do analógico. */
+    private val freeRight get() = w * 0.62f to h * 0.4f
+
+    @Test
+    fun arrastarAreaLivreDaDireitaMira() {
+        val t = fps(aim = AimPrefs(antiDeadzone = 0f))
+        val (x, y) = freeRight
+        assertEquals(emptyList<TouchLayout.Control>(), TouchLayout.buttonsAt(t.controls, x, y))
+        t.down(1, x, y, 0)
+        assertEquals(TouchTracker.Output(), t.output(0))
+        // 0,5 dp/ms pra direita por vários eventos: o analógico chega perto de 0,5.
+        var px = x
+        for (k in 1..10) {
+            px += 0.5f * dp * 4
+            t.move(1, px, y, k * 4L)
+        }
+        val o = t.output(40)
+        assertEquals(0.5f, o.rx, 0.01f)
+        assertEquals(0f, o.ry, 0.001f)
+        assertTrue(t.needsTick())
+        // Dedo parado: depois de LOOK_IDLE_MS o analógico volta ao centro.
+        assertEquals(0f, t.output(40 + TouchTracker.LOOK_IDLE_MS + 1).rx, 0.001f)
+        t.up(1)
+        assertEquals(TouchTracker.Output(), t.output(100))
+    }
+
+    @Test
+    fun zonaMortaEInverter() {
+        val t = fps(aim = AimPrefs(antiDeadzone = 0.2f, invertY = true))
+        val (x, y) = freeRight
+        t.down(1, x, y, 0)
+        var py = y
+        for (k in 1..10) {
+            py += 0.05f * dp * 4
+            t.move(1, x, py, k * 4L)
+        }
+        // Devagar pra baixo (0,05): passa a zona morta (0,2 + 0,8 × 0,05) e, invertido, vira pra cima.
+        assertEquals(-0.24f, t.output(40).ry, 0.01f)
+    }
+
+    @Test
+    fun mirarDesligadoOuSemAnalogicoDireito() {
+        val (x, y) = freeRight
+        val off = fps(aim = AimPrefs(look = false))
+        off.down(1, x, y, 0)
+        off.move(1, x + 100, y, 10)
+        assertEquals(TouchTracker.Output(), off.output(10))
+        // O SNES não tem analógico direito: a área livre não faz nada.
+        val snes = tracker("snes").apply { width = w }
+        snes.down(1, x, y, 0)
+        snes.move(1, x + 100, y, 10)
+        assertEquals(TouchTracker.Output(), snes.output(10))
+    }
+
+    @Test
+    fun analogicoEsquerdoEmQualquerLugarDaMetadeEsquerda() {
+        val t = fps()
+        // Alto da metade esquerda, longe do analógico, do direcional e dos ombros.
+        val x = w * 0.3f
+        val y = h * 0.45f
+        assertEquals(emptyList<TouchLayout.Control>(), TouchLayout.buttonsAt(t.controls, x, y))
+        t.down(1, x, y)
+        val l = t.controls.first { it.kind == TouchLayout.Kind.STICK && it.stick == 1 }
+        t.move(1, x, y - l.r * 0.8f)
+        assertEquals(-1f, t.output().ly, 0.001f)
+        assertEquals(x, t.activeSticks().single().ax, 0.001f)
+        // Desligado: nada.
+        val off = fps(aim = AimPrefs(leftAnywhere = false))
+        off.down(1, x, y)
+        off.move(1, x, y - l.r * 0.8f)
+        assertEquals(TouchTracker.Output(), off.output())
+    }
+
+    @Test
+    fun turboApertaESolta() {
+        val probe = tracker("ps2")
+        val r2 = probe.control("R2")
+        val t = fps(mapOf(TouchEdits.key(r2) to ControlMode(turbo = true)))
+        t.down(1, r2.cx, r2.cy, 0)
+        assertEquals(ICore.BUTTON_R2, t.output(0).bits)
+        assertEquals(0, t.output(TouchTracker.TURBO_HALF_MS).bits)
+        assertEquals(ICore.BUTTON_R2, t.output(2 * TouchTracker.TURBO_HALF_MS).bits)
+        assertTrue(t.needsTick())
+    }
+
+    @Test
+    fun travarAlternaACadaToque() {
+        val l2 = tracker("ps2").control("L2")
+        val t = fps(mapOf(TouchEdits.key(l2) to ControlMode(toggle = true)))
+        t.down(1, l2.cx, l2.cy)
+        t.up(1)
+        assertEquals(ICore.BUTTON_L2, t.output().bits)
+        // Continua travado sem dedo nenhum, e solta no próximo toque.
+        t.clear()
+        assertEquals(ICore.BUTTON_L2, t.output().bits)
+        t.down(1, l2.cx, l2.cy)
+        t.up(1)
+        assertEquals(0, t.output().bits)
+        // release() da View destrava.
+        t.down(1, l2.cx, l2.cy)
+        t.unlatch()
+        assertEquals(0, t.output().bits)
+    }
+
+    @Test
+    fun botaoComMirarApertaEMiraJunto() {
+        val r1 = tracker("ps2").control("R1")
+        val t = fps(mapOf(TouchEdits.key(r1) to ControlMode(aim = true)), AimPrefs(antiDeadzone = 0f))
+        t.down(1, r1.cx, r1.cy, 0)
+        var px = r1.cx
+        for (k in 1..10) {
+            px -= 0.5f * dp * 4
+            t.move(1, px, r1.cy, k * 4L)
+        }
+        // Saiu de cima do botão arrastando: continua apertado e mira pra esquerda.
+        val o = t.output(40)
+        assertEquals(ICore.BUTTON_R1, o.bits)
+        assertEquals(-0.5f, o.rx, 0.01f)
+    }
 }

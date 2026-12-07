@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.anyconsole.shell.R
+import com.anyconsole.shell.game.AimRows
 import com.anyconsole.shell.game.CoreOptionStore
 import com.anyconsole.shell.game.PadMapping
 import com.anyconsole.shell.game.padLabel
@@ -85,6 +86,7 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
     var showFps by remember { mutableStateOf(settings.showFps) }
     var opacity by remember { mutableStateOf(touch.opacity) }
     var haptics by remember { mutableStateOf(touch.haptics) }
+    var aim by remember { mutableStateOf(touch.aim) }
     var keys by remember { mutableStateOf(pad.map()) }
     var capturing by remember { mutableStateOf<Int?>(null) }
     val theme = remember { ThemeStore.get(context) }
@@ -187,6 +189,12 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
                     Setting(stringResource(R.string.settings_autohide), stringResource(if (autoHide) R.string.options_on else R.string.options_off)) {
                         settings.autoHideTouch = !settings.autoHideTouch
                         autoHide = settings.autoHideTouch
+                    }
+                }
+                item(key = "aim-title") { SectionTitle(stringResource(R.string.touch_aim)) }
+                item(key = "aim") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AimRows(aim, { touch.aim = it; aim = it }) { label, value, onClick -> Setting(label, value, onClick = onClick) }
                     }
                 }
                 padItems(keys, capturing, onCapture = { capturing = it }, onReset = {

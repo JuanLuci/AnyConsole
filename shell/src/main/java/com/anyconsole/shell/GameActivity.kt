@@ -9,6 +9,11 @@ import android.net.Uri
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -21,6 +26,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Gravity
 import android.view.SurfaceHolder
+import android.view.Surface
 import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
@@ -54,6 +60,8 @@ import com.anyconsole.shell.game.SlotConfirm
 import com.anyconsole.shell.settings.AppSettings
 import com.anyconsole.shell.settings.GameOverrides
 import com.anyconsole.shell.settings.GameView
+import com.anyconsole.shell.touch.AimCurve
+import com.anyconsole.shell.touch.AimPrefs
 import com.anyconsole.shell.touch.TouchControlsView
 import com.anyconsole.shell.touch.TouchSettings
 import com.anyconsole.shell.ui.theme.AnyConsoleTheme
@@ -143,6 +151,28 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     private var l2 = 0f
     private var r2 = 0f
 
+    // ---- Mira pelo giroscópio: soma no analógico direito ----
+    private var aimPrefs = AimPrefs()
+    private val sensors by lazy { getSystemService(SENSOR_SERVICE) as SensorManager }
+    private var gyroListening = false
+    private var gyroX = 0f
+    private var gyroY = 0f
+    private val gyroListener = object : SensorEventListener {
+        override fun onSensorChanged(e: SensorEvent) {
+            val (sx, sy) = screenAxes(e.values[0], e.values[1])
+            // rad/s em volta dos eixos da tela. Virar o aparelho pra esquerda (em
+            // volta do eixo vertical) olha pra esquerda; inclinar o topo pra trás
+            // olha pra cima. Abaixo de GYRO_NOISE é a mão parada.
+            fun rate(v: Float) = if (kotlin.math.abs(v) < GYRO_NOISE) 0f else v * aimPrefs.gyroSensitivity
+            val (x, y) = AimCurve.shape(-rate(sy), -rate(sx), aimPrefs.antiDeadzone)
+            gyroX = x
+            gyroY = if (aimPrefs.invertY) -y else y
+            sendInput()
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
+
     private val deathRecipient = IBinder.DeathRecipient { runOnUiThread { fail(getString(R.string.core_crashed)) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -167,6 +197,16 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 sendInput()
             }
             onMenu = { openMenu() }
+            aimPrefs = touchSettings.aim
+            aim = aimPrefs
+            modesFor = touchSettings::modes
+            onModesChange = touchSettings::saveModes
+            modeLabels = listOf(
+                getString(R.string.edit_turbo),
+                getString(R.string.edit_toggle),
+                getString(R.string.edit_aim),
+                getString(R.string.edit_hide),
+            )
             haptics = touchSettings.haptics
             alpha = touchSettings.opacity
             editsFor = touchSettings::edits
@@ -245,6 +285,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         touchControls.release()
         // Volta pro jogo pausado, com o menu aberto.
         if (core != null && !isFinishing) openMenu()
+        updateGyro()
         super.onPause()
     }
 
@@ -261,6 +302,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         confirm = null
         // O jogo pausa: o tempo parado não entra na próxima leitura.
         fpsMeter.reset()
+        updateGyro()
         slots = states.slots()
         touchShown = touchControls.visibility == View.VISIBLE
         menuView.visibility = View.VISIBLE
@@ -273,6 +315,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         pad = pad.copy(capturing = null)
         confirm = null
         menuOpen = false
+        updateGyro()
         menuView.visibility = View.GONE
         surfaceView.requestFocus()
         val s = surface
@@ -350,6 +393,38 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
     }
 
+    /** O giroscópio só escuta com a opção ligada e o jogo rodando. */
+    private fun updateGyro() {
+        val want = aimPrefs.gyro && !menuOpen && !isFinishing && core != null
+        if (want == gyroListening) return
+        if (want) {
+            val gyro = sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE) ?: return
+            gyroListening = sensors.registerListener(gyroListener, gyro, SensorManager.SENSOR_DELAY_GAME)
+        } else {
+            sensors.unregisterListener(gyroListener)
+            gyroListening = false
+            gyroX = 0f
+            gyroY = 0f
+            sendInput()
+        }
+    }
+
+    /** Eixos X e Y do aparelho nos eixos da tela (X pra direita, Y pra cima), pela rotação. */
+    private fun screenAxes(x: Float, y: Float): Pair<Float, Float> {
+        val rotation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            display?.rotation ?: Surface.ROTATION_0
+        } else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.rotation
+        }
+        return when (rotation) {
+            Surface.ROTATION_90 -> -y to x
+            Surface.ROTATION_180 -> -x to -y
+            Surface.ROTATION_270 -> y to -x
+            else -> x to y
+        }
+    }
+
     private fun updateFpsView() {
         fpsView.visibility = if (showFps) View.VISIBLE else View.GONE
         fpsView.text = "…"
@@ -394,6 +469,13 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
         override fun cancelConfirm() {
             confirm = null
+        }
+
+        override fun setAim(aim: AimPrefs) {
+            touchSettings.aim = aim
+            aimPrefs = aim
+            touchControls.aim = aim
+            options = options.copy(aim = aim)
         }
 
         override fun toggleFps() {
@@ -455,6 +537,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 view = appSettings.viewFor(gameId),
                 perGame = !appSettings.overrides(gameId).isEmpty || gameCoreOptions.saved().isNotEmpty(),
                 fps = showFps,
+                aim = aimPrefs,
             )
             menuPage = MenuPage.OPTIONS
             refreshCoreOptions()
@@ -537,6 +620,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     override fun onDestroy() {
         fpsHandler.removeCallbacks(fpsTick)
+        sensors.unregisterListener(gyroListener)
         core?.asBinder()?.unlinkToDeath(deathRecipient, 0)
         core = null
         if (bound) {
@@ -560,6 +644,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
         val c = ICore.Stub.asInterface(binder)
         core = c
+        updateGyro()
         val rom = intent.data!!
         val currentSurface = surface
         val inputFd = input?.fileDescriptor()
@@ -793,8 +878,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             buttons or axisDpad or t.bits,
             if (left) t.lx else stickX,
             if (left) t.ly else stickY,
-            if (right) t.rx else rightX,
-            if (right) t.ry else rightY,
+            ((if (right) t.rx else rightX) + gyroX).coerceIn(-1f, 1f),
+            ((if (right) t.ry else rightY) + gyroY).coerceIn(-1f, 1f),
             l2,
             r2,
         )
@@ -817,6 +902,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     companion object {
         private const val TAG = "AnyConsole"
+        /** rad/s: abaixo disso o giroscópio é a mão parada. */
+        private const val GYRO_NOISE = 0.03f
         private const val EXTRA_PACKAGE = "com.anyconsole.extra.CORE_PACKAGE"
         private const val EXTRA_SERVICE = "com.anyconsole.extra.CORE_SERVICE"
         private const val EXTRA_RUNTIME = "com.anyconsole.extra.CORE_RUNTIME"
