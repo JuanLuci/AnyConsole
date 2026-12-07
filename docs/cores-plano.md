@@ -13,6 +13,13 @@ DuckStation), porque o AnyConsole é comercial.
 
 ## 1. Retrô com core libretro livre (fácil: horas)
 
+Feito em 07/12/2026 (falta rodar no aparelho): Mega CD, Neo Geo CD, PC-FX,
+Neo Geo Pocket, WonderSwan, Virtual Boy, Lynx, 7800, Jaguar, ColecoVision e
+Pokémon mini. O `.cue` agora é reconhecido pelo conteúdo da trilha de dados
+(`CoreMatch.sniffCueData`), o que separa Mega CD, Saturn, PC-FX, PC Engine CD,
+Neo Geo CD e PlayStation. Ficaram o Intellivision (precisa do teclado
+numérico do controle na tela) e os computadores.
+
 Cada um é um plugin de 9 linhas de Kotlin, um manifesto e um
 `build-core.ps1` que chama o `source-core.ps1`. Dá pra fazer todos num dia,
 num CI só. Licenças a conferir no repositório antes de fixar o commit.

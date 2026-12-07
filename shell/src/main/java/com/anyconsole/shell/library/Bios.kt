@@ -47,6 +47,17 @@ object Bios {
         put("disksys.rom", Named(setOf("nes"), "", "Famicom Disk System", setOf(8 * KB)))
         put("bios.sms", Named(setOf("sms"), "", "Master System"))
         put("bios.gg", Named(setOf("sms"), "", "Game Gear"))
+        put("lynxboot.img", Named(setOf("lynx"), "", "Atari Lynx", setOf(512L)))
+        put("7800 bios (u).rom", Named(setOf("a7800"), "", "Atari 7800", setOf(4 * KB)))
+        put("jagboot.rom", Named(setOf("jaguar"), "", "Atari Jaguar", setOf(128 * KB)))
+        put("pcfx.rom", Named(setOf("pcfx"), "", "PC-FX", setOf(1024 * KB)))
+        put("colecovision.rom", Named(setOf("coleco"), "", "ColecoVision", setOf(8 * KB)))
+        put("bios.min", Named(setOf("pokemini"), "", "Pokémon mini", setOf(4 * KB)))
+        // NeoCD: uma das BIOS do console (front, top ou CDZ) e a tabela 000-lo.lo.
+        listOf(
+            "neocd_f.rom", "neocd_sf.rom", "front-sp1.bin", "neocd_t.rom", "neocd_st.rom", "top-sp1.bin",
+            "neocd_z.rom", "neocd_sz.rom", "neocd.bin", "uni-bioscd.rom", "ng-lo.rom", "000-lo.lo",
+        ).forEach { put(it, Named(setOf("neocd"), "neocd", "Neo Geo CD")) }
         // Romsets só de BIOS de placas de arcade: o MAME procura em
         // system/mame/bios (além da pasta do jogo), e o jogo não roda sem eles.
         listOf(

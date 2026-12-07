@@ -98,8 +98,21 @@ class GameLibrary private constructor(context: Context) {
      * Console do arquivo pelo conteúdo, pros formatos que mais de um console
      * usa (`CoreMatch.sniff`); null nos outros ou se não der pra ler.
      */
-    fun sniffConsole(uri: Uri, fileName: String): String? {
+    fun sniffConsole(uri: Uri, fileName: String, extras: List<Uri> = emptyList()): String? {
         if (CoreMatch.extensionOf(fileName) !in CoreMatch.AMBIGUOUS) return null
+        // .cue com as trilhas à mão: o conteúdo da trilha de dados diz mais que o modo dela.
+        if (extras.isNotEmpty() && CoreMatch.extensionOf(fileName) == "cue") {
+            val sheet = readSheet(uri)
+            if (sheet != null) {
+                val byName = extras.associateBy { displayName(it).lowercase() }
+                val found = runCatching {
+                    CoreMatch.sniffCueData(sheet) { name ->
+                        byName[name.substringAfterLast('/').substringAfterLast('\\').lowercase()]?.let { track -> { offset: Long, n: Int -> readAt(track, offset, n) } }
+                    }
+                }.getOrNull()
+                if (found != null) return found
+            }
+        }
         return runCatching {
             app.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
                 java.io.FileInputStream(pfd.fileDescriptor).channel.use { ch ->
@@ -117,6 +130,22 @@ class GameLibrary private constructor(context: Context) {
             }
         }.getOrNull()
     }
+
+    /** [n] bytes de [uri] a partir de [offset]; null se o arquivo acaba antes ou não abre. */
+    private fun readAt(uri: Uri, offset: Long, n: Int): ByteArray? = runCatching {
+        app.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+            java.io.FileInputStream(pfd.fileDescriptor).channel.use { ch ->
+                val buf = java.nio.ByteBuffer.allocate(n)
+                var pos = offset
+                while (buf.hasRemaining()) {
+                    val r = ch.read(buf, pos)
+                    if (r < 0) break
+                    pos += r
+                }
+                if (buf.hasRemaining()) null else buf.array()
+            }
+        }
+    }.getOrNull()
 
     fun displayName(uri: Uri): String {
         app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->

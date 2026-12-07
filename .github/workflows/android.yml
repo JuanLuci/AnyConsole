@@ -53,6 +53,18 @@ jobs:
           - { core: lrps2, os: ubuntu-latest, shared: "cores/source-*.ps1" }
           - { core: play, os: ubuntu-latest, shared: "cores/source-*.ps1" }
           - { core: yabasanshiro, os: ubuntu-latest, shared: "cores/source-*.ps1" }
+          # Retrô pequenos, também pelo source-core.ps1.
+          - { core: clownmdemu, os: ubuntu-latest, shared: "cores/source-*.ps1" }
+          - { core: ngp, os: ubuntu-latest, shared: "cores/source-*.ps1" }
+          - { core: wswan, os: ubuntu-latest, shared: "cores/source-*.ps1" }
+          - { core: vb, os: ubuntu-latest, shared: "cores/source-*.ps1" }
+          - { core: handy, os: ubuntu-latest, shared: "cores/source-*.ps1" }
+          - { core: prosystem, os: ubuntu-latest, shared: "cores/source-*.ps1" }
+          - { core: virtualjaguar, os: ubuntu-latest, shared: "cores/source-*.ps1" }
+          - { core: pcfx, os: ubuntu-latest, shared: "cores/source-*.ps1" }
+          - { core: neocd, os: ubuntu-latest, shared: "cores/source-*.ps1" }
+          - { core: gearcoleco, os: ubuntu-latest, shared: "cores/source-*.ps1" }
+          - { core: pokemini, os: ubuntu-latest, shared: "cores/source-*.ps1" }
           # Build próprio (GENie + make), sem o source-core.ps1.
           - { core: mame, os: ubuntu-latest, timeout: 355 }
           # Dependências pelo script do próprio ARMSX2, depois CMake.

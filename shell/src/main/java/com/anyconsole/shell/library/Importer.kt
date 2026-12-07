@@ -336,7 +336,7 @@ class Importer private constructor(context: Context) {
 
     private suspend fun addGame(uri: Uri, name: String, extras: List<Uri>, cores: List<CoreInfo>, batch: Batch) {
         val ext = CoreMatch.extensionOf(name)
-        val candidates = CoreMatch.candidates(name, cores, library.sniffConsole(uri, name))
+        val candidates = CoreMatch.candidates(name, cores, library.sniffConsole(uri, name, extras))
         when {
             candidates.isEmpty() -> if (batch.ask) {
                 batch.notes += if (ext.isEmpty()) app.getString(R.string.toast_no_core_for_file) else app.getString(R.string.toast_no_core_for_ext, ext)

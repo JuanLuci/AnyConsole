@@ -91,11 +91,76 @@ object TouchLayout {
         "gba" -> Spec(Face.TWO, listOf(Btn("B", ICore.BUTTON_A), Btn("A", ICore.BUTTON_B)), L_R)
         "sms", "gg" -> Spec(Face.TWO, listOf(Btn("1", ICore.BUTTON_A), Btn("2", ICore.BUTTON_B)), select = null)
         "pce" -> Spec(Face.TWO, listOf(Btn("II", ICore.BUTTON_A), Btn("I", ICore.BUTTON_B)), start = Btn("RUN", ICore.BUTTON_START))
+        // Beetle PC-FX: I e II são A e B do RetroPad, III e IV são X e Y, V e VI são L e R.
+        "pcfx" -> Spec(
+            Face.SATURN,
+            listOf(
+                Btn("III", ICore.BUTTON_Y), Btn("II", ICore.BUTTON_A), Btn("I", ICore.BUTTON_B),
+                Btn("IV", ICore.BUTTON_X), Btn("V", ICore.BUTTON_L1), Btn("VI", ICore.BUTTON_R1),
+            ),
+            start = Btn("RUN", ICore.BUTTON_START),
+        )
+        // Beetle NGP: A e B são B e A do RetroPad; o Option é o Start.
+        "ngp" -> Spec(
+            Face.TWO,
+            listOf(Btn("A", ICore.BUTTON_A), Btn("B", ICore.BUTTON_B)),
+            select = null,
+            start = Btn("OPTION", ICore.BUTTON_START),
+        )
+        // Beetle Cygne e Beetle VB: B e A são B e A do RetroPad.
+        "ws" -> Spec(Face.TWO, listOf(Btn("B", ICore.BUTTON_A), Btn("A", ICore.BUTTON_B)), select = null)
+        "vb" -> Spec(Face.TWO, listOf(Btn("B", ICore.BUTTON_A), Btn("A", ICore.BUTTON_B)), L_R)
+        // Handy: B e A são B e A do RetroPad, Option 1 e 2 são L e R, o Start pausa.
+        "lynx" -> Spec(
+            Face.TWO,
+            listOf(Btn("B", ICore.BUTTON_A), Btn("A", ICore.BUTTON_B)),
+            listOf(Btn("OPT 1", ICore.BUTTON_L1) to Btn("OPT 2", ICore.BUTTON_R1)),
+            select = null,
+            start = Btn("PAUSE", ICore.BUTTON_START),
+        )
+        // ProSystem: 1 e 2 são B e A do RetroPad; Select e Pause do console.
+        "a7800" -> Spec(Face.TWO, listOf(Btn("1", ICore.BUTTON_A), Btn("2", ICore.BUTTON_B)), start = Btn("PAUSE", ICore.BUTTON_START))
+        // Virtual Jaguar: C, B e A são Y, B e A do RetroPad; Pause e Option são Select e Start.
+        "jaguar" -> Spec(
+            Face.THREE,
+            listOf(Btn("C", ICore.BUTTON_X), Btn("B", ICore.BUTTON_A), Btn("A", ICore.BUTTON_B)),
+            select = Btn("PAUSE", ICore.BUTTON_SELECT),
+            start = Btn("OPTION", ICore.BUTTON_START),
+        )
+        // Gearcoleco: os botões amarelo (esquerdo) e vermelho (direito) são B e
+        // A do RetroPad; as teclas 1 e 2 do teclado numérico são Y e X.
+        "coleco" -> Spec(
+            Face.DIAMOND,
+            listOf(Btn("2", ICore.BUTTON_Y), Btn("1", ICore.BUTTON_X), Btn("L", ICore.BUTTON_A), Btn("R", ICore.BUTTON_B)),
+            select = null,
+        )
+        // PokeMini: B e A são B e A do RetroPad, C é o R, o L sacode o console.
+        "pokemini" -> Spec(
+            Face.TWO,
+            listOf(Btn("B", ICore.BUTTON_A), Btn("A", ICore.BUTTON_B)),
+            listOf(Btn("SHAKE", ICore.BUTTON_L1) to Btn("C", ICore.BUTTON_R1)),
+            select = null,
+        )
+        // NeoCD: A, B, C e D são B, A, Y e X do RetroPad.
+        "neocd" -> Spec(
+            Face.DIAMOND,
+            listOf(Btn("D", ICore.BUTTON_Y), Btn("C", ICore.BUTTON_X), Btn("A", ICore.BUTTON_A), Btn("B", ICore.BUTTON_B)),
+        )
         // BlastEm: A, B e C do Mega Drive são B, A e R do RetroPad.
         "md" -> Spec(
             Face.THREE,
             listOf(Btn("A", ICore.BUTTON_A), Btn("B", ICore.BUTTON_B), Btn("C", ICore.BUTTON_R1)),
             select = null,
+        )
+        // ClownMDEmu (Mega CD): A, B e C são Y, B e A do RetroPad; X, Y e Z
+        // são L, X e R; o Mode é o Select.
+        "segacd" -> Spec(
+            Face.SATURN,
+            listOf(
+                Btn("A", ICore.BUTTON_X), Btn("B", ICore.BUTTON_A), Btn("C", ICore.BUTTON_B),
+                Btn("X", ICore.BUTTON_L1), Btn("Y", ICore.BUTTON_Y), Btn("Z", ICore.BUTTON_R1),
+            ),
+            select = Btn("MODE", ICore.BUTTON_SELECT),
         )
         "snes", "nds", "dos" -> Spec(Face.DIAMOND, NINTENDO, L_R)
         // PCSX ReARMed e SwanStation começam com o controle digital.

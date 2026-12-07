@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Sem activity LAUNCHER: o core não aparece na gaveta, só no AnyConsole. -->
+    <application android:label="AnyConsole ProSystem">
+        <service
+            android:name=".ProSystemCoreService"
+            android:exported="true"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="com.anyconsole.CORE" />
+            </intent-filter>
+            <meta-data
+                android:name="com.anyconsole.core.CONSOLE"
+                android:value="a7800" />
+            <meta-data
+                android:name="com.anyconsole.core.EXTENSIONS"
+                android:value="a78" />
+        </service>
+    </application>
+</manifest>

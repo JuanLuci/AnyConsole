@@ -76,6 +76,7 @@ object CoreMatch {
                 }
             }
             "iso" -> {
+                segaDisc(read)?.let { return it }
                 // Disco de GameCube/Wii não é ISO 9660: número mágico no cabeçalho.
                 read(0x18, 8)?.let { h ->
                     if (h.u32le(4) == 0x3D9F33C2L) return "gc"
@@ -84,10 +85,7 @@ object CoreMatch {
                 val id = read(0x8008, 11) ?: return null
                 when {
                     id.text(8) == "PSP GAME" -> "psp"
-                    id.text(11) == "PLAYSTATION" -> {
-                        val cnf = isoFile(read, "SYSTEM.CNF")
-                        if (cnf != null && "BOOT2" in String(cnf, Charsets.ISO_8859_1)) "ps2" else "ps1"
-                    }
+                    id.text(11) == "PLAYSTATION" -> playstation(read)
                     else -> null
                 }
             }
@@ -100,6 +98,112 @@ object CoreMatch {
                 if (d != null && (d.text(8) == "PSISOIMG" || d.text(10) == "PSTITLEIMG")) "ps1" else "psp"
             }
             else -> null
+        }
+    }
+
+    /** PS1 ou PS2 num volume que já se sabe ser de PlayStation: o do PS2 tem "BOOT2" no SYSTEM.CNF. */
+    private fun playstation(read: (Long, Int) -> ByteArray?): String {
+        val cnf = isoFile(read, "SYSTEM.CNF")
+        return if (cnf != null && "BOOT2" in String(cnf, Charsets.ISO_8859_1)) "ps2" else "ps1"
+    }
+
+    /** Mega CD e Saturn: o setor 0 do disco começa com o nome do sistema. */
+    private fun segaDisc(read: (Long, Int) -> ByteArray?): String? {
+        val h = read(0, 16) ?: return null
+        return when {
+            h.text(14) == "SEGADISCSYSTEM" -> "segacd"
+            h.text(15) == "SEGA SEGASATURN" -> "saturn"
+            else -> null
+        }
+    }
+
+    /**
+     * Console de um disco pelo conteúdo da primeira trilha de dados de um
+     * `.cue`. [sheet] é o texto da folha; [openTrack] abre um arquivo citado
+     * nela, pelo nome (null se não tiver). [read] de [discConsole] vê os
+     * setores de 2048 bytes da trilha, sem o cabeçalho dos setores brutos:
+     * - setor 0 com "SEGADISCSYSTEM" é Mega CD; com "SEGA SEGASATURN", Saturn;
+     * - setor 0 com "PC-FX:Hu_CD-ROM" é PC-FX;
+     * - setor 1 com "PC Engine CD-ROM SYSTEM" em 0x20 é PC Engine CD;
+     * - volume ISO 9660 "PLAYSTATION" é PS1 ou PS2;
+     * - volume com IPL.TXT na raiz é Neo Geo CD.
+     * Null se a folha não tem trilha de dados ou se não deu pra ler.
+     */
+    fun sniffCueData(sheet: String, openTrack: (String) -> ((Long, Int) -> ByteArray?)?): String? {
+        val track = cueDataTrack(sheet) ?: return null
+        val raw = openTrack(track.file) ?: return null
+        return discConsole(cooked(raw, track.mode, track.start))
+    }
+
+    private fun discConsole(read: (Long, Int) -> ByteArray?): String? {
+        segaDisc(read)?.let { return it }
+        val s0 = read(0, 32) ?: return null
+        if (s0.text(15) == "PC-FX:Hu_CD-ROM") return "pcfx"
+        if (read(2048 + 0x20, 23)?.text(23) == "PC Engine CD-ROM SYSTEM") return "pce"
+        if (read(0x8008, 11)?.text(11) == "PLAYSTATION") return playstation(read)
+        if (isoFile(read, "IPL.TXT") != null) return "neocd"
+        return null
+    }
+
+    /** A trilha de dados de uma folha: arquivo, modo (ex.: "MODE1/2352") e onde começa no arquivo, em setores. */
+    private data class CueTrack(val file: String, val mode: String, val start: Long)
+
+    private fun cueDataTrack(sheet: String): CueTrack? {
+        var file: String? = null
+        var mode: String? = null
+        for (line in sheet.lineSequence()) {
+            val t = line.trim()
+            val word = t.substringBefore(' ').uppercase()
+            val rest = t.substringAfter(' ', "").trim()
+            when (word) {
+                "FILE" -> {
+                    file = if (rest.startsWith('"')) rest.drop(1).substringBefore('"') else rest.substringBeforeLast(' ')
+                    mode = null
+                }
+                "TRACK" -> mode = rest.split(WHITESPACE).getOrNull(1)?.uppercase()?.takeIf { it.startsWith("MODE") }
+                "INDEX" -> {
+                    val parts = rest.split(WHITESPACE)
+                    val f = file
+                    val m = mode
+                    if (f != null && m != null && parts.getOrNull(0)?.toIntOrNull() == 1) {
+                        val msf = parts.getOrNull(1)?.split(':')?.mapNotNull { it.toLongOrNull() }
+                        if (msf == null || msf.size != 3) return null
+                        return CueTrack(f, m, (msf[0] * 60 + msf[1]) * 75 + msf[2])
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    private val WHITESPACE = Regex("""\s+""")
+
+    /**
+     * Os dados de 2048 bytes por setor de uma trilha, a partir do setor
+     * [start] do arquivo. Setor bruto de 2352 bytes tem 16 bytes de cabeçalho
+     * no MODE1 e 24 no MODE2 (XA); 2336 é MODE2 sem a sincronia.
+     */
+    private fun cooked(raw: (Long, Int) -> ByteArray?, mode: String, start: Long): (Long, Int) -> ByteArray? {
+        val size = mode.substringAfter('/', "2048").toIntOrNull() ?: 2048
+        val header = when {
+            size == 2048 -> 0
+            size == 2336 -> 8
+            mode.startsWith("MODE1") -> 16
+            else -> 24
+        }
+        return { offset, n ->
+            val out = ByteArray(n)
+            var done = 0
+            var ok = true
+            while (ok && done < n) {
+                val pos = offset + done
+                val within = (pos % 2048).toInt()
+                val take = minOf(2048 - within, n - done)
+                val chunk = raw((start + pos / 2048) * size + header + within, take)
+                if (chunk == null || chunk.size < take) ok = false else System.arraycopy(chunk, 0, out, done, take)
+                done += take
+            }
+            if (ok) out else null
         }
     }
 
