@@ -22,13 +22,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,7 +55,8 @@ import com.anyconsole.shell.ui.components.AcButtonStyle
 import com.anyconsole.shell.ui.components.AcIcons
 import com.anyconsole.shell.ui.components.CoverArt
 import com.anyconsole.shell.ui.components.FocusSurface
-import com.anyconsole.shell.ui.components.GeneratedArt
+import com.anyconsole.shell.ui.components.CoverImage
+import com.anyconsole.shell.ui.appearance.AcTextField
 import com.anyconsole.shell.ui.theme.AcMotion
 import com.anyconsole.shell.ui.theme.AcTheme
 
@@ -67,16 +72,35 @@ data class Selection(val rowKey: String, val gameId: String) {
     }
 }
 
-fun buildRows(games: List<Game>, recentTitle: String): List<GameRow> {
+fun buildRows(games: List<Game>, recentTitle: String, favoritesTitle: String = ""): List<GameRow> {
     val rows = mutableListOf<GameRow>()
     val recent = games.filter { it.lastPlayedAt != null }.sortedByDescending { it.lastPlayedAt }.take(12)
     if (recent.isNotEmpty()) rows += GameRow("recent", recentTitle, recent)
+    val favorites = games.filter { it.favorite }.sortedBy { it.title.lowercase() }
+    if (favorites.isNotEmpty()) rows += GameRow("favorites", favoritesTitle, favorites)
     games.groupBy { it.console }
         .map { (console, list) -> Consoles.get(console) to list }
         .sortedBy { it.first.fullName }
         .forEach { (info, list) -> rows += GameRow("console:${info.id}", info.fullName, list.sortedBy { it.title.lowercase() }) }
     return rows
 }
+
+/** Sem acento e em minúsculas, pra busca ("pokémon" acha "Pokemon"). */
+fun searchKey(s: String): String =
+    java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase()
+
+/** [text] tem todas as palavras de [query] (sem acento, sem caixa); busca vazia não acha nada. */
+fun searchMatches(query: String, text: String): Boolean {
+    val words = searchKey(query).split(' ').filter { it.isNotBlank() }
+    if (words.isEmpty()) return false
+    val key = searchKey(text)
+    return words.all { it in key }
+}
+
+/** Os jogos cujo nome, arquivo ou console tem todas as palavras de [query]. */
+fun search(games: List<Game>, query: String): List<Game> = games
+    .filter { g -> searchMatches(query, g.title + " " + g.fileName + " " + Consoles.get(g.console).shortName) }
+    .sortedBy { it.title.lowercase() }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -89,12 +113,25 @@ fun LibraryScreen(
     onDetails: (Game) -> Unit,
     modifier: Modifier = Modifier,
     primaryFocus: FocusRequester? = null,
+    /** Texto da busca; vazio mostra as fileiras normais. */
+    query: String = "",
+    onQuery: (String) -> Unit = {},
 ) {
     val recentTitle = stringResource(R.string.row_recent)
-    val rows = remember(games, recentTitle) { buildRows(games, recentTitle) }
+    val favoritesTitle = stringResource(R.string.row_favorites)
+    val resultsTitle = stringResource(R.string.row_results)
+    var searching by remember { mutableStateOf(query.isNotEmpty()) }
+    val rows = remember(games, recentTitle, query) {
+        if (query.isBlank()) {
+            buildRows(games, recentTitle, favoritesTitle)
+        } else {
+            listOf(GameRow("search", resultsTitle.format(query.trim()), search(games, query)))
+        }
+    }
     val effective = selection?.takeIf { s -> rows.any { r -> r.key == s.rowKey && r.games.any { it.id == s.gameId } } }
         ?: rows.firstOrNull()?.let { r -> Selection(r.key, r.games.first().id) }
     val hero = effective?.let { s -> games.firstOrNull { it.id == s.gameId } }
+        ?: if (query.isNotBlank()) null else games.firstOrNull()
 
     Box(modifier.fillMaxSize()) {
         HeroArt(hero, Modifier.align(Alignment.TopEnd))
@@ -104,9 +141,29 @@ fun LibraryScreen(
                 core = hero?.let { CoreMatch.resolve(it, cores) },
                 onPlay = { hero?.let(onLaunch) },
                 onDetails = { hero?.let(onDetails) },
+                onSearch = {
+                    searching = !searching
+                    if (!searching) onQuery("")
+                },
                 primaryFocus = primaryFocus,
                 modifier = Modifier.padding(start = 24.dp, top = 28.dp, end = 24.dp),
             )
+            if (searching) {
+                AcTextField(
+                    query,
+                    onQuery,
+                    Modifier.padding(start = 24.dp, top = 12.dp).widthIn(max = 420.dp).fillMaxWidth(),
+                    placeholder = stringResource(R.string.search_hint),
+                )
+            }
+            if (query.isNotBlank() && rows.all { it.games.isEmpty() }) {
+                Text(
+                    stringResource(R.string.search_none),
+                    style = AcTheme.type.body,
+                    color = AcTheme.colors.textSecondary,
+                    modifier = Modifier.padding(start = 24.dp, top = 16.dp),
+                )
+            }
             Spacer(Modifier.height(12.dp))
             val rowSpec = LocalBringIntoViewSpec.current
             val headingPx = with(LocalDensity.current) { ROW_HEADING.toPx() }
@@ -117,7 +174,7 @@ fun LibraryScreen(
                     Modifier.weight(1f),
                     contentPadding = PaddingValues(bottom = 16.dp),
                 ) {
-                    items(rows, key = { it.key }) { row ->
+                    items(rows.filter { it.games.isNotEmpty() }, key = { it.key }) { row ->
                         // Dentro da fileira (horizontal), o comportamento padrão.
                         CompositionLocalProvider(LocalBringIntoViewSpec provides rowSpec) {
                             GameRowView(
@@ -154,7 +211,7 @@ private fun HeroArt(game: Game?, modifier: Modifier = Modifier) {
                 drawRect(Brush.verticalGradient(0.45f to Color.Transparent, 1f to bg))
             },
     ) { g ->
-        if (g != null) GeneratedArt(g.title, Modifier.fillMaxSize())
+        if (g != null) CoverImage(g.cover, g.title, Modifier.fillMaxSize())
     }
 }
 
@@ -164,10 +221,15 @@ private fun HeroInfo(
     core: CoreInfo?,
     onPlay: () -> Unit,
     onDetails: () -> Unit,
+    onSearch: () -> Unit,
     primaryFocus: FocusRequester?,
     modifier: Modifier = Modifier,
 ) {
-    if (game == null) return
+    if (game == null) {
+        // Busca sem resultado: o botão de buscar continua pra fechar.
+        AcButton(stringResource(R.string.action_search), onClick = onSearch, modifier = modifier)
+        return
+    }
     val c = AcTheme.colors
     Column(modifier.fillMaxWidth(0.6f)) {
         AnimatedContent(
@@ -183,7 +245,13 @@ private fun HeroInfo(
                     color = c.textSecondary,
                 )
                 Spacer(Modifier.height(4.dp))
-                Text(g.title, style = AcTheme.type.display, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    (if (g.favorite) "★ " else "") + g.title,
+                    style = AcTheme.type.display,
+                    color = c.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     core?.label ?: stringResource(R.string.hero_core_missing),
@@ -202,6 +270,7 @@ private fun HeroInfo(
                 focusRequester = primaryFocus,
             )
             AcButton(stringResource(R.string.action_details), onClick = onDetails, icon = AcIcons.Info)
+            AcButton(stringResource(R.string.action_search), onClick = onSearch)
         }
     }
 }
@@ -264,6 +333,7 @@ private fun GameTile(
                 seed = game.title,
                 consoleLabel = Consoles.get(game.console).shortName,
                 modifier = Modifier.size(TILE_W, TILE_H).clip(shape),
+                image = game.cover,
             )
         }
         Spacer(Modifier.height(10.dp))

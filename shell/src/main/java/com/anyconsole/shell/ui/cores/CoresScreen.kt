@@ -87,6 +87,7 @@ fun CoresScreen(cores: List<CoreInfo>, onRescan: () -> Unit, modifier: Modifier 
         }
         items(cores, key = { it.id }) { CoreCard(it, onRemove = { id -> store?.remove(id) }) }
         if (store != null) coreStoreItems(store)
+        item(span = { GridItemSpan(maxLineSpan) }) { BiosCard(cores) }
         item(span = { GridItemSpan(maxLineSpan) }) { AboutCores() }
     }
 }

@@ -1,6 +1,15 @@
 package com.anyconsole.shell.ui.components
 
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -43,10 +52,29 @@ fun GeneratedArt(seed: String, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * A capa de verdade ([path], um arquivo em `files/covers`), lida fora da
+ * interface; enquanto lê, ou sem capa, a gerada.
+ */
 @Composable
-fun CoverArt(seed: String, consoleLabel: String, modifier: Modifier = Modifier) {
+fun CoverImage(path: String?, seed: String, modifier: Modifier = Modifier) {
+    val image by produceState<ImageBitmap?>(null, path) {
+        value = path?.let { p ->
+            withContext(Dispatchers.IO) { runCatching { BitmapFactory.decodeFile(p)?.asImageBitmap() }.getOrNull() }
+        }
+    }
+    val img = image
+    if (img != null) {
+        Image(img, contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
+    } else {
+        GeneratedArt(seed, modifier)
+    }
+}
+
+@Composable
+fun CoverArt(seed: String, consoleLabel: String, modifier: Modifier = Modifier, image: String? = null) {
     Box(modifier) {
-        GeneratedArt(seed, Modifier.fillMaxSize())
+        CoverImage(image, seed, Modifier.fillMaxSize())
         Text(
             consoleLabel,
             style = AcTheme.type.overline,

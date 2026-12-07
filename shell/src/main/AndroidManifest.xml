@@ -3,6 +3,8 @@
 
     <!-- Vibração que o jogo pede (ICore.getRumble), no celular ou no controle. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Capas dos jogos (thumbnails.libretro.com) e conquistas (RetroAchievements). -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Android 11+: sem isto o shell não enxerga os APKs dos cores. -->
     <queries>

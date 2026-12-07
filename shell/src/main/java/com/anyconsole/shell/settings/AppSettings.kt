@@ -155,6 +155,11 @@ class AppSettings(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean("hotkeys", true)
         set(v) = prefs.edit().putBoolean("hotkeys", v).apply()
 
+    /** Baixar capas que faltam do acervo do libretro ([com.anyconsole.shell.library.Covers]). */
+    var autoCovers: Boolean
+        get() = prefs.getBoolean("auto_covers", false)
+        set(v) = prefs.edit().putBoolean("auto_covers", v).apply()
+
     /** Salvar ao sair e continuar de onde parou ao abrir o jogo. */
     var autoSave: Boolean
         get() = prefs.getBoolean("auto_save", true)

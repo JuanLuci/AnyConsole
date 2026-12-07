@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -38,6 +39,9 @@ import com.anyconsole.shell.game.PadMapping
 import com.anyconsole.shell.game.padLabel
 import com.anyconsole.shell.library.Consoles
 import com.anyconsole.shell.library.Game
+import com.anyconsole.shell.library.GameLibrary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import com.anyconsole.shell.touch.TouchSettings
 import com.anyconsole.shell.ui.appearance.ThemeScreen
 import com.anyconsole.shell.ui.components.AcButton
@@ -84,6 +88,8 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
     val pad = remember { PadMapping(context) }
     var view by remember { mutableStateOf(settings.view) }
     var autoHide by remember { mutableStateOf(settings.autoHideTouch) }
+    var autoCovers by remember { mutableStateOf(settings.autoCovers) }
+    val coverScope = rememberCoroutineScope()
     var showFps by remember { mutableStateOf(settings.showFps) }
     var rumble by remember { mutableStateOf(settings.rumble) }
     var rewind by remember { mutableStateOf(settings.rewind) }
@@ -155,6 +161,20 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
                             Text(theme.state.value.active.name, style = AcTheme.type.label, color = c.textSecondary)
                         }
                         AcButton(stringResource(R.string.settings_open), icon = AcIcons.Palette, onClick = { showTheme = true })
+                    }
+                }
+                item(key = "library") { SectionTitle(stringResource(R.string.settings_library)) }
+                item(key = "covers") {
+                    Setting(
+                        stringResource(R.string.settings_auto_covers),
+                        stringResource(if (autoCovers) R.string.options_on else R.string.options_off),
+                        detail = stringResource(R.string.settings_auto_covers_hint),
+                    ) {
+                        settings.autoCovers = !settings.autoCovers
+                        autoCovers = settings.autoCovers
+                        if (autoCovers) {
+                            coverScope.launch(Dispatchers.IO) { runCatching { GameLibrary.get(context).fetchCovers(games) } }
+                        }
                     }
                 }
                 item(key = "image") { SectionTitle(stringResource(R.string.settings_image)) }

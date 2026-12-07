@@ -16,6 +16,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -28,6 +32,7 @@ import com.anyconsole.shell.R
 import com.anyconsole.shell.library.Consoles
 import com.anyconsole.shell.library.Game
 import com.anyconsole.shell.library.Importer
+import com.anyconsole.shell.ui.appearance.AcTextField
 import com.anyconsole.shell.ui.components.AcButton
 import com.anyconsole.shell.ui.components.AcButtonStyle
 import com.anyconsole.shell.ui.components.AcDialog
@@ -46,9 +51,24 @@ fun GameDetailsDialog(
     onFromStart: () -> Unit,
     onRemove: () -> Unit,
     onDismiss: () -> Unit,
+    onFavorite: () -> Unit = {},
+    onRename: (String) -> Unit = {},
+    onPickCover: () -> Unit = {},
+    onFetchCover: () -> Unit = {},
+    onClearCover: () -> Unit = {},
+    onShortcut: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    AcDialog(title = game.title, onDismiss = onDismiss) {
+    var renaming by remember(game.id) { mutableStateOf(false) }
+    var name by remember(game.id) { mutableStateOf(game.title) }
+    AcDialog(title = (if (game.favorite) "★ " else "") + game.title, onDismiss = onDismiss) {
+        if (renaming) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                AcTextField(name, { name = it }, Modifier.weight(1f), placeholder = game.fileName)
+                AcButton(stringResource(R.string.action_save), onClick = { onRename(name); renaming = false }, style = AcButtonStyle.Primary)
+            }
+            Spacer(Modifier.height(12.dp))
+        }
         InfoLine(stringResource(R.string.details_file), game.fileName)
         InfoLine(stringResource(R.string.details_console), Consoles.get(game.console).fullName)
         InfoLine(
@@ -68,6 +88,18 @@ fun GameDetailsDialog(
             AcButton(stringResource(R.string.action_close), onClick = onDismiss)
             Spacer(Modifier.weight(1f))
             AcButton(stringResource(R.string.action_remove), onClick = onRemove, icon = AcIcons.Trash, style = AcButtonStyle.Danger)
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            AcButton(stringResource(if (game.favorite) R.string.action_unfavorite else R.string.action_favorite), onClick = onFavorite)
+            AcButton(stringResource(R.string.action_rename), onClick = { name = game.title; renaming = !renaming })
+            AcButton(stringResource(R.string.action_shortcut), onClick = onShortcut)
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            AcButton(stringResource(R.string.action_pick_cover), onClick = onPickCover)
+            AcButton(stringResource(R.string.action_fetch_cover), onClick = onFetchCover)
+            if (game.cover != null) AcButton(stringResource(R.string.action_clear_cover), onClick = onClearCover)
         }
     }
 }

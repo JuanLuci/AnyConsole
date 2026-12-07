@@ -27,6 +27,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,6 +49,7 @@ import com.anyconsole.shell.CoreRegistry
 import com.anyconsole.shell.GameActivity
 import com.anyconsole.shell.game.SaveStates
 import com.anyconsole.shell.R
+import com.anyconsole.shell.library.BiosVault
 import com.anyconsole.shell.library.CoreMatch
 import com.anyconsole.shell.library.Game
 import com.anyconsole.shell.library.GameLibrary
@@ -68,17 +70,25 @@ import com.anyconsole.shell.ui.library.GameDetailsDialog
 import com.anyconsole.shell.ui.library.ImportProgressBar
 import com.anyconsole.shell.ui.library.LibraryScreen
 import com.anyconsole.shell.ui.library.Selection
+import com.anyconsole.shell.ui.library.Shortcuts
 import com.anyconsole.shell.ui.theme.AcMotion
 import com.anyconsole.shell.ui.theme.AcTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class Destination { Library, Cores, Settings }
 
 /** Jogo escolhido que mais de um core abre: espera o usuário escolher. */
 private data class PendingAdd(val uri: Uri, val fileName: String, val extras: List<Uri>, val candidates: List<CoreInfo>)
 
+/**
+ * [launchGame]: id de um jogo pra abrir assim que os cores forem lidos (atalho
+ * da tela inicial); [onLaunched] avisa que já foi.
+ */
 @Composable
-fun AppRoot() {
+fun AppRoot(launchGame: String? = null, onLaunched: () -> Unit = {}) {
     val context = LocalContext.current
     val library = remember { GameLibrary.get(context) }
     val games by library.games.collectAsState()
@@ -89,6 +99,14 @@ fun AppRoot() {
     LifecycleResumeEffect(Unit) {
         cores = CoreRegistry.query(context)
         onPauseOrDispose { }
+    }
+
+    // BIOS guardadas vão pros cores instalados depois delas.
+    val strBiosSynced = stringResource(R.string.bios_synced)
+    LaunchedEffect(cores) {
+        if (cores.isEmpty()) return@LaunchedEffect
+        val done = withContext(Dispatchers.IO) { runCatching { BiosVault.get(context).sync(cores) }.getOrDefault(emptyList()) }
+        if (done.isNotEmpty()) toast.show(strBiosSynced.format(done.joinToString(" · ")))
     }
 
     var destination by rememberSaveable { mutableStateOf(Destination.Library) }
@@ -154,6 +172,45 @@ fun AppRoot() {
 
     fun launch(game: Game) = launch(game, resume = true)
 
+    // Atalho da tela inicial: abre o jogo quando os cores estiverem lidos.
+    val strShortcutGone = stringResource(R.string.shortcut_gone)
+    LaunchedEffect(launchGame, cores) {
+        val id = launchGame ?: return@LaunchedEffect
+        if (cores.isEmpty()) return@LaunchedEffect
+        val game = games.firstOrNull { it.id == id }
+        if (game != null) launch(game) else toast.show(strShortcutGone)
+        onLaunched()
+    }
+
+    var query by rememberSaveable { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val strCoverNone = stringResource(R.string.cover_none)
+    val strCoverBad = stringResource(R.string.cover_bad)
+    val strShortcutNo = stringResource(R.string.shortcut_unsupported)
+    // Capa escolhida pelo usuário pro jogo dos detalhes.
+    var coverFor by rememberSaveable { mutableStateOf<String?>(null) }
+    val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val game = games.firstOrNull { it.id == coverFor }
+        coverFor = null
+        if (uri == null || game == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { library.setCover(game, uri) }
+            if (!ok) toast.show(strCoverBad)
+        }
+    }
+    fun fetchCover(game: Game) {
+        scope.launch {
+            val found = withContext(Dispatchers.IO) { library.fetchCovers(listOf(game), force = true) }
+            if (found == 0) toast.show(strCoverNone)
+        }
+    }
+    // Capas automáticas (opção): uma tentativa por jogo, sem travar a tela.
+    val autoCovers = remember { com.anyconsole.shell.settings.AppSettings(context) }.autoCovers
+    LaunchedEffect(games.size, autoCovers) {
+        if (!autoCovers) return@LaunchedEffect
+        withContext(Dispatchers.IO) { runCatching { library.fetchCovers(games) } }
+    }
+
     BackHandler(enabled = destination != Destination.Library) { destination = Destination.Library }
 
     Box(
@@ -204,6 +261,8 @@ fun AppRoot() {
                             onLaunch = ::launch,
                             onDetails = { detailsFor = it.id },
                             primaryFocus = primaryFocus,
+                            query = query,
+                            onQuery = { query = it },
                         )
                         cores.isEmpty() -> NoCoresState(
                             onRescan = { cores = CoreRegistry.query(context) },
@@ -263,6 +322,15 @@ fun AppRoot() {
                 toast.show(strRemoved.format(game.title))
             },
             onDismiss = { detailsFor = null },
+            onFavorite = { library.setFavorite(game, !game.favorite) },
+            onRename = { library.rename(game, it) },
+            onPickCover = {
+                coverFor = game.id
+                runCatching { pickCover.launch(arrayOf("image/*")) }
+            },
+            onFetchCover = { fetchCover(game) },
+            onClearCover = { library.setCover(game, null as ByteArray?) },
+            onShortcut = { if (!Shortcuts.pin(context, game)) toast.show(strShortcutNo) },
         )
     }
 

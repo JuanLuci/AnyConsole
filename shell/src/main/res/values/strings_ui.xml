@@ -15,6 +15,22 @@
     <string name="action_rescan">Check again</string>
     <string name="action_app_info">App info</string>
 
+    <string name="row_favorites">Favorites</string>
+    <string name="row_results">Results for “%1$s”</string>
+    <string name="search_hint">Search by name, file or console</string>
+    <string name="search_none">No game found.</string>
+    <string name="action_search">Search</string>
+    <string name="action_favorite">Favorite</string>
+    <string name="action_unfavorite">Unfavorite</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_shortcut">Home screen shortcut</string>
+    <string name="action_pick_cover">Choose cover</string>
+    <string name="action_fetch_cover">Download cover</string>
+    <string name="action_clear_cover">Remove cover</string>
+    <string name="cover_none">No cover found for this game.</string>
+    <string name="cover_bad">That file is not an image.</string>
+    <string name="shortcut_unsupported">Your launcher does not accept shortcuts.</string>
+    <string name="shortcut_gone">That game is no longer in the library.</string>
     <string name="row_recent">Recently played</string>
     <string name="hero_never_played">Not played yet</string>
     <string name="hero_played">Played %1$s</string>
@@ -116,7 +132,16 @@
     <string name="import_nothing_in_archive">Nothing your cores open in %1$s.</string>
     <string name="import_no_space">Not enough space to extract %1$s: it needs %2$s and %3$s is free.</string>
     <string name="import_bios_installed">%1$s BIOS installed: %2$s</string>
-    <string name="import_bios_no_core">That is a %1$s BIOS, but no core for it is installed.</string>
+    <string name="bios_title">BIOS</string>
+    <string name="bios_hint">Add BIOS files with Add (single file, folder or .zip). They are kept in the app and go to every core you install later.</string>
+    <string name="bios_missing">No BIOS yet for: %1$s (games do not start without it)</string>
+    <string name="bios_empty">No BIOS kept yet.</string>
+    <string name="bios_no_core">No installed core uses it</string>
+    <string name="bios_cores">Cores that use it: %1$d</string>
+    <string name="bios_sync">Install where missing</string>
+    <string name="bios_synced">BIOS installed: %1$s</string>
+    <string name="bios_nothing">Every core already has it.</string>
+    <string name="import_bios_no_core">%1$s BIOS kept: it goes to its core when you install one.</string>
     <string name="import_bios_failed">Could not install the %1$s BIOS.</string>
     <string name="import_failed">Could not add: %1$s</string>
 </resources>

@@ -24,6 +24,9 @@
     <string name="settings_sound">Sound</string>
     <string name="sound_on">On</string>
     <string name="sound_off">Off</string>
+    <string name="settings_library">Library</string>
+    <string name="settings_auto_covers">Download covers</string>
+    <string name="settings_auto_covers_hint">From thumbnails.libretro.com, by the game file name. Each game is tried once; Download cover in the game details tries again.</string>
     <string name="settings_autohide">Hide when a controller is used</string>
     <string name="settings_games_hint">Each game can change image, sound and core options. In the game menu, “This game only” does the same.</string>
     <string name="settings_games_empty">No games in the library yet.</string>

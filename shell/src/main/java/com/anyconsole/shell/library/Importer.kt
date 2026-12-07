@@ -3,16 +3,13 @@ package com.anyconsole.shell.library
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Bundle
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.util.Log
 import com.anyconsole.core.AppFilesProvider
-import com.anyconsole.core.CoreFilesBridge
 import com.anyconsole.shell.CoreInfo
 import com.anyconsole.shell.CoreRegistry
 import com.anyconsole.shell.R
-import com.anyconsole.shell.store.CoreStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -273,63 +270,21 @@ class Importer private constructor(context: Context) {
         val realSize = if (size >= 0) size else bytes.size.toLong()
         if (bytes.size.toLong() != realSize) return false
         val match = Bios.identify(name, realSize, bytes) ?: return false
+        // Fica guardada: um core do console instalado depois recebe sozinho.
+        val vault = BiosVault.get(app)
+        runCatching { vault.keep(match, bytes) }.onFailure { Log.w(TAG, "Não guardou a BIOS ${match.path}", it) }
         val targets = CoreRegistry.query(app).filter { it.console in match.consoles }
         if (targets.isEmpty()) {
             batch.notes += app.getString(R.string.import_bios_no_core, match.console)
             return true
         }
-        val done = ArrayList<String>()
-        var wroteShared = false
-        for (core in targets) {
-            val ok = runCatching {
-                if (core.runtimeId != null) {
-                    // Cores baixados dividem uma pasta system só.
-                    if (!wroteShared) {
-                        File(CoreStore.systemDir(app), match.path).apply { parentFile?.mkdirs() }.writeBytes(bytes)
-                        wroteShared = true
-                    }
-                } else {
-                    writeToPlugin(core.packageName, match.path, bytes)
-                }
-            }.onFailure { Log.w(TAG, "BIOS ${match.path} em ${core.label}", it) }.isSuccess
-            if (ok) done += core.label.removePrefix("AnyConsole ")
-        }
+        val done = vault.install(match.path, bytes, targets)
         batch.notes += if (done.isEmpty()) {
             app.getString(R.string.import_bios_failed, match.console)
         } else {
             app.getString(R.string.import_bios_installed, match.console, done.distinct().joinToString(", "))
         }
         return true
-    }
-
-    /** Grava em `system/<path>` de um plugin, pelo [CoreFilesBridge] dele. */
-    private fun writeToPlugin(pkg: String, path: String, bytes: ByteArray) {
-        val resolver = app.contentResolver
-        val authority = CoreFilesBridge.authority(pkg)
-        fun uri(id: String, children: Boolean = false) = Uri.Builder().scheme("content").authority(authority).path(id)
-            .apply { if (children) appendQueryParameter("children", "1") }.build()
-
-        var dir = "${AppFilesProvider.ROOT_ID}/system"
-        for (part in path.split('/').dropLast(1)) {
-            val exists = resolver.query(uri(dir, children = true), null, null, null, null)?.use { c ->
-                var found = false
-                while (c.moveToNext()) if (c.getString(1) == part && c.getInt(2) == 1) found = true
-                found
-            } ?: throw java.io.FileNotFoundException("o core $pkg não respondeu")
-            dir = if (exists) {
-                "$dir/$part"
-            } else {
-                val extras = Bundle().apply {
-                    putString(CoreFilesBridge.EXTRA_NAME, part)
-                    putBoolean(CoreFilesBridge.EXTRA_DIR, true)
-                }
-                resolver.call(Uri.parse("content://$authority"), CoreFilesBridge.CREATE, dir, extras)
-                    ?.getString(CoreFilesBridge.EXTRA_ID) ?: throw java.io.FileNotFoundException("não deu pra criar $part")
-            }
-        }
-        val file = "$dir/${path.substringAfterLast('/')}"
-        resolver.openOutputStream(uri(file), "wt")?.use { it.write(bytes) }
-            ?: throw java.io.FileNotFoundException("não deu pra gravar $file")
     }
 
     // ---- Jogos ----

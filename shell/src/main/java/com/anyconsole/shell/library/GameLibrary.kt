@@ -22,6 +22,9 @@ data class Game(
     val lastPlayedAt: Long? = null,
     /** Outros arquivos do jogo (trilhas de um .cue, discos de um .m3u). */
     val extras: List<Uri> = emptyList(),
+    val favorite: Boolean = false,
+    /** Caminho da capa (escolhida ou baixada), em `files/covers`; null: a gerada. */
+    val cover: String? = null,
 ) {
     val id: String get() = uri.toString()
     val extension: String get() = fileName.substringAfterLast('.', "").lowercase()
@@ -59,12 +62,17 @@ class GameLibrary private constructor(context: Context) {
             addedAt = System.currentTimeMillis(),
             extras = extras,
         )
-        update { list -> list.filterNot { it.id == game.id } + game }
-        return game
+        // Adicionado de novo: fica com o nome, a capa e o favorito que tinha.
+        val kept = _games.value.firstOrNull { it.id == game.id }
+            ?.let { old -> game.copy(title = old.title, favorite = old.favorite, cover = old.cover, lastPlayedAt = old.lastPlayedAt) }
+            ?: game
+        update { list -> list.filterNot { it.id == kept.id } + kept }
+        return kept
     }
 
     fun remove(game: Game) {
         update { list -> list.filterNot { it.id == game.id } }
+        game.cover?.let { java.io.File(it).delete() }
         for (u in listOf(game.uri) + game.extras) {
             try {
                 app.contentResolver.releasePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -72,6 +80,77 @@ class GameLibrary private constructor(context: Context) {
                 // já não tinha
             }
         }
+    }
+
+    fun setFavorite(game: Game, on: Boolean) = update { list -> list.map { if (it.id == game.id) it.copy(favorite = on) else it } }
+
+    /** Nome que aparece na biblioteca; vazio volta pro do arquivo. */
+    fun rename(game: Game, title: String) {
+        val t = title.trim().ifEmpty { cleanTitle(game.fileName) }
+        update { list -> list.map { if (it.id == game.id) it.copy(title = t) else it } }
+    }
+
+    /**
+     * Troca a capa do jogo pela imagem [bytes] (reduzida pra caber em
+     * [COVER_MAX] px); null volta pra gerada. false: não é uma imagem.
+     */
+    fun setCover(game: Game, bytes: ByteArray?): Boolean {
+        val dir = java.io.File(app.filesDir, "covers").apply { mkdirs() }
+        val old = _games.value.firstOrNull { it.id == game.id }?.cover
+        var path: String? = null
+        if (bytes != null) {
+            val bitmap = decodeScaled(bytes) ?: return false
+            // Nome novo a cada troca: quem mostra a capa vê que mudou.
+            val file = java.io.File(dir, "${coverKey(game)}-${System.currentTimeMillis()}.jpg")
+            val ok = runCatching {
+                file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
+            }.getOrDefault(false)
+            bitmap.recycle()
+            if (!ok) return false
+            path = file.path
+        }
+        update { list -> list.map { if (it.id == game.id) it.copy(cover = path) else it } }
+        old?.let { java.io.File(it).delete() }
+        return true
+    }
+
+    /** A capa de um arquivo de imagem escolhido pelo usuário. */
+    fun setCover(game: Game, image: Uri): Boolean {
+        val bytes = runCatching { app.contentResolver.openInputStream(image)?.use { Importer.readUpTo(it, 32L * 1024 * 1024) } }.getOrNull()
+            ?: return false
+        return setCover(game, bytes)
+    }
+
+    private fun coverKey(game: Game): String =
+        java.security.MessageDigest.getInstance("SHA-1").digest(game.id.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
+
+    private fun decodeScaled(bytes: ByteArray): android.graphics.Bitmap? {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= COVER_MAX) sample *= 2
+        val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+        return android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    }
+
+    /**
+     * Baixa as capas que faltam ([Covers]), uma tentativa por jogo (a
+     * segunda só com [force]). Bloqueia: chamar fora da interface. Devolve
+     * quantas achou.
+     */
+    fun fetchCovers(games: List<Game>, force: Boolean = false): Int {
+        val tried = prefs.getStringSet(KEY_TRIED, emptySet()).orEmpty().toMutableSet()
+        var found = 0
+        for (g in games) {
+            if (g.cover != null && !force) continue
+            if (!force && g.id in tried) continue
+            val bytes = Covers.fetch(g.console, g.fileName, g.title)
+            tried += g.id
+            prefs.edit().putStringSet(KEY_TRIED, HashSet(tried)).apply()
+            if (bytes != null && setCover(g, bytes)) found++
+        }
+        return found
     }
 
     fun markPlayed(game: Game) {
@@ -176,6 +255,8 @@ class GameLibrary private constructor(context: Context) {
                     lastPlayedAt = if (o.has("lastPlayedAt")) o.getLong("lastPlayedAt") else null,
                     extras = o.optJSONArray("extras")?.let { a -> (0 until a.length()).map { Uri.parse(a.getString(it)) } }
                         ?: emptyList(),
+                    favorite = o.optBoolean("favorite"),
+                    cover = o.optString("cover").takeIf { it.isNotEmpty() && java.io.File(it).isFile },
                 )
             }
         } catch (e: org.json.JSONException) {
@@ -195,7 +276,9 @@ class GameLibrary private constructor(context: Context) {
                     .put("coreId", g.coreId)
                     .put("addedAt", g.addedAt)
                     .apply { g.lastPlayedAt?.let { put("lastPlayedAt", it) } }
-                    .apply { if (g.extras.isNotEmpty()) put("extras", JSONArray(g.extras.map { it.toString() })) },
+                    .apply { if (g.extras.isNotEmpty()) put("extras", JSONArray(g.extras.map { it.toString() })) }
+                    .apply { if (g.favorite) put("favorite", true) }
+                    .apply { g.cover?.let { put("cover", it) } },
             )
         }
         prefs.edit().putString(KEY, arr.toString()).apply()
@@ -203,6 +286,10 @@ class GameLibrary private constructor(context: Context) {
 
     companion object {
         private const val KEY = "games"
+        /** Jogos que já tentaram baixar capa. */
+        private const val KEY_TRIED = "covers_tried"
+        /** Lado maior da capa guardada. */
+        private const val COVER_MAX = 512
         /** Folhas de verdade têm poucos KB; um "cue" de MBs não é folha. */
         private const val MAX_SHEET = 256 * 1024
 

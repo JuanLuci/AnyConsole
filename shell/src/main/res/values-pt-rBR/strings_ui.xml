@@ -14,6 +14,22 @@
     <string name="action_rescan">Procurar de novo</string>
     <string name="action_app_info">Informações do app</string>
 
+    <string name="row_favorites">Favoritos</string>
+    <string name="row_results">Resultados pra “%1$s”</string>
+    <string name="search_hint">Busque por nome, arquivo ou console</string>
+    <string name="search_none">Nenhum jogo encontrado.</string>
+    <string name="action_search">Buscar</string>
+    <string name="action_favorite">Favoritar</string>
+    <string name="action_unfavorite">Tirar dos favoritos</string>
+    <string name="action_rename">Renomear</string>
+    <string name="action_shortcut">Atalho na tela inicial</string>
+    <string name="action_pick_cover">Escolher capa</string>
+    <string name="action_fetch_cover">Baixar capa</string>
+    <string name="action_clear_cover">Tirar capa</string>
+    <string name="cover_none">Não achei capa pra este jogo.</string>
+    <string name="cover_bad">Esse arquivo não é uma imagem.</string>
+    <string name="shortcut_unsupported">O seu launcher não aceita atalhos.</string>
+    <string name="shortcut_gone">Esse jogo não está mais na biblioteca.</string>
     <string name="row_recent">Jogados recentemente</string>
     <string name="hero_never_played">Ainda não jogado</string>
     <string name="hero_played">Jogado %1$s</string>
@@ -114,7 +130,16 @@
     <string name="import_nothing_in_archive">Nada que seus cores abrem em %1$s.</string>
     <string name="import_no_space">Sem espaço pra extrair %1$s: precisa de %2$s e há %3$s livres.</string>
     <string name="import_bios_installed">BIOS do %1$s instalada: %2$s</string>
-    <string name="import_bios_no_core">É uma BIOS de %1$s, mas nenhum core dele está instalado.</string>
+    <string name="bios_title">BIOS</string>
+    <string name="bios_hint">Adicione BIOS pelo Adicionar (arquivo solto, pasta ou .zip). Elas ficam guardadas no app e vão sozinhas pros cores que você instalar depois.</string>
+    <string name="bios_missing">Ainda sem BIOS: %1$s (os jogos não abrem sem ela)</string>
+    <string name="bios_empty">Nenhuma BIOS guardada.</string>
+    <string name="bios_no_core">Nenhum core instalado usa</string>
+    <string name="bios_cores">Cores que usam: %1$d</string>
+    <string name="bios_sync">Instalar onde falta</string>
+    <string name="bios_synced">BIOS instalada: %1$s</string>
+    <string name="bios_nothing">Todos os cores já têm.</string>
+    <string name="import_bios_no_core">BIOS de %1$s guardada: vai pro core dele quando você instalar um.</string>
     <string name="import_bios_failed">Não deu pra instalar a BIOS do %1$s.</string>
     <string name="import_failed">Não deu pra adicionar: %1$s</string>
 </resources>

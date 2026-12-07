@@ -24,6 +24,9 @@
     <string name="settings_sound">Som</string>
     <string name="sound_on">Ligado</string>
     <string name="sound_off">Desligado</string>
+    <string name="settings_library">Biblioteca</string>
+    <string name="settings_auto_covers">Baixar capas</string>
+    <string name="settings_auto_covers_hint">De thumbnails.libretro.com, pelo nome do arquivo do jogo. Cada jogo tenta uma vez; Baixar capa nos detalhes tenta de novo.</string>
     <string name="settings_autohide">Esconder ao usar controle físico</string>
     <string name="settings_games_hint">Cada jogo pode mudar imagem, som e opções do core. No menu do jogo, “Só este jogo” faz o mesmo.</string>
     <string name="settings_games_empty">Nenhum jogo na biblioteca ainda.</string>
