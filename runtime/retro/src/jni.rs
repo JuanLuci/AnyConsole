@@ -191,6 +191,16 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_getOptions(e
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_getStats(env: *mut JNIEnv, _: jclass) -> jstring {
+    let text: Vec<u16> = host::stats_json().encode_utf16().collect();
+    // SAFETY: env válido durante a chamada; o buffer vive até o fim dela.
+    unsafe {
+        let Some(new) = (**env).NewString else { return core::ptr::null_mut() };
+        new(env, text.as_ptr(), text.len() as i32)
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_anyconsole_retro_RetroNative_unload(_: *mut JNIEnv, _: jclass) {
     host::unload();
 }

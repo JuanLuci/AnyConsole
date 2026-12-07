@@ -186,8 +186,9 @@ pacote de terceiro ainda não existe.
    `ANativeWindow`). Chega `null` quando a tela some (app em segundo plano,
    menu); o core para de desenhar e solta a anterior.
 8. Durante o jogo: `saveStateTo`/`loadStateFrom` (por arquivo, sem limite de
-   tamanho), `reset()`, `getOptions()` (JSON pro menu do app) e mais
-   `setOption`.
+   tamanho), `reset()`, `getOptions()` (JSON pro menu do app), mais
+   `setOption` e, a cada segundo com o contador de FPS ligado, `getStats()`
+   (frames emulados, frames novos na tela e a taxa nativa do console).
 
 O áudio é do core (AAudio, Oboe, `AudioTrack`); o shell não mexe.
 

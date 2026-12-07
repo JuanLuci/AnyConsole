@@ -38,4 +38,7 @@ internal object RetroNative {
 
     /** Variáveis que o core declarou, em JSON (ver ICore.getOptions). */
     @JvmStatic external fun getOptions(): String
+
+    /** Contadores da sessão em JSON (ver ICore.getStats). */
+    @JvmStatic external fun getStats(): String
 }

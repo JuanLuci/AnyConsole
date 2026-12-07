@@ -173,6 +173,11 @@ abstract class LibretroCoreService : Service() {
             return RetroNative.getOptions()
         }
 
+        override fun getStats(): String {
+            caller.enforce()
+            return RetroNative.getStats()
+        }
+
         override fun saveStateTo(file: ParcelFileDescriptor?): Boolean {
             caller.enforce()
             requireNotNull(file) { "arquivo ausente" }

@@ -16,6 +16,15 @@
     <string name="menu_reset_done">Game reset</string>
     <string name="menu_options">Options</string>
     <string name="menu_back">Back</string>
+    <string name="menu_confirm_save_title">Overwrite slot %1$d?</string>
+    <string name="menu_confirm_save_body">The state saved on %1$s will be replaced.</string>
+    <string name="menu_confirm_save">Overwrite</string>
+    <string name="menu_confirm_load_title">Load slot %1$d?</string>
+    <string name="menu_confirm_load_body">The game goes back to %1$s. Anything you played since then and didn’t save will be lost.</string>
+    <string name="menu_confirm_load">Load</string>
+    <string name="options_fps">FPS counter</string>
+    <string name="options_fps_on">On</string>
+    <string name="options_fps_off">Off</string>
     <string name="options_touch">On-screen controls</string>
     <string name="options_opacity">Opacity</string>
     <string name="options_haptics">Vibration</string>

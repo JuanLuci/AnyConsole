@@ -91,6 +91,12 @@ class TestPatternService : Service() {
             caller.enforce()
             return "[]"
         }
+
+        // Só os frames desenhados: o padrão não tem taxa nativa.
+        override fun getStats(): String {
+            caller.enforce()
+            return "{\"frames\":${renderer.frame}}"
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder = binder

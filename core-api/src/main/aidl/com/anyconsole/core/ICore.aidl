@@ -15,7 +15,7 @@ import android.view.Surface;
 interface ICore {
     // ---- Constantes compartilhadas (geradas pra Java, Kotlin e C++/NDK) ----
 
-    const int API_VERSION = 6;
+    const int API_VERSION = 7;
 
     const String ACTION = "com.anyconsole.CORE";
 
@@ -135,4 +135,15 @@ interface ICore {
     boolean saveStateTo(in ParcelFileDescriptor file);
     // Lê o estado de `file` (aberto pra leitura). False se o core recusou.
     boolean loadStateFrom(in ParcelFileDescriptor file);
+
+    // ---- API_VERSION 7 ----
+
+    // Contadores desde o loadGame, pro contador de FPS do shell, que lê de
+    // tempos em tempos e divide a diferença pelo tempo. JSON:
+    //   {"runs": N, "frames": N, "fps": 59.94}
+    //   runs   frames emulados (retro_run)
+    //   frames frames novos entregues à tela (sem os repetidos)
+    //   fps    taxa nativa do console; runs/s dividido por ela é a velocidade
+    // Campo que o core não conhece fica de fora; "{}" sem jogo.
+    String getStats();
 }

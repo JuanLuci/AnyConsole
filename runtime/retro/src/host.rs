@@ -18,7 +18,7 @@ use core::ffi::{CStr, c_int, c_uint, c_void};
 use std::ffi::CString;
 use std::os::fd::FromRawFd;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::*};
 use std::sync::{Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -267,6 +267,11 @@ static SESSION: Mutex<Option<Session>> = Mutex::new(None);
 static EXTRAS: Mutex<Vec<(String, std::fs::File)>> = Mutex::new(Vec::new());
 static THREAD: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 static RUNNING: AtomicBool = AtomicBool::new(false);
+// Contadores da sessão pro getStats (contador de FPS do shell).
+static RUNS: AtomicU64 = AtomicU64::new(0);
+static FRAMES: AtomicU64 = AtomicU64::new(0);
+/// Taxa nativa do console (bits de f64), atualizada a cada frame.
+static TARGET_FPS: AtomicU64 = AtomicU64::new(0);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -389,6 +394,8 @@ pub fn load(
         *lock(&SESSION) = Some(session);
     }
 
+    RUNS.store(0, Relaxed);
+    FRAMES.store(0, Relaxed);
     RUNNING.store(true, Release);
     *lock(&THREAD) = Some(
         std::thread::Builder::new()
@@ -470,6 +477,19 @@ pub fn options_json() -> String {
     with_options(|o| o.describe())
 }
 
+/// Contadores da sessão, em JSON (ver ICore.getStats). Sem lock: só atômicos.
+pub fn stats_json() -> String {
+    if !RUNNING.load(Acquire) {
+        return "{}".into();
+    }
+    let fps = f64::from_bits(TARGET_FPS.load(Relaxed));
+    let mut out = format!(r#"{{"runs":{},"frames":{}"#, RUNS.load(Relaxed), FRAMES.load(Relaxed));
+    if fps.is_finite() && fps > 0.0 {
+        out += &format!(r#","fps":{fps:.4}"#);
+    }
+    out + "}"
+}
+
 /// Reinicia o jogo (o botão de reset do console). Entre frames, com o lock da sessão.
 pub fn reset() -> bool {
     let guard = lock(&SESSION);
@@ -525,6 +545,8 @@ fn emu_loop() {
             unsafe { (s.lib.run)() };
             s.av.timing.fps
         };
+        RUNS.fetch_add(1, Relaxed);
+        TARGET_FPS.store(fps.to_bits(), Relaxed);
         if let Some(hw) = hw.as_mut() {
             // Com o lock da janela: o shell não troca a Surface no meio do desenho.
             let view = with_options(|o| o.view);
@@ -632,6 +654,7 @@ unsafe extern "C" fn video_refresh(data: *const c_void, width: c_uint, height: c
     if data.is_null() {
         return;
     }
+    FRAMES.fetch_add(1, Relaxed);
     if data == HW_FRAME_BUFFER_VALID {
         // Frame no FBO: a thread de emulação desenha depois do retro_run.
         hw::frame_ready(width, height);

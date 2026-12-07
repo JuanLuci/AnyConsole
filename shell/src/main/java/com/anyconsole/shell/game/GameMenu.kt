@@ -55,7 +55,14 @@ interface GameMenuActions {
     fun openPad()
     fun capturePad(bit: Int)
     fun resetPad()
+    /** Confirma o [SlotConfirm] pendente. */
+    fun confirmSlot()
+    fun cancelConfirm()
+    fun toggleFps()
 }
+
+/** Salvar por cima de um slot ou carregar um, esperando o usuário confirmar. */
+data class SlotConfirm(val slot: Int, val load: Boolean, val savedAt: Long)
 
 /** Página do menu: a principal, a de opções ou a do controle físico. */
 enum class MenuPage { MAIN, OPTIONS, PAD }
@@ -80,6 +87,8 @@ data class OptionsState(
     val view: GameView = GameView(),
     /** Mudanças de imagem e de opções do core vão só pra este jogo. */
     val perGame: Boolean = false,
+    /** Contador de FPS na tela de jogo. */
+    val fps: Boolean = false,
 )
 
 /**
@@ -95,10 +104,11 @@ fun GameMenu(
     options: OptionsState,
     pad: PadState,
     actions: GameMenuActions,
+    confirm: SlotConfirm? = null,
 ) {
     val c = AcTheme.colors
-    val first = remember(page) { FocusRequester() }
-    LaunchedEffect(page) { runCatching { first.requestFocus() } }
+    val first = remember(page, confirm) { FocusRequester() }
+    LaunchedEffect(page, confirm) { runCatching { first.requestFocus() } }
     Box(
         Modifier
             .fillMaxSize()
@@ -119,6 +129,7 @@ fun GameMenu(
                 MenuPage.PAD -> return@Column PadPage(pad, actions, first)
                 MenuPage.MAIN -> Unit
             }
+            if (confirm != null) return@Column ConfirmSlot(confirm, actions, first)
             Text(stringResource(R.string.menu_paused), style = AcTheme.type.title, color = c.text)
             AcButton(
                 stringResource(R.string.menu_resume),
@@ -164,6 +175,11 @@ private fun OptionsPage(options: OptionsState, actions: GameMenuActions, first: 
     Text(stringResource(R.string.settings_image), style = AcTheme.type.label, color = c.textSecondary)
     OptionRow(stringResource(R.string.settings_scale), scaleLabel(options.view.scale), actions::cycleScale)
     OptionRow(stringResource(R.string.settings_pixels), pixelsLabel(options.view.sharp), actions::toggleSharp)
+    OptionRow(
+        stringResource(R.string.options_fps),
+        stringResource(if (options.fps) R.string.options_fps_on else R.string.options_fps_off),
+        actions::toggleFps,
+    )
 
     Text(stringResource(R.string.options_touch), style = AcTheme.type.label, color = c.textSecondary)
     OptionRow(stringResource(R.string.options_opacity), "${(options.opacity * 100).roundToInt()}%", actions::cycleOpacity)
@@ -188,6 +204,32 @@ private fun OptionsPage(options: OptionsState, actions: GameMenuActions, first: 
             for (o in core) OptionRow(o.desc, o.value) { actions.setCoreOption(o.key, o.next()) }
             AcButton(stringResource(R.string.options_core_reset), onClick = actions::resetCoreOptions)
         }
+    }
+}
+
+/** Pergunta antes de salvar por cima de um slot ou de carregar um. O foco começa no Cancelar. */
+@Composable
+private fun ConfirmSlot(confirm: SlotConfirm, actions: GameMenuActions, first: FocusRequester) {
+    val c = AcTheme.colors
+    val time = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
+    val n = confirm.slot + 1
+    val at = time.format(Date(confirm.savedAt))
+    Text(
+        stringResource(if (confirm.load) R.string.menu_confirm_load_title else R.string.menu_confirm_save_title, n),
+        style = AcTheme.type.title,
+        color = c.text,
+    )
+    Text(
+        stringResource(if (confirm.load) R.string.menu_confirm_load_body else R.string.menu_confirm_save_body, at),
+        color = c.textSecondary,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        AcButton(stringResource(R.string.action_cancel), onClick = actions::cancelConfirm, focusRequester = first)
+        AcButton(
+            stringResource(if (confirm.load) R.string.menu_confirm_load else R.string.menu_confirm_save),
+            onClick = actions::confirmSlot,
+            style = if (confirm.load) AcButtonStyle.Primary else AcButtonStyle.Danger,
+        )
     }
 }
 

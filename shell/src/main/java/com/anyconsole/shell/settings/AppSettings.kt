@@ -59,6 +59,11 @@ class AppSettings(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean("autohide_touch", true)
         set(v) = prefs.edit().putBoolean("autohide_touch", v).apply()
 
+    /** Contador de FPS e velocidade no canto da tela de jogo. */
+    var showFps: Boolean
+        get() = prefs.getBoolean("show_fps", false)
+        set(v) = prefs.edit().putBoolean("show_fps", v).apply()
+
     fun overrides(game: String): GameOverrides = GameOverrides(
         ImageScale.of(prefs.getString(gameKey(game, "scale"), null)),
         prefs.getString(gameKey(game, "sharp"), null)?.toBooleanStrictOrNull(),

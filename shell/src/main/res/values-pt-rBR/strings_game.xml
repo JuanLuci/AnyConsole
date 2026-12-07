@@ -16,6 +16,15 @@
     <string name="menu_reset_done">Jogo reiniciado</string>
     <string name="menu_options">Opções</string>
     <string name="menu_back">Voltar</string>
+    <string name="menu_confirm_save_title">Substituir o slot %1$d?</string>
+    <string name="menu_confirm_save_body">O estado salvo em %1$s vai ser substituído.</string>
+    <string name="menu_confirm_save">Substituir</string>
+    <string name="menu_confirm_load_title">Carregar o slot %1$d?</string>
+    <string name="menu_confirm_load_body">O jogo volta pra %1$s. O que você jogou depois disso e não salvou se perde.</string>
+    <string name="menu_confirm_load">Carregar</string>
+    <string name="options_fps">Contador de FPS</string>
+    <string name="options_fps_on">Ligado</string>
+    <string name="options_fps_off">Desligado</string>
     <string name="options_touch">Controle na tela</string>
     <string name="options_opacity">Opacidade</string>
     <string name="options_haptics">Vibração</string>

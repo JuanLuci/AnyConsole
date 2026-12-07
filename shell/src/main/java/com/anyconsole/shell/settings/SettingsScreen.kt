@@ -82,6 +82,7 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
     val pad = remember { PadMapping(context) }
     var view by remember { mutableStateOf(settings.view) }
     var autoHide by remember { mutableStateOf(settings.autoHideTouch) }
+    var showFps by remember { mutableStateOf(settings.showFps) }
     var opacity by remember { mutableStateOf(touch.opacity) }
     var haptics by remember { mutableStateOf(touch.haptics) }
     var keys by remember { mutableStateOf(pad.map()) }
@@ -158,6 +159,12 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
                 }
                 item(key = "sound") {
                     Setting(stringResource(R.string.settings_sound), soundLabel(view.sound)) { setView(view.copy(sound = !view.sound)) }
+                }
+                item(key = "fps") {
+                    Setting(stringResource(R.string.options_fps), stringResource(if (showFps) R.string.options_fps_on else R.string.options_fps_off)) {
+                        settings.showFps = !settings.showFps
+                        showFps = settings.showFps
+                    }
                 }
                 item(key = "ingame") { Hint(stringResource(R.string.settings_ingame)) }
             }

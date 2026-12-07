@@ -6,18 +6,26 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.net.Uri
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.RemoteException
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.Gravity
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -25,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -33,6 +42,7 @@ import com.anyconsole.core.ICore
 import com.anyconsole.core.InputChannel
 import com.anyconsole.shell.game.CoreOption
 import com.anyconsole.shell.game.CoreOptionStore
+import com.anyconsole.shell.game.FpsMeter
 import com.anyconsole.shell.game.GameMenu
 import com.anyconsole.shell.game.GameMenuActions
 import com.anyconsole.shell.game.MenuPage
@@ -40,6 +50,7 @@ import com.anyconsole.shell.game.OptionsState
 import com.anyconsole.shell.game.PadMapping
 import com.anyconsole.shell.game.PadState
 import com.anyconsole.shell.game.SaveStates
+import com.anyconsole.shell.game.SlotConfirm
 import com.anyconsole.shell.settings.AppSettings
 import com.anyconsole.shell.settings.GameOverrides
 import com.anyconsole.shell.settings.GameView
@@ -83,6 +94,22 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     private var menuPage by mutableStateOf(MenuPage.MAIN)
     private var options by mutableStateOf(OptionsState())
     private var pad by mutableStateOf(PadState())
+    /** Salvar por cima ou carregar, esperando confirmação. */
+    private var confirm by mutableStateOf<SlotConfirm?>(null)
+
+    // ---- Contador de FPS (API 7): lê os contadores do core a cada segundo ----
+    private lateinit var fpsView: TextView
+    private val fpsMeter = FpsMeter()
+    private val fpsHandler = Handler(Looper.getMainLooper())
+    private var showFps = false
+    /** Uma leitura por vez na fila do [coreThread]. */
+    private var fpsPending = false
+    private val fpsTick = object : Runnable {
+        override fun run() {
+            pollFps()
+            fpsHandler.postDelayed(this, 1000)
+        }
+    }
     /** Versão do contrato do core: 4 tem reset, 5 lista as opções. */
     @Volatile private var apiVersion = 0
     /** O core: o baixado, ou pacote/serviço do plugin. */
@@ -170,18 +197,24 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                             options = options,
                             pad = pad,
                             actions = menuActions,
+                            confirm = confirm,
                         )
                     }
                 }
             }
         }
+        fpsView = fpsOverlay()
+        showFps = appSettings.showFps
+        updateFpsView()
         setContentView(
             FrameLayout(this).apply {
                 addView(surfaceView)
+                addView(fpsView)
                 addView(touchControls)
                 addView(menuView)
             },
         )
+        fpsHandler.postDelayed(fpsTick, 1000)
         onBackPressedDispatcher.addCallback(
             this,
             object : OnBackPressedCallback(true) {
@@ -225,6 +258,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         sendInput()
         menuOpen = true
         menuPage = MenuPage.MAIN
+        confirm = null
+        // O jogo pausa: o tempo parado não entra na próxima leitura.
+        fpsMeter.reset()
         slots = states.slots()
         touchShown = touchControls.visibility == View.VISIBLE
         menuView.visibility = View.VISIBLE
@@ -235,6 +271,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         if (!menuOpen) return
         touchControls.finishEditing()
         pad = pad.copy(capturing = null)
+        confirm = null
         menuOpen = false
         menuView.visibility = View.GONE
         surfaceView.requestFocus()
@@ -245,6 +282,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     /** Voltar no menu: da página de opções pra principal; da principal pro jogo. */
     private fun menuBack() {
         when {
+            confirm != null -> confirm = null
             touchControls.editing -> touchControls.finishEditing()
             pad.capturing != null -> pad = pad.copy(capturing = null)
             menuPage == MenuPage.PAD -> menuPage = MenuPage.OPTIONS
@@ -285,10 +323,87 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 
+    /** Texto pequeno no canto de cima, fora do recorte da câmera; não pega toque. */
+    private fun fpsOverlay(): TextView {
+        val density = resources.displayMetrics.density
+        val margin = (8 * density).toInt()
+        return TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setPadding((6 * density).toInt(), (2 * density).toInt(), (6 * density).toInt(), (2 * density).toInt())
+            background = GradientDrawable().apply {
+                setColor(Color.argb(140, 0, 0, 0))
+                cornerRadius = 4 * density
+            }
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.START,
+            ).apply { setMargins(margin, margin, margin, margin) }
+            ViewCompat.setOnApplyWindowInsetsListener(this) { v, insets ->
+                val cut = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+                (v.layoutParams as FrameLayout.LayoutParams).setMargins(cut.left + margin, cut.top + margin, margin, margin)
+                v.requestLayout()
+                insets
+            }
+        }
+    }
+
+    private fun updateFpsView() {
+        fpsView.visibility = if (showFps) View.VISIBLE else View.GONE
+        fpsView.text = "…"
+        fpsMeter.reset()
+    }
+
+    /** Lê os contadores do core (só API 7, com o jogo rodando) e atualiza o texto. */
+    private fun pollFps() {
+        if (!showFps || menuOpen || apiVersion < 7 || fpsPending || core == null) return
+        fpsPending = true
+        onCore { c ->
+            val json = try {
+                c.stats
+            } finally {
+                runOnUiThread { fpsPending = false }
+            }
+            runOnUiThread {
+                if (menuOpen || !showFps) return@runOnUiThread
+                fpsMeter.update(json, SystemClock.elapsedRealtimeNanos())?.let { fpsView.text = it.label() }
+            }
+        }
+    }
+
     private val menuActions = object : GameMenuActions {
         override fun resume() = closeMenu()
 
-        override fun save(slot: Int) = onCore { c ->
+        override fun save(slot: Int) {
+            val at = slots.getOrNull(slot)?.savedAt
+            if (at != null) confirm = SlotConfirm(slot, load = false, savedAt = at) else saveNow(slot)
+        }
+
+        override fun load(slot: Int) {
+            val at = slots.getOrNull(slot)?.savedAt ?: return
+            confirm = SlotConfirm(slot, load = true, savedAt = at)
+        }
+
+        override fun confirmSlot() {
+            val c = confirm ?: return
+            confirm = null
+            if (c.load) loadNow(c.slot) else saveNow(c.slot)
+        }
+
+        override fun cancelConfirm() {
+            confirm = null
+        }
+
+        override fun toggleFps() {
+            showFps = !showFps
+            appSettings.showFps = showFps
+            options = options.copy(fps = showFps)
+            updateFpsView()
+        }
+
+        private fun saveNow(slot: Int) = onCore { c ->
             val result = try {
                 if (states.saveFrom(c, apiVersion, slot)) null else getString(R.string.menu_state_failed)
             } catch (e: IOException) {
@@ -305,7 +420,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             }
         }
 
-        override fun load(slot: Int) = onCore { c ->
+        private fun loadNow(slot: Int) = onCore { c ->
             val ok = try {
                 states.loadInto(c, apiVersion, slot)
             } catch (e: IOException) {
@@ -339,6 +454,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 haptics = touchSettings.haptics,
                 view = appSettings.viewFor(gameId),
                 perGame = !appSettings.overrides(gameId).isEmpty || gameCoreOptions.saved().isNotEmpty(),
+                fps = showFps,
             )
             menuPage = MenuPage.OPTIONS
             refreshCoreOptions()
@@ -420,6 +536,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     }
 
     override fun onDestroy() {
+        fpsHandler.removeCallbacks(fpsTick)
         core?.asBinder()?.unlinkToDeath(deathRecipient, 0)
         core = null
         if (bound) {
