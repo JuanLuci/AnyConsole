@@ -64,6 +64,17 @@ pub const DEPTH_TEST: GLenum = 0x0B71;
 pub const STENCIL_TEST: GLenum = 0x0B90;
 pub const CULL_FACE: GLenum = 0x0B44;
 
+// Estado que o apresentador muda e devolve ao core (consultas glGet*).
+pub const DRAW_FRAMEBUFFER_BINDING: GLenum = 0x8CA6;
+pub const VERTEX_ARRAY_BINDING: GLenum = 0x85B5;
+pub const CURRENT_PROGRAM: GLenum = 0x8B8D;
+pub const ACTIVE_TEXTURE: GLenum = 0x84E0;
+pub const TEXTURE_BINDING_2D: GLenum = 0x8069;
+pub const SAMPLER_BINDING: GLenum = 0x8919;
+pub const VIEWPORT: GLenum = 0x0BA2;
+pub const COLOR_WRITEMASK: GLenum = 0x0C23;
+pub const COLOR_CLEAR_VALUE: GLenum = 0x0C22;
+
 pub const VERTEX_SHADER: GLenum = 0x8B31;
 pub const FRAGMENT_SHADER: GLenum = 0x8B30;
 pub const COMPILE_STATUS: GLenum = 0x8B81;
@@ -158,6 +169,9 @@ gl_table! {
         bind_sampler = c"glBindSampler": fn(GLuint, GLuint);
         color_mask = c"glColorMask": fn(GLboolean, GLboolean, GLboolean, GLboolean);
         draw_arrays = c"glDrawArrays": fn(GLenum, GLint, GLsizei);
+        is_enabled = c"glIsEnabled": fn(GLenum) -> GLboolean;
+        get_booleanv = c"glGetBooleanv": fn(GLenum, *mut GLboolean);
+        get_floatv = c"glGetFloatv": fn(GLenum, *mut GLfloat);
     }
 }
 

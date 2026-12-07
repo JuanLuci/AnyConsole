@@ -288,9 +288,12 @@ impl Hw {
             let (x, y, vw, vh) =
                 if win.capture() { (0, 0, sw as i32, sh as i32) } else { crate::video::place(w, h, sw, sh, view.scale) };
 
-            // O estado é do core: deixa só o que o desenho precisa.
+            // O estado é do core, e ele lembra o que deixou ligado (o LRPS2
+            // não religa o VAO dele se acha que continua ali): guarda tudo
+            // que o desenho muda e devolve depois.
+            let saved = CoreState::save(gl, draw);
             (gl.bind_framebuffer)(gl::FRAMEBUFFER, 0);
-            for cap in [gl::SCISSOR_TEST, gl::BLEND, gl::DEPTH_TEST, gl::STENCIL_TEST, gl::CULL_FACE] {
+            for cap in CoreState::CAPS {
                 (gl.disable)(cap);
             }
             (draw.color_mask)(1, 1, 1, 1);
@@ -313,10 +316,8 @@ impl Hw {
             (gl.tex_parameteri)(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, filter);
             (draw.bind_sampler)(0, 0);
             (draw.draw_arrays)(gl::TRIANGLE_STRIP, 0, 4);
-            (gl.bind_texture)(gl::TEXTURE_2D, 0);
-            (draw.bind_vertex_array)(0);
-            (draw.use_program)(0);
             eglSwapBuffers(self.display, ws.surface);
+            saved.restore(gl, draw);
         }
     }
 
@@ -343,6 +344,91 @@ impl Hw {
             eglDestroySurface(self.display, self.pbuffer);
             eglDestroyContext(self.display, self.context);
             eglReleaseThread();
+        }
+    }
+}
+
+/// O estado GL do core que o [Hw::present] muda: volta igual depois do
+/// desenho, pro próximo retro_run achar tudo como deixou.
+struct CoreState {
+    draw_fbo: u32,
+    read_fbo: u32,
+    vao: u32,
+    program: u32,
+    active_texture: u32,
+    /// Textura 2D e sampler da unidade 0, a que o desenho usa.
+    texture0: u32,
+    sampler0: u32,
+    viewport: [i32; 4],
+    color_mask: [u8; 4],
+    clear_color: [f32; 4],
+    /// Quais de [CoreState::CAPS] estavam ligados (o desenho desliga todos).
+    enabled: [bool; 5],
+}
+
+impl CoreState {
+    const CAPS: [u32; 5] = [gl::SCISSOR_TEST, gl::BLEND, gl::DEPTH_TEST, gl::STENCIL_TEST, gl::CULL_FACE];
+
+    /// # Safety
+    /// Contexto do core ativo nesta thread.
+    unsafe fn save(gl: &Gl, draw: &GlDraw) -> CoreState {
+        // SAFETY: só consultas, no contexto ativo (garantido por quem chama).
+        unsafe {
+            let int = |name| {
+                let mut v = 0;
+                (gl.get_integerv)(name, &mut v);
+                v as u32
+            };
+            let active_texture = int(gl::ACTIVE_TEXTURE);
+            (draw.active_texture)(gl::TEXTURE0);
+            let (texture0, sampler0) = (int(gl::TEXTURE_BINDING_2D), int(gl::SAMPLER_BINDING));
+            let mut state = CoreState {
+                draw_fbo: int(gl::DRAW_FRAMEBUFFER_BINDING),
+                read_fbo: int(gl::READ_FRAMEBUFFER_BINDING),
+                vao: int(gl::VERTEX_ARRAY_BINDING),
+                program: int(gl::CURRENT_PROGRAM),
+                active_texture,
+                texture0,
+                sampler0,
+                viewport: [0; 4],
+                color_mask: [1; 4],
+                clear_color: [0.0; 4],
+                enabled: [false; 5],
+            };
+            (gl.get_integerv)(gl::VIEWPORT, state.viewport.as_mut_ptr());
+            (draw.get_booleanv)(gl::COLOR_WRITEMASK, state.color_mask.as_mut_ptr());
+            (draw.get_floatv)(gl::COLOR_CLEAR_VALUE, state.clear_color.as_mut_ptr());
+            for (on, cap) in state.enabled.iter_mut().zip(Self::CAPS) {
+                *on = (draw.is_enabled)(cap) != 0;
+            }
+            state
+        }
+    }
+
+    /// # Safety
+    /// O mesmo contexto do [CoreState::save].
+    unsafe fn restore(&self, gl: &Gl, draw: &GlDraw) {
+        // SAFETY: objetos do core, que continuam vivos (garantido por quem chama).
+        unsafe {
+            (gl.bind_framebuffer)(gl::DRAW_FRAMEBUFFER, self.draw_fbo);
+            (gl.bind_framebuffer)(gl::READ_FRAMEBUFFER, self.read_fbo);
+            (draw.bind_vertex_array)(self.vao);
+            (draw.use_program)(self.program);
+            (draw.active_texture)(gl::TEXTURE0);
+            (gl.bind_texture)(gl::TEXTURE_2D, self.texture0);
+            (draw.bind_sampler)(0, self.sampler0);
+            (draw.active_texture)(self.active_texture);
+            let [x, y, w, h] = self.viewport;
+            (gl.viewport)(x, y, w, h);
+            let [r, g, b, a] = self.color_mask;
+            (draw.color_mask)(r, g, b, a);
+            let [r, g, b, a] = self.clear_color;
+            (gl.clear_color)(r, g, b, a);
+            for (&on, cap) in self.enabled.iter().zip(Self::CAPS) {
+                if on {
+                    (gl.enable)(cap);
+                }
+            }
         }
     }
 }
