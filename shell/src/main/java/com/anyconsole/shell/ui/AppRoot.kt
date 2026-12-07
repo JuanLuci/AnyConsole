@@ -197,6 +197,9 @@ fun AppRoot(launchGame: String? = null, onLaunched: () -> Unit = {}) {
     val strCoverNone = stringResource(R.string.cover_none)
     val strCoverBad = stringResource(R.string.cover_bad)
     val strShortcutNo = stringResource(R.string.shortcut_unsupported)
+    // Avisos de dentro dos detalhes: o aviso do app fica por baixo do Dialog
+    // (outra janela), então vai o do sistema, que aparece por cima.
+    fun dialogToast(text: String) = android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
     // Capa escolhida pelo usuário pro jogo dos detalhes.
     var coverFor by rememberSaveable { mutableStateOf<String?>(null) }
     val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -205,13 +208,13 @@ fun AppRoot(launchGame: String? = null, onLaunched: () -> Unit = {}) {
         if (uri == null || game == null) return@rememberLauncherForActivityResult
         scope.launch {
             val ok = withContext(Dispatchers.IO) { library.setCover(game, uri) }
-            if (!ok) toast.show(strCoverBad)
+            if (!ok) dialogToast(strCoverBad)
         }
     }
     fun fetchCover(game: Game) {
         scope.launch {
             val found = withContext(Dispatchers.IO) { library.fetchCovers(listOf(game), force = true) }
-            if (found == 0) toast.show(strCoverNone)
+            if (found == 0) dialogToast(strCoverNone)
         }
     }
     // Capas automáticas (opção): uma tentativa por jogo, sem travar a tela.
@@ -340,7 +343,7 @@ fun AppRoot(launchGame: String? = null, onLaunched: () -> Unit = {}) {
             },
             onFetchCover = { fetchCover(game) },
             onClearCover = { library.setCover(game, null as ByteArray?) },
-            onShortcut = { if (!Shortcuts.pin(context, game)) toast.show(strShortcutNo) },
+            onShortcut = { if (!Shortcuts.pin(context, game)) dialogToast(strShortcutNo) },
         )
     }
 

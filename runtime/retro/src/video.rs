@@ -179,7 +179,14 @@ impl Window {
                 self.geometry = geometry;
             }
             let mut buffer: ANativeWindow_Buffer = core::mem::zeroed();
-            if ANativeWindow_lock(self.ptr, &mut buffer, core::ptr::null_mut()) != 0 {
+            // O lock espera um buffer livre (a tela soltar um): não é trabalho do frame.
+            let wait = std::time::Instant::now();
+            let locked = ANativeWindow_lock(self.ptr, &mut buffer, core::ptr::null_mut());
+            crate::host::WAIT_NS.fetch_add(
+                u64::try_from(wait.elapsed().as_nanos()).unwrap_or(0),
+                std::sync::atomic::Ordering::Relaxed,
+            );
+            if locked != 0 {
                 return;
             }
             let (bw, bh) = (buffer.width as usize, buffer.height as usize);

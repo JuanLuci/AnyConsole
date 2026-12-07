@@ -277,6 +277,14 @@ static TARGET_FPS: AtomicU64 = AtomicU64::new(0);
 /// ritmo), em ns: a soma da sessão e o pior desde a última leitura.
 static WORK_NS: AtomicU64 = AtomicU64::new(0);
 static WORK_MAX_NS: AtomicU64 = AtomicU64::new(0);
+/// Espera dentro do frame que não é trabalho: a fila do som cheia e o buffer
+/// da tela ocupado (ANativeWindow_lock). Descontada do [`WORK_NS`].
+pub(crate) static WAIT_NS: AtomicU64 = AtomicU64::new(0);
+/// Este frame não vai pra tela (acelerado: a tela já mostrou um há pouco).
+static SKIP_PRESENT: AtomicBool = AtomicBool::new(false);
+/// Acelerado, no máximo um frame na tela a cada tanto: o buffer da janela
+/// espera a tela (60 Hz), e desenhar todos prenderia o jogo nessa taxa.
+const FAST_PRESENT_EVERY: Duration = Duration::from_micros(16_000);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -658,6 +666,7 @@ fn emu_loop() {
     let mut tape_wait = 0u32;
     let mut scratch = Vec::new();
     let mut next = Instant::now();
+    let mut last_shown = Instant::now();
     while RUNNING.load(Acquire) {
         if lock(&IO.window).is_none() {
             // Sem tela (app no fundo): pausa a emulação e larga a superfície EGL.
@@ -681,6 +690,12 @@ fn emu_loop() {
         // (como no RetroArch): tocado no ritmo certo ele seria só chiado ou eco.
         let normal = speed == 1.0 && !rewinding;
         env::FRAME_QUIET.store(!normal, Relaxed);
+        let skip = speed > 1.0 && last_shown.elapsed() < FAST_PRESENT_EVERY;
+        SKIP_PRESENT.store(skip, Relaxed);
+        if !skip {
+            last_shown = Instant::now();
+        }
+        WAIT_NS.store(0, Relaxed);
         let work = Instant::now();
         let fps = {
             let guard = lock(&SESSION);
@@ -714,11 +729,11 @@ fn emu_loop() {
         }
         RUNS.fetch_add(1, Relaxed);
         TARGET_FPS.store(fps.to_bits(), Relaxed);
-        if let Some(hw) = hw.as_mut() {
+        if let Some(hw) = hw.as_mut().filter(|_| !skip) {
             // Com o lock da janela: o shell não troca a Surface no meio do desenho.
             hw.present(lock(&IO.window).as_ref(), view);
         }
-        let spent = u64::try_from(work.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        let spent = u64::try_from(work.elapsed().as_nanos()).unwrap_or(u64::MAX).saturating_sub(WAIT_NS.load(Relaxed));
         WORK_NS.fetch_add(spent, Relaxed);
         WORK_MAX_NS.fetch_max(spent, Relaxed);
         flush_pending_audio();
@@ -852,7 +867,9 @@ fn write_audio(samples: &[i16]) {
         return;
     }
     if let Some(audio) = lock(&IO.audio).as_mut() {
+        let t = Instant::now();
         audio.write(samples);
+        WAIT_NS.fetch_add(u64::try_from(t.elapsed().as_nanos()).unwrap_or(0), Relaxed);
     }
 }
 
@@ -904,6 +921,9 @@ unsafe extern "C" fn video_refresh(data: *const c_void, width: c_uint, height: c
     if data == HW_FRAME_BUFFER_VALID {
         // Frame no FBO: a thread de emulação desenha depois do retro_run.
         hw::frame_ready(width, height);
+        return;
+    }
+    if SKIP_PRESENT.load(Relaxed) {
         return;
     }
     let view = with_options(|o| o.view);

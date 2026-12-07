@@ -159,6 +159,8 @@ class TouchControlsView(context: Context) : View(context) {
         tracker.config = config()
         applyEdits()
         update()
+        // Botões novos (acelerar, combinados) aparecem já, sem esperar um toque.
+        invalidate()
     }
 
     private fun hidden(c: TouchLayout.Control) = modes[TouchEdits.key(c)]?.hidden == true

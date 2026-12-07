@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
@@ -121,6 +123,9 @@ fun LibraryScreen(
     val favoritesTitle = stringResource(R.string.row_favorites)
     val resultsTitle = stringResource(R.string.row_results)
     var searching by remember { mutableStateOf(query.isNotEmpty()) }
+    // Tocou em Buscar: o campo já vem com o cursor (e o teclado), sem outro toque.
+    val searchFocus = remember { FocusRequester() }
+    var focusSearch by remember { mutableStateOf(false) }
     val rows = remember(games, recentTitle, query) {
         if (query.isBlank()) {
             buildRows(games, recentTitle, favoritesTitle)
@@ -144,6 +149,7 @@ fun LibraryScreen(
                 onSearch = {
                     searching = !searching
                     if (!searching) onQuery("")
+                    focusSearch = searching
                 },
                 primaryFocus = primaryFocus,
                 modifier = Modifier.padding(start = 24.dp, top = 28.dp, end = 24.dp),
@@ -152,9 +158,15 @@ fun LibraryScreen(
                 AcTextField(
                     query,
                     onQuery,
-                    Modifier.padding(start = 24.dp, top = 12.dp).widthIn(max = 420.dp).fillMaxWidth(),
+                    Modifier.padding(start = 24.dp, top = 12.dp).widthIn(max = 420.dp).fillMaxWidth().focusRequester(searchFocus),
                     placeholder = stringResource(R.string.search_hint),
                 )
+                LaunchedEffect(focusSearch) {
+                    if (focusSearch) {
+                        runCatching { searchFocus.requestFocus() }
+                        focusSearch = false
+                    }
+                }
             }
             if (query.isNotBlank() && rows.all { it.games.isEmpty() }) {
                 Text(

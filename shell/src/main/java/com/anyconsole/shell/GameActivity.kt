@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.content.res.Configuration
 import android.net.Uri
 import android.graphics.Color
 import android.graphics.Typeface
@@ -765,7 +766,10 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             ).apply { setMargins(margin, margin, margin, margin) }
             ViewCompat.setOnApplyWindowInsetsListener(this) { v, insets ->
                 val cut = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
-                (v.layoutParams as FrameLayout.LayoutParams).setMargins(cut.left + margin, cut.top + margin, margin, margin)
+                // Em paisagem L e R do controle da tela ficam nos cantos de cima: o texto vai pra baixo deles.
+                val landscape = v.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                val top = if (landscape) (FPS_BELOW_SHOULDERS_DP * density).toInt() else margin
+                (v.layoutParams as FrameLayout.LayoutParams).setMargins(cut.left + margin, cut.top + top, margin, margin)
                 v.requestLayout()
                 insets
             }
@@ -1680,6 +1684,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         /** Quanto cada aviso das conquistas fica na tela. */
         private const val BANNER_MS = 4000L
         private const val PROGRESS_MS = 1500L
+        /** Contador de FPS em paisagem: abaixo dos ombros do controle da tela (ver TouchLayout). */
+        private const val FPS_BELOW_SHOULDERS_DP = 60
         /** rad/s: abaixo disso o giroscópio é a mão parada. */
         private const val GYRO_NOISE = 0.03f
         /** Gravidade no eixo da tela (m/s²) que é o analógico no fim: ~25° de inclinação. */
