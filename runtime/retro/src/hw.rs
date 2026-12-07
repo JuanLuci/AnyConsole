@@ -259,10 +259,15 @@ impl Hw {
                 }
                 return false;
             }
-            // Intervalo de troca padrão (1), como o lock/post do software: com
-            // a fila cheia o eglSwapBuffers espera em vez de descartar frame.
-            // Com 0 a fila trocaria frames ainda não lidos, e a captura conta
-            // um frame por imagem do ImageReader.
+            // Na tela, intervalo 0: o eglSwapBuffers não espera a tela pegar o
+            // frame anterior (com 1, no LRPS2, essa espera levava ~1/4 do tempo
+            // da thread que desenha e emula). Um frame ainda não mostrado é
+            // trocado pelo novo; quem dita o ritmo é o áudio.
+            // Na captura fica o padrão (1): o ImageReader conta um frame por
+            // imagem e não pode perder nenhum.
+            if !win.capture() {
+                eglSwapInterval(self.display, 0);
+            }
             self.window = Some(WindowSurface { native, surface, geometry });
         }
         true

@@ -146,6 +146,7 @@ unsafe extern "C" {
     pub fn eglQuerySurface(dpy: EGLDisplay, surface: EGLSurface, attrib: EGLint, value: *mut EGLint) -> EGLBoolean;
     pub fn eglMakeCurrent(dpy: EGLDisplay, draw: EGLSurface, read: EGLSurface, ctx: EGLContext) -> EGLBoolean;
     pub fn eglSwapBuffers(dpy: EGLDisplay, surface: EGLSurface) -> EGLBoolean;
+    pub fn eglSwapInterval(dpy: EGLDisplay, interval: EGLint) -> EGLBoolean;
     pub fn eglGetError() -> EGLint;
     pub fn eglGetProcAddress(name: *const c_char) -> *const c_void;
     pub fn eglReleaseThread() -> EGLBoolean;
