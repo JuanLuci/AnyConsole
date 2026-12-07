@@ -37,6 +37,10 @@ interface ICore {
     const String OPTION_ROM_NAME = "anyconsole.rom_name";
     const String OPTION_SCALE = "anyconsole.scale";
     const String OPTION_FILTER = "anyconsole.filter";
+    // API_VERSION 7: proporção, zoom e posição da imagem.
+    const String OPTION_ASPECT = "anyconsole.aspect";
+    const String OPTION_ZOOM = "anyconsole.zoom";
+    const String OPTION_ALIGN = "anyconsole.align";
     // Só o serviço de core do próprio shell (versão GitHub) entende: qual core
     // baixado carregar. Vem antes de tudo.
     const String OPTION_RUNTIME_CORE = "anyconsole.runtime_core";
@@ -98,6 +102,12 @@ interface ICore {
     //                       esticada. Vale também com o jogo rodando.
     //   anyconsole.filter   "smooth" (padrão) | "sharp": pixels suaves ou
     //                       nítidos ao ampliar. Vale também com o jogo rodando.
+    //   anyconsole.aspect   "core" (padrão: a do core) | "square" (pixels
+    //                       quadrados) | "L:A" (ex.: "4:3", "16:9"). Vale na hora.
+    //   anyconsole.zoom     "100" (padrão) a "300": % de zoom, cortando as
+    //                       bordas do frame. Vale na hora.
+    //   anyconsole.align    "center" (padrão) | "top" | "bottom": onde a imagem
+    //                       fica quando sobra tela na vertical. Vale na hora.
     void setOption(String key, String value);
 
     // ---- API_VERSION 3 ----

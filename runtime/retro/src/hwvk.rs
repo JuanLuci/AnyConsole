@@ -789,8 +789,9 @@ impl VkHw {
             }
             let target = sw.images[img as usize];
             let (sw_w, sw_h) = (sw.extent.width, sw.extent.height);
+            let (cx, cy, cw, ch) = if capture { (0, 0, w, h) } else { crate::video::crop(w, h, view.zoom) };
             let (x, y, vw, vh) =
-                if capture { (0, 0, sw_w as i32, sw_h as i32) } else { crate::video::place(w, h, sw_w, sw_h, view.scale) };
+                if capture { (0, 0, sw_w as i32, sw_h as i32) } else { crate::video::place(cw, ch, sw_w, sw_h, view) };
 
             let mut p = lock(&s.pending);
             let cmd = self.cmds[i];
@@ -871,7 +872,10 @@ impl VkHw {
                 };
                 let blit = VkImageBlit {
                     src_subresource: layers,
-                    src_offsets: [VkOffset3D::default(), VkOffset3D { x: w as i32, y: h as i32, z: 1 }],
+                    src_offsets: [
+                        VkOffset3D { x: cx as i32, y: cy as i32, z: 0 },
+                        VkOffset3D { x: (cx + cw) as i32, y: (cy + ch) as i32, z: 1 },
+                    ],
                     dst_subresource: VkImageSubresourceLayers { aspect_mask: ASPECT_COLOR, layer_count: 1, ..Default::default() },
                     dst_offsets: [VkOffset3D { x, y, z: 0 }, VkOffset3D { x: x + vw, y: y + vh, z: 1 }],
                 };

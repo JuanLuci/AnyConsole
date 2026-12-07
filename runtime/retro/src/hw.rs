@@ -368,8 +368,11 @@ impl Gles {
             eglQuerySurface(self.display, ws.surface, EGL_WIDTH, &mut sw);
             eglQuerySurface(self.display, ws.surface, EGL_HEIGHT, &mut sh);
             let (sw, sh) = (sw.max(1) as u32, sh.max(1) as u32);
+            let (cx, cy, cw, ch) = if win.capture() { (0, 0, w, h) } else { crate::video::crop(w, h, view.zoom) };
             let (x, y, vw, vh) =
-                if win.capture() { (0, 0, sw as i32, sh as i32) } else { crate::video::place(w, h, sw, sh, view.scale) };
+                if win.capture() { (0, 0, sw as i32, sh as i32) } else { crate::video::place(cw, ch, sw, sh, view) };
+            // O viewport do GL conta de baixo.
+            let y = sh as i32 - y - vh;
 
             // O estado é do core, e ele lembra o que deixou ligado (o LRPS2
             // não religa o VAO dele se acha que continua ali): guarda tudo
@@ -387,10 +390,16 @@ impl Gles {
 
             // O frame ocupa o canto (0,0)-(w,h) da textura. bottom_left_origin:
             // a linha 0 é a de baixo, como na tela; senão, vira.
-            let (u, v) = (w as f32 / self.fbo.width as f32, h as f32 / self.fbo.height as f32);
-            let (v0, dv) = if self.cb.bottom_left_origin { (0.0, v) } else { (v, -v) };
+            // Com zoom, só o recorte (cx, cy, cw, ch), contado de cima no frame.
+            let (fw, fh) = (self.fbo.width as f32, self.fbo.height as f32);
+            let (u0, du) = (cx as f32 / fw, cw as f32 / fw);
+            let (v0, dv) = if self.cb.bottom_left_origin {
+                ((h - cy - ch) as f32 / fh, ch as f32 / fh)
+            } else {
+                ((cy + ch) as f32 / fh, -(ch as f32) / fh)
+            };
             (draw.use_program)(self.program);
-            (draw.uniform4f)(self.u_uv, 0.0, v0, u, dv);
+            (draw.uniform4f)(self.u_uv, u0, v0, du, dv);
             (draw.bind_vertex_array)(self.vao);
             (draw.active_texture)(gl::TEXTURE0);
             (gl.bind_texture)(gl::TEXTURE_2D, self.fbo.texture);

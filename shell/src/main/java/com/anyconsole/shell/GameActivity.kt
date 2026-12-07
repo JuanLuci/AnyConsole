@@ -350,9 +350,10 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     private fun setView(view: GameView) {
         if (options.perGame) {
             val o = appSettings.overrides(gameId)
-            appSettings.setOverrides(gameId, GameOverrides(view.scale, view.sharp, o.sound))
+            appSettings.setOverrides(gameId, GameOverrides(view.scale, view.sharp, o.sound, view.aspect, view.zoom, view.align))
         } else {
-            appSettings.view = appSettings.view.copy(scale = view.scale, sharp = view.sharp)
+            // O som fica de fora: vale a partir do próximo jogo.
+            appSettings.view = view.copy(sound = appSettings.view.sound)
         }
         options = options.copy(view = view)
         onCore { applyView(it, view) }
@@ -561,6 +562,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         override fun cycleScale() = setView(options.view.copy(scale = options.view.scale.next()))
 
         override fun toggleSharp() = setView(options.view.copy(sharp = !options.view.sharp))
+
+        override fun setImage(view: GameView) = setView(view)
 
         override fun setPerGame(perGame: Boolean) {
             if (perGame == options.perGame) return

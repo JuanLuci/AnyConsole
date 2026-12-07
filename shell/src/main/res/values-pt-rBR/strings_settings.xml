@@ -35,4 +35,12 @@
     <string name="options_scope">Salvar pra</string>
     <string name="options_scope_all">Todos os jogos</string>
     <string name="options_scope_game">Só este jogo</string>
+    <string name="settings_aspect">Proporção</string>
+    <string name="aspect_core">Do jogo</string>
+    <string name="aspect_square">Pixels quadrados</string>
+    <string name="settings_zoom">Zoom</string>
+    <string name="settings_align">Posição</string>
+    <string name="align_center">No meio</string>
+    <string name="align_top">Em cima</string>
+    <string name="align_bottom">Embaixo</string>
 </resources>

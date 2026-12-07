@@ -35,4 +35,12 @@
     <string name="options_scope">Save for</string>
     <string name="options_scope_all">All games</string>
     <string name="options_scope_game">This game only</string>
+    <string name="settings_aspect">Aspect ratio</string>
+    <string name="aspect_core">Game’s</string>
+    <string name="aspect_square">Square pixels</string>
+    <string name="settings_zoom">Zoom</string>
+    <string name="settings_align">Position</string>
+    <string name="align_center">Center</string>
+    <string name="align_top">Top</string>
+    <string name="align_bottom">Bottom</string>
 </resources>

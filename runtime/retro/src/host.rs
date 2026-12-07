@@ -370,6 +370,7 @@ pub fn load(
 
         let mut av: SystemAvInfo = core::mem::zeroed();
         (lib.get_system_av_info)(&mut av);
+        crate::video::set_core_aspect(av.geometry.aspect_ratio);
         for port in 0..PORTS as c_uint {
             (lib.set_controller_port_device)(port, DEVICE_JOYPAD);
         }

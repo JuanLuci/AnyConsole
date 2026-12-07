@@ -22,12 +22,46 @@ pub enum Scale {
     Stretch,
 }
 
-/// Apresentação da imagem: tamanho e filtro (`anyconsole.filter`).
+/// Proporção da imagem (`anyconsole.aspect`).
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum Aspect {
+    /// A que o core informa (4:3 num PS2 de 640x448); sem informação, a dos pixels.
+    #[default]
+    Core,
+    /// Pixels quadrados: a proporção do tamanho do frame.
+    Square,
+    /// Largura / altura fixas (4:3, 16:9...).
+    Ratio(f32),
+}
+
+/// Onde a imagem fica quando sobra tela na vertical (`anyconsole.align`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Align {
+    #[default]
+    Center,
+    /// Colada em cima: no retrato, o controle fica embaixo sem cobrir o jogo.
+    Top,
+    Bottom,
+}
+
+/// Apresentação da imagem: tamanho, filtro (`anyconsole.filter`),
+/// proporção, zoom e alinhamento.
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub struct View {
     pub scale: Scale,
     /// Pixels nítidos (vizinho mais próximo) em vez de suavizados.
     pub sharp: bool,
+    pub aspect: Aspect,
+    /// Zoom em % (`anyconsole.zoom`, 100 a 300): corta as bordas do frame,
+    /// centralizado, e amplia o resto (tira a borda preta de jogo antigo).
+    pub zoom: u16,
+    pub align: Align,
+}
+
+impl Default for View {
+    fn default() -> View {
+        View { scale: Scale::Fit, sharp: false, aspect: Aspect::Core, zoom: 100, align: Align::Center }
+    }
 }
 
 /// Variável declarada pelo core: "Descrição; valor1|valor2|...".
@@ -82,6 +116,19 @@ impl Default for Options {
     }
 }
 
+/// "core", "square" ou "L:A" (4:3, 16:9...). Qualquer outra coisa é a do core.
+fn parse_aspect(value: &str) -> Aspect {
+    let v = value.trim();
+    if v == "square" || v == "1:1" {
+        return Aspect::Square;
+    }
+    let ratio = v.split_once(':').and_then(|(a, b)| Some(a.trim().parse::<f32>().ok()? / b.trim().parse::<f32>().ok()?));
+    match ratio {
+        Some(r) if r.is_finite() && r > 0.0 => Aspect::Ratio(r),
+        _ => Aspect::Core,
+    }
+}
+
 fn on(value: &str) -> bool {
     matches!(value.trim().to_ascii_lowercase().as_str(), "on" | "true" | "1" | "yes")
 }
@@ -103,6 +150,15 @@ impl Options {
                 }
             }
             "anyconsole.filter" => self.view.sharp = value.trim() == "sharp",
+            "anyconsole.aspect" => self.view.aspect = parse_aspect(value),
+            "anyconsole.zoom" => self.view.zoom = value.trim().parse::<u16>().unwrap_or(100).clamp(100, 300),
+            "anyconsole.align" => {
+                self.view.align = match value.trim() {
+                    "top" => Align::Top,
+                    "bottom" => Align::Bottom,
+                    _ => Align::Center,
+                }
+            }
             _ if key.starts_with("anyconsole.") => {} // chave futura do contrato
             _ => {
                 self.overrides.insert(key.to_owned(), value.to_owned());
@@ -250,9 +306,19 @@ mod tests {
         o.set("anyconsole.copy_rom", "on");
         assert!(o.copy_rom && !o.take_updated());
         assert_eq!(o.view, View::default());
+        o.set("anyconsole.aspect", "16:9");
+        assert_eq!(o.view.aspect, Aspect::Ratio(16.0 / 9.0));
+        o.set("anyconsole.aspect", "square");
+        assert_eq!(o.view.aspect, Aspect::Square);
+        o.set("anyconsole.aspect", "x");
+        assert_eq!(o.view.aspect, Aspect::Core);
+        o.set("anyconsole.zoom", "500");
+        assert_eq!(o.view.zoom, 300);
+        o.set("anyconsole.align", "top");
+        assert_eq!(o.view.align, Align::Top);
         o.set("anyconsole.scale", "integer");
         o.set("anyconsole.filter", "sharp");
-        assert_eq!(o.view, View { scale: Scale::Integer, sharp: true });
+        assert_eq!((o.view.scale, o.view.sharp), (Scale::Integer, true));
         o.set("anyconsole.scale", "?");
         assert_eq!(o.view.scale, Scale::Fit);
         assert!(!o.take_updated());

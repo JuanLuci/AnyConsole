@@ -24,6 +24,9 @@ import androidx.compose.ui.unit.dp
 import com.anyconsole.core.ICore
 import com.anyconsole.shell.R
 import com.anyconsole.shell.settings.GameView
+import com.anyconsole.shell.settings.alignLabel
+import com.anyconsole.shell.settings.aspectLabel
+import com.anyconsole.shell.settings.nextZoom
 import com.anyconsole.shell.settings.pixelsLabel
 import com.anyconsole.shell.settings.scaleLabel
 import com.anyconsole.shell.touch.AimPrefs
@@ -48,6 +51,8 @@ interface GameMenuActions {
     fun resetCoreOptions()
     fun cycleScale()
     fun toggleSharp()
+    /** Proporção, zoom e posição (o resto da [GameView] como está). */
+    fun setImage(view: GameView)
     /** Liga/desliga "Só este jogo" (desligar apaga o que o jogo mudou). */
     fun setPerGame(perGame: Boolean)
     fun cycleOpacity()
@@ -179,6 +184,10 @@ private fun OptionsPage(options: OptionsState, actions: GameMenuActions, first: 
     Text(stringResource(R.string.settings_image), style = AcTheme.type.label, color = c.textSecondary)
     OptionRow(stringResource(R.string.settings_scale), scaleLabel(options.view.scale), actions::cycleScale)
     OptionRow(stringResource(R.string.settings_pixels), pixelsLabel(options.view.sharp), actions::toggleSharp)
+    val v = options.view
+    OptionRow(stringResource(R.string.settings_aspect), aspectLabel(v.aspect)) { actions.setImage(v.copy(aspect = v.aspect.next())) }
+    OptionRow(stringResource(R.string.settings_zoom), "${v.zoom}%") { actions.setImage(v.copy(zoom = nextZoom(v.zoom))) }
+    OptionRow(stringResource(R.string.settings_align), alignLabel(v.align)) { actions.setImage(v.copy(align = v.align.next())) }
     OptionRow(
         stringResource(R.string.options_fps),
         stringResource(if (options.fps) R.string.options_fps_on else R.string.options_fps_off),

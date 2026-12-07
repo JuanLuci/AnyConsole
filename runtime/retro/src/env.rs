@@ -198,6 +198,15 @@ pub unsafe fn environment(cmd: c_uint, data: *mut c_void, pixel_format: &AtomicU
             | ENV_SET_SUPPORT_NO_GAME
             | ENV_SET_CONTROLLER_INFO
             | ENV_SET_MEMORY_MAPS => true,
+            // A proporção vale na hora; o resto do av_info fica com o do load.
+            ENV_SET_GEOMETRY if !data.is_null() => {
+                crate::video::set_core_aspect((*(data as *const GameGeometry)).aspect_ratio);
+                true
+            }
+            ENV_SET_SYSTEM_AV_INFO if !data.is_null() => {
+                crate::video::set_core_aspect((*(data as *const SystemAvInfo)).geometry.aspect_ratio);
+                true
+            }
             ENV_SET_GEOMETRY | ENV_SET_SYSTEM_AV_INFO | ENV_SHUTDOWN => true,
             // O hook é copiado pra fora do lock: o `request` pode logar etc.
             ENV_SET_HW_RENDER if !data.is_null() => match hw_hook() {

@@ -44,4 +44,17 @@ class AppSettingsTest {
         assertEquals(true, cycle(false, listOf(false, true)))
         assertNull(cycle(true, listOf(false, true)))
     }
+
+    @Test
+    fun proporcaoZoomEPosicao() {
+        val base = GameView()
+        val game = GameOverrides(aspect = ImageAspect.R16_9, zoom = 125).over(base)
+        assertEquals(GameView(aspect = ImageAspect.R16_9, zoom = 125), game)
+        val opts = game.copy(align = ImageAlign.TOP).options()
+        assertEquals("16:9", opts["anyconsole.aspect"])
+        assertEquals("125", opts["anyconsole.zoom"])
+        assertEquals("top", opts["anyconsole.align"])
+        assertEquals(100, nextZoom(200))
+        assertEquals(110, nextZoom(100))
+    }
 }

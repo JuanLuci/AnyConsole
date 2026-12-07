@@ -7,7 +7,42 @@
 //! Com pixels nítidos o frame entra no buffer já ampliado por um fator
 //! inteiro (vizinho mais próximo), e o compositor só cobre a sobra.
 
-use crate::options::{Scale, View};
+use crate::options::{Align, Aspect, Scale, View};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
+/// Proporção que o core informou (bits de f32; 0 = não informou). Vem do
+/// av_info no load e de SET_GEOMETRY / SET_SYSTEM_AV_INFO depois.
+static CORE_ASPECT: AtomicU32 = AtomicU32::new(0);
+
+pub fn set_core_aspect(aspect: f32) {
+    let a = if aspect.is_finite() && aspect > 0.0 { aspect } else { 0.0 };
+    CORE_ASPECT.store(a.to_bits(), Relaxed);
+}
+
+fn core_aspect() -> f32 {
+    f32::from_bits(CORE_ASPECT.load(Relaxed))
+}
+
+/// Proporção (largura / altura) em que a imagem `w`x`h` aparece.
+pub fn display_aspect(view: View, w: u32, h: u32, core: f32) -> f64 {
+    let pixels = w as f64 / h.max(1) as f64;
+    match view.aspect {
+        Aspect::Core if core > 0.0 => core as f64,
+        Aspect::Ratio(r) => r as f64,
+        _ => pixels,
+    }
+}
+
+/// Parte do frame que aparece com o zoom: (x, y, largura, altura), centralizada.
+pub fn crop(w: u32, h: u32, zoom: u16) -> (u32, u32, u32, u32) {
+    if zoom <= 100 || w == 0 || h == 0 {
+        return (0, 0, w, h);
+    }
+    let z = zoom as f64 / 100.0;
+    let cw = ((w as f64 / z).round() as u32).clamp(1, w);
+    let ch = ((h as f64 / z).round() as u32).clamp(1, h);
+    ((w - cw) / 2, (h - ch) / 2, cw, ch)
+}
 
 #[cfg(target_os = "android")]
 use core::ffi::c_void;
@@ -61,6 +96,11 @@ impl Window {
         if data.is_null() || width == 0 || height == 0 {
             return;
         }
+        // Zoom: só a parte do meio do frame (a captura recebe o frame inteiro).
+        let (cx, cy, width, height) = if self.capture { (0, 0, width, height) } else { crop(width, height, view.zoom) };
+        let src_bpp = if pixel_format == PIXEL_FORMAT_XRGB8888 { 4 } else { 2 };
+        // SAFETY: o recorte fica dentro do frame do core.
+        let data = unsafe { (data as *const u8).add(cy as usize * pitch + cx as usize * src_bpp) } as *const c_void;
         let l = if self.capture {
             Layout { buf_w: width, buf_h: height, x0: 0, y0: 0, m: 1 }
         } else {
@@ -183,22 +223,39 @@ impl Drop for Window {
     }
 }
 
-/// Retângulo (x, y, largura, altura) da imagem `w`x`h` numa tela
-/// `screen_w`x`screen_h`, centralizado, conforme o [`Scale`].
-pub fn place(w: u32, h: u32, screen_w: u32, screen_h: u32, scale: Scale) -> (i32, i32, i32, i32) {
-    if w == 0 || h == 0 || screen_w == 0 || screen_h == 0 {
+/// Retângulo (x, y, largura, altura; y a partir de cima) da imagem `w`x`h`
+/// (já recortada por [`crop`]) numa tela `screen_w`x`screen_h`, conforme o
+/// [`Scale`], a proporção e o alinhamento da [`View`].
+pub fn place(w: u32, h: u32, screen_w: u32, screen_h: u32, view: View) -> (i32, i32, i32, i32) {
+    place_with(w, h, screen_w, screen_h, view, core_aspect())
+}
+
+/// [`place`] com a proporção do core dada (pros testes).
+pub fn place_with(w: u32, h: u32, screen_w: u32, screen_h: u32, view: View, core: f32) -> (i32, i32, i32, i32) {
+    if w == 0 || h == 0 || screen_w == 0 || screen_h == 0 || view.scale == Scale::Stretch {
         return (0, 0, screen_w as i32, screen_h as i32);
     }
-    match scale {
-        Scale::Stretch => (0, 0, screen_w as i32, screen_h as i32),
-        Scale::Integer if (screen_w / w).min(screen_h / h) >= 1 => {
-            let k = (screen_w / w).min(screen_h / h);
-            let (vw, vh) = ((w * k) as i32, (h * k) as i32);
-            ((screen_w as i32 - vw) / 2, (screen_h as i32 - vh) / 2, vw, vh)
-        }
-        // Tela menor que a imagem: inteiro não cabe, então ajusta.
-        _ => crate::gl::fit(w, h, screen_w, screen_h),
-    }
+    let dar = display_aspect(view, w, h, core);
+    let (sw, sh) = (screen_w as f64, screen_h as f64);
+    // Inteiro: a altura é múltiplo da original e a largura segue a proporção.
+    let k = (sh / h as f64).min(sw / (h as f64 * dar)).floor();
+    let (vw, vh) = if view.scale == Scale::Integer && k >= 1.0 {
+        let vh = h as f64 * k;
+        (vh * dar, vh)
+    } else if sw / sh > dar {
+        // Tela inteira não cabe no inteiro, ou é ajustar: o maior que cabe.
+        (sh * dar, sh)
+    } else {
+        (sw, sw / dar)
+    };
+    let (vw, vh) = ((vw.round() as i32).min(screen_w as i32), (vh.round() as i32).min(screen_h as i32));
+    let x = (screen_w as i32 - vw) / 2;
+    let y = match view.align {
+        Align::Center => (screen_h as i32 - vh) / 2,
+        Align::Top => 0,
+        Align::Bottom => screen_h as i32 - vh,
+    };
+    (x, y, vw, vh)
 }
 
 /// Buffer da janela pro caminho por software: tamanho total, onde o frame
@@ -218,7 +275,7 @@ const MAX_SHARP: u32 = 2048;
 /// O buffer inteiro cobre a tela; o frame (ampliado `m` vezes) cobre o
 /// retângulo de [`place`]. O compositor escala o buffer pra tela.
 pub fn cpu_layout(w: u32, h: u32, screen_w: u32, screen_h: u32, view: View) -> Layout {
-    let (x, y, vw, vh) = place(w, h, screen_w, screen_h, view.scale);
+    let (x, y, vw, vh) = place(w, h, screen_w, screen_h, view);
     let (vw, vh) = (vw.max(1) as u32, vh.max(1) as u32);
     let mut m = if view.sharp { (vw / w).min(vh / h).clamp(1, 8) } else { 1 };
     while m > 1 && (w * m > MAX_SHARP || h * m > MAX_SHARP) {
@@ -301,25 +358,59 @@ mod tests {
     #[test]
     fn integer_and_stretch_places() {
         // 240x160 cabe 6x em 2400x1080 (1440x960), centralizado.
-        assert_eq!(place(240, 160, 2400, 1080, Scale::Integer), (480, 60, 1440, 960));
-        assert_eq!(place(240, 160, 2400, 1080, Scale::Stretch), (0, 0, 2400, 1080));
+        let v = |scale| View { scale, ..View::default() };
+        assert_eq!(place_with(240, 160, 2400, 1080, v(Scale::Integer), 0.0), (480, 60, 1440, 960));
+        assert_eq!(place_with(240, 160, 2400, 1080, v(Scale::Stretch), 0.0), (0, 0, 2400, 1080));
         // Tela menor que a imagem: inteiro vira ajustar.
-        assert_eq!(place(640, 480, 320, 240, Scale::Integer), (0, 0, 320, 240));
+        assert_eq!(place_with(640, 480, 320, 240, v(Scale::Integer), 0.0), (0, 0, 320, 240));
+    }
+
+    #[test]
+    fn aspect_of_the_core_and_fixed() {
+        // PS2 a 640x448 com 4:3 do core: 1440x1080 numa tela 2400x1080.
+        let fit = View::default();
+        assert_eq!(place_with(640, 448, 2400, 1080, fit, 4.0 / 3.0), (480, 0, 1440, 1080));
+        // Sem proporção do core: a dos pixels.
+        assert_eq!(place_with(640, 448, 2400, 1080, fit, 0.0), (428, 0, 1543, 1080));
+        // 16:9 forçado.
+        let wide = View { aspect: Aspect::Ratio(16.0 / 9.0), ..fit };
+        assert_eq!(place_with(640, 448, 2400, 1080, wide, 4.0 / 3.0), (240, 0, 1920, 1080));
+        // Pixels quadrados ignoram o core.
+        let square = View { aspect: Aspect::Square, ..fit };
+        assert_eq!(place_with(256, 224, 2400, 1080, square, 4.0 / 3.0), place_with(256, 224, 2400, 1080, fit, 0.0));
+        // Inteiro com 4:3: altura múltipla (224 x 4 = 896), largura pela proporção.
+        let int = View { scale: Scale::Integer, ..fit };
+        assert_eq!(place_with(256, 224, 2400, 1080, int, 4.0 / 3.0), (602, 92, 1195, 896));
+    }
+
+    #[test]
+    fn align_on_portrait() {
+        let top = View { align: Align::Top, ..View::default() };
+        assert_eq!(place_with(320, 240, 1080, 2400, top, 0.0), (0, 0, 1080, 810));
+        let bottom = View { align: Align::Bottom, ..View::default() };
+        assert_eq!(place_with(320, 240, 1080, 2400, bottom, 0.0), (0, 1590, 1080, 810));
+    }
+
+    #[test]
+    fn zoom_crops_the_middle() {
+        assert_eq!(crop(320, 240, 100), (0, 0, 320, 240));
+        assert_eq!(crop(320, 240, 200), (80, 60, 160, 120));
+        assert_eq!(crop(256, 224, 125), (25, 22, 205, 179));
     }
 
     #[test]
     fn sharp_layout_upscales_the_frame() {
-        let l = cpu_layout(240, 160, 2400, 1080, View { scale: Scale::Integer, sharp: true });
+        let l = cpu_layout(240, 160, 2400, 1080, View { scale: Scale::Integer, sharp: true, ..View::default() });
         // Fator 6 cobre a área inteira: o buffer vira a tela, 1:1.
         assert_eq!(l, Layout { buf_w: 2400, buf_h: 1080, x0: 480, y0: 60, m: 6 });
-        let l = cpu_layout(240, 160, 2400, 1080, View { scale: Scale::Fit, sharp: true });
+        let l = cpu_layout(240, 160, 2400, 1080, View { scale: Scale::Fit, sharp: true, ..View::default() });
         assert_eq!(l.m, 6);
         assert!(l.x0 + 240 * 6 <= l.buf_w && l.y0 + 160 * 6 <= l.buf_h);
         // Frame grande não passa do limite.
-        let l = cpu_layout(1024, 768, 3200, 1440, View { scale: Scale::Fit, sharp: true });
+        let l = cpu_layout(1024, 768, 3200, 1440, View { scale: Scale::Fit, sharp: true, ..View::default() });
         assert!(1024 * l.m <= MAX_SHARP && l.m >= 1);
         // Esticar: o frame é o buffer todo.
-        let l = cpu_layout(256, 224, 2400, 1080, View { scale: Scale::Stretch, sharp: false });
+        let l = cpu_layout(256, 224, 2400, 1080, View { scale: Scale::Stretch, sharp: false, ..View::default() });
         assert_eq!(l, Layout { buf_w: 256, buf_h: 224, x0: 0, y0: 0, m: 1 });
     }
 

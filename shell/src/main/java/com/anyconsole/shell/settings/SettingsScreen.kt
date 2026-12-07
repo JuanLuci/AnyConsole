@@ -159,6 +159,15 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
                 item(key = "pixels") {
                     Setting(stringResource(R.string.settings_pixels), pixelsLabel(view.sharp)) { setView(view.copy(sharp = !view.sharp)) }
                 }
+                item(key = "aspect") {
+                    Setting(stringResource(R.string.settings_aspect), aspectLabel(view.aspect)) { setView(view.copy(aspect = view.aspect.next())) }
+                }
+                item(key = "zoom") {
+                    Setting(stringResource(R.string.settings_zoom), "${view.zoom}%") { setView(view.copy(zoom = nextZoom(view.zoom))) }
+                }
+                item(key = "align") {
+                    Setting(stringResource(R.string.settings_align), alignLabel(view.align)) { setView(view.copy(align = view.align.next())) }
+                }
                 item(key = "sound") {
                     Setting(stringResource(R.string.settings_sound), soundLabel(view.sound)) { setView(view.copy(sound = !view.sound)) }
                 }
@@ -291,6 +300,21 @@ private fun GamePage(game: Game, onBack: () -> Unit, onMessage: (String) -> Unit
                 set(o.copy(sharp = cycle(o.sharp, listOf(false, true))))
             }
         }
+        item(key = "aspect") {
+            Setting(stringResource(R.string.settings_aspect), value(o.aspect, base.aspect) { aspectLabel(it) }) {
+                set(o.copy(aspect = cycle(o.aspect, ImageAspect.entries)))
+            }
+        }
+        item(key = "zoom") {
+            Setting(stringResource(R.string.settings_zoom), value(o.zoom, base.zoom) { "$it%" }) {
+                set(o.copy(zoom = cycle(o.zoom, ZOOMS)))
+            }
+        }
+        item(key = "align") {
+            Setting(stringResource(R.string.settings_align), value(o.align, base.align) { alignLabel(it) }) {
+                set(o.copy(align = cycle(o.align, ImageAlign.entries)))
+            }
+        }
         item(key = "sound") {
             Setting(stringResource(R.string.settings_sound), value(o.sound, base.sound) { soundLabel(it) }) {
                 set(o.copy(sound = cycle(o.sound, listOf(true, false))))
@@ -337,6 +361,22 @@ internal fun scaleLabel(scale: ImageScale): String = stringResource(
         ImageScale.FIT -> R.string.scale_fit
         ImageScale.INTEGER -> R.string.scale_integer
         ImageScale.STRETCH -> R.string.scale_stretch
+    },
+)
+
+@Composable
+internal fun aspectLabel(aspect: ImageAspect): String = when (aspect) {
+    ImageAspect.CORE -> stringResource(R.string.aspect_core)
+    ImageAspect.SQUARE -> stringResource(R.string.aspect_square)
+    else -> aspect.value
+}
+
+@Composable
+internal fun alignLabel(align: ImageAlign): String = stringResource(
+    when (align) {
+        ImageAlign.CENTER -> R.string.align_center
+        ImageAlign.TOP -> R.string.align_top
+        ImageAlign.BOTTOM -> R.string.align_bottom
     },
 )
 

@@ -18,21 +18,79 @@ enum class ImageScale(val value: String) {
     }
 }
 
+/** Proporção da imagem; [value] é o de `anyconsole.aspect`. */
+enum class ImageAspect(val value: String) {
+    CORE("core"),
+    R4_3("4:3"),
+    R16_9("16:9"),
+    SQUARE("square"),
+    ;
+
+    fun next(): ImageAspect = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        fun of(value: String?): ImageAspect? = entries.firstOrNull { it.value == value }
+    }
+}
+
+/** Onde a imagem fica quando sobra tela na vertical; [value] é o de `anyconsole.align`. */
+enum class ImageAlign(val value: String) {
+    CENTER("center"),
+    TOP("top"),
+    BOTTOM("bottom"),
+    ;
+
+    fun next(): ImageAlign = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        fun of(value: String?): ImageAlign? = entries.firstOrNull { it.value == value }
+    }
+}
+
+/** Zooms oferecidos, em % (`anyconsole.zoom`). */
+val ZOOMS = listOf(100, 110, 125, 150, 200)
+
+fun nextZoom(zoom: Int): Int = ZOOMS[(ZOOMS.indexOf(zoom).coerceAtLeast(0) + 1) % ZOOMS.size]
+
 /** Imagem e som de um jogo: o que vai pro core antes do loadGame. */
-data class GameView(val scale: ImageScale = ImageScale.FIT, val sharp: Boolean = false, val sound: Boolean = true) {
+data class GameView(
+    val scale: ImageScale = ImageScale.FIT,
+    val sharp: Boolean = false,
+    val sound: Boolean = true,
+    val aspect: ImageAspect = ImageAspect.CORE,
+    val zoom: Int = 100,
+    val align: ImageAlign = ImageAlign.CENTER,
+) {
     /** As opções do contrato que isto vira. */
     fun options(): Map<String, String> = mapOf(
         ICore.OPTION_SCALE to scale.value,
         ICore.OPTION_FILTER to if (sharp) "sharp" else "smooth",
         ICore.OPTION_AUDIO to if (sound) "on" else "off",
+        ICore.OPTION_ASPECT to aspect.value,
+        ICore.OPTION_ZOOM to zoom.toString(),
+        ICore.OPTION_ALIGN to align.value,
     )
 }
 
 /** O que um jogo muda em relação ao padrão; null é "como no padrão". */
-data class GameOverrides(val scale: ImageScale? = null, val sharp: Boolean? = null, val sound: Boolean? = null) {
-    val isEmpty: Boolean get() = scale == null && sharp == null && sound == null
+data class GameOverrides(
+    val scale: ImageScale? = null,
+    val sharp: Boolean? = null,
+    val sound: Boolean? = null,
+    val aspect: ImageAspect? = null,
+    val zoom: Int? = null,
+    val align: ImageAlign? = null,
+) {
+    val isEmpty: Boolean get() = this == GameOverrides()
 
-    fun over(base: GameView) = GameView(scale ?: base.scale, sharp ?: base.sharp, sound ?: base.sound)
+    fun over(base: GameView) = GameView(
+        scale ?: base.scale,
+        sharp ?: base.sharp,
+        sound ?: base.sound,
+        aspect ?: base.aspect,
+        zoom ?: base.zoom,
+        align ?: base.align,
+    )
 }
 
 /**
@@ -51,8 +109,18 @@ class AppSettings(private val prefs: SharedPreferences) {
             ImageScale.of(prefs.getString("scale", null)) ?: ImageScale.FIT,
             prefs.getBoolean("sharp", false),
             prefs.getBoolean("sound", true),
+            ImageAspect.of(prefs.getString("aspect", null)) ?: ImageAspect.CORE,
+            prefs.getInt("zoom", 100),
+            ImageAlign.of(prefs.getString("align", null)) ?: ImageAlign.CENTER,
         )
-        set(v) = prefs.edit().putString("scale", v.scale.value).putBoolean("sharp", v.sharp).putBoolean("sound", v.sound).apply()
+        set(v) = prefs.edit()
+            .putString("scale", v.scale.value)
+            .putBoolean("sharp", v.sharp)
+            .putBoolean("sound", v.sound)
+            .putString("aspect", v.aspect.value)
+            .putInt("zoom", v.zoom)
+            .putString("align", v.align.value)
+            .apply()
 
     /** Esconder o controle na tela quando um controle físico é usado. */
     var autoHideTouch: Boolean
@@ -68,6 +136,9 @@ class AppSettings(private val prefs: SharedPreferences) {
         ImageScale.of(prefs.getString(gameKey(game, "scale"), null)),
         prefs.getString(gameKey(game, "sharp"), null)?.toBooleanStrictOrNull(),
         prefs.getString(gameKey(game, "sound"), null)?.toBooleanStrictOrNull(),
+        ImageAspect.of(prefs.getString(gameKey(game, "aspect"), null)),
+        prefs.getString(gameKey(game, "zoom"), null)?.toIntOrNull(),
+        ImageAlign.of(prefs.getString(gameKey(game, "align"), null)),
     )
 
     fun setOverrides(game: String, o: GameOverrides) {
@@ -75,6 +146,9 @@ class AppSettings(private val prefs: SharedPreferences) {
             putOrRemove(gameKey(game, "scale"), o.scale?.value)
             putOrRemove(gameKey(game, "sharp"), o.sharp?.toString())
             putOrRemove(gameKey(game, "sound"), o.sound?.toString())
+            putOrRemove(gameKey(game, "aspect"), o.aspect?.value)
+            putOrRemove(gameKey(game, "zoom"), o.zoom?.toString())
+            putOrRemove(gameKey(game, "align"), o.align?.value)
         }.apply()
     }
 
