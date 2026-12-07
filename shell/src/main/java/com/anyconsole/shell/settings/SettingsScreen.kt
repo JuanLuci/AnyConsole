@@ -172,6 +172,9 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
                 item(key = "align") {
                     Setting(stringResource(R.string.settings_align), alignLabel(view.align)) { setView(view.copy(align = view.align.next())) }
                 }
+                item(key = "effect") {
+                    Setting(stringResource(R.string.settings_effect), effectLabel(view.effect)) { setView(view.copy(effect = view.effect.next())) }
+                }
                 item(key = "sound") {
                     Setting(stringResource(R.string.settings_sound), soundLabel(view.sound)) { setView(view.copy(sound = !view.sound)) }
                 }
@@ -338,6 +341,11 @@ private fun GamePage(game: Game, onBack: () -> Unit, onMessage: (String) -> Unit
                 set(o.copy(align = cycle(o.align, ImageAlign.entries)))
             }
         }
+        item(key = "effect") {
+            Setting(stringResource(R.string.settings_effect), value(o.effect, base.effect) { effectLabel(it) }) {
+                set(o.copy(effect = cycle(o.effect, ImageEffect.entries)))
+            }
+        }
         item(key = "sound") {
             Setting(stringResource(R.string.settings_sound), value(o.sound, base.sound) { soundLabel(it) }) {
                 set(o.copy(sound = cycle(o.sound, listOf(true, false))))
@@ -393,6 +401,15 @@ internal fun aspectLabel(aspect: ImageAspect): String = when (aspect) {
     ImageAspect.SQUARE -> stringResource(R.string.aspect_square)
     else -> aspect.value
 }
+
+@Composable
+internal fun effectLabel(effect: ImageEffect): String = stringResource(
+    when (effect) {
+        ImageEffect.NONE -> R.string.effect_none
+        ImageEffect.SCANLINES -> R.string.effect_scanlines
+        ImageEffect.LCD -> R.string.effect_lcd
+    },
+)
 
 @Composable
 internal fun alignLabel(align: ImageAlign): String = stringResource(

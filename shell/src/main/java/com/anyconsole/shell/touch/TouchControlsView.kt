@@ -55,8 +55,17 @@ class TouchControlsView(context: Context) : View(context) {
     var aim = AimPrefs()
         set(value) {
             field = value
-            tracker.config = value.config(dp, modes)
+            tracker.config = config()
         }
+
+    /** A área livre aponta (Wii, pistola; [TouchSettings.pointer] do console). */
+    var pointer = false
+        set(value) {
+            field = value
+            tracker.config = config()
+        }
+
+    private fun config() = aim.config(dp, modes).copy(pointer = pointer)
 
     /** Modo de edição: arrastar move, a barra no alto muda o tamanho. */
     var editing = false
@@ -112,7 +121,7 @@ class TouchControlsView(context: Context) : View(context) {
         base = TouchLayout.layout(console, width.toFloat(), height.toFloat(), dp)
         edits = editsFor(console, portrait)
         modes = modesFor(console)
-        tracker.config = aim.config(dp, modes)
+        tracker.config = config()
         applyEdits()
         update()
     }
@@ -123,6 +132,7 @@ class TouchControlsView(context: Context) : View(context) {
         controls = TouchEdits.apply(base, edits, width.toFloat(), height.toFloat())
         tracker.controls = controls.filterNot(::hidden)
         tracker.width = width.toFloat()
+        tracker.height = height.toFloat()
     }
 
     /** Liga ou desliga um modo do controle escolhido ([modeLabels], na mesma ordem). */
@@ -139,7 +149,7 @@ class TouchControlsView(context: Context) : View(context) {
         }
         modes = modes + (key to next)
         onModesChange(console, modes)
-        tracker.config = aim.config(dp, modes)
+        tracker.config = config()
         applyEdits()
         invalidate()
     }

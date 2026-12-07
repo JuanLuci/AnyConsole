@@ -71,6 +71,9 @@ pub struct Slot {
     buttons: AtomicU32,
     time_ns: AtomicU64,
     axes: [AtomicU32; AXES],
+    /// Dedo apontando na tela: x, y (bits de f32) e [`PadState::pointer_flags`].
+    /// Cabe na sobra dos 64 bytes: core antigo ignora, shell antigo deixa zero.
+    pointer: [AtomicU32; 3],
 }
 
 #[repr(C)]
@@ -93,7 +96,14 @@ pub struct PadState {
     pub time_ns: u64,
     pub buttons: u32,
     pub axes: [f32; AXES],
+    /// Onde o dedo aponta, de 0 a 1 na tela inteira (a Surface do core), x
+    /// pra direita e y pra baixo. Vale com [`POINTER_DOWN`] em `pointer_flags`.
+    pub pointer: [f32; 2],
+    pub pointer_flags: u32,
 }
+
+/// `pointer_flags`: um dedo apontando (Wii, pistola, tela de toque do DS).
+pub const POINTER_DOWN: u32 = 1;
 
 impl InputBlock {
     /// Preenche o cabeçalho. A região (ashmem ou mapeamento) já nasce zerada.
@@ -126,6 +136,9 @@ impl Slot {
         for (slot, value) in self.axes.iter().zip(state.axes) {
             slot.store(value.to_bits(), Relaxed);
         }
+        self.pointer[0].store(state.pointer[0].to_bits(), Relaxed);
+        self.pointer[1].store(state.pointer[1].to_bits(), Relaxed);
+        self.pointer[2].store(state.pointer_flags, Relaxed);
         self.seq.store(seq.wrapping_add(2), Release);
     }
 
@@ -139,6 +152,8 @@ impl Slot {
                     time_ns: self.time_ns.load(Relaxed),
                     buttons: self.buttons.load(Relaxed),
                     axes: [0.0; AXES],
+                    pointer: [f32::from_bits(self.pointer[0].load(Relaxed)), f32::from_bits(self.pointer[1].load(Relaxed))],
+                    pointer_flags: self.pointer[2].load(Relaxed),
                 };
                 for (out, slot) in state.axes.iter_mut().zip(&self.axes) {
                     *out = f32::from_bits(slot.load(Relaxed));
@@ -171,7 +186,13 @@ mod tests {
     #[test]
     fn write_then_read() {
         let block = InputBlock::default();
-        let state = PadState { time_ns: 42, buttons: 0b1010, axes: [0.5, -0.25, 1.0, -1.0, 0.0, 0.75] };
+        let state = PadState {
+            time_ns: 42,
+            buttons: 0b1010,
+            axes: [0.5, -0.25, 1.0, -1.0, 0.0, 0.75],
+            pointer: [0.25, 0.75],
+            pointer_flags: POINTER_DOWN,
+        };
         block.slots[2].write(&state);
         assert_eq!(block.slots[2].read(), Some(state));
         assert_eq!(block.slots[0].read(), Some(PadState::default()));
@@ -199,7 +220,7 @@ mod tests {
                 while !done.load(Relaxed) {
                     n = n.wrapping_add(1);
                     let f = n as f32;
-                    block.slots[0].write(&PadState { time_ns: n as u64, buttons: n, axes: [f; AXES] });
+                    block.slots[0].write(&PadState { time_ns: n as u64, buttons: n, axes: [f; AXES], ..Default::default() });
                 }
             })
         };

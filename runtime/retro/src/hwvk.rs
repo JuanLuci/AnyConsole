@@ -792,6 +792,9 @@ impl VkHw {
             let (cx, cy, cw, ch) = if capture { (0, 0, w, h) } else { crate::video::crop(w, h, view.zoom) };
             let (x, y, vw, vh) =
                 if capture { (0, 0, sw_w as i32, sw_h as i32) } else { crate::video::place(cw, ch, sw_w, sw_h, view) };
+            if !capture {
+                crate::video::note_viewport((x, y, vw, vh), (sw_w, sw_h), (w, h), (cx, cy, cw, ch));
+            }
 
             let mut p = lock(&s.pending);
             let cmd = self.cmds[i];

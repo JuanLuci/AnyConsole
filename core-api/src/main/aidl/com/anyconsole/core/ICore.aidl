@@ -41,6 +41,9 @@ interface ICore {
     const String OPTION_ASPECT = "anyconsole.aspect";
     const String OPTION_ZOOM = "anyconsole.zoom";
     const String OPTION_ALIGN = "anyconsole.align";
+    // API_VERSION 7: efeito de tela, "none", "scanlines" (TV de tubo) ou
+    // "lcd" (grade do portátil). Sem efeito com Vulkan.
+    const String OPTION_EFFECT = "anyconsole.effect";
     // API_VERSION 7: velocidade do jogo, "1" normal, "2" acelerado, "0.5"
     // câmera lenta (0.1 a 16). Fora de 1 o som fica mudo.
     const String OPTION_SPEED = "anyconsole.speed";

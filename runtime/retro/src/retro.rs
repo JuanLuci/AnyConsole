@@ -9,7 +9,28 @@ use core::ffi::{c_char, c_int, c_uint, c_void};
 pub const API_VERSION: c_uint = 1;
 
 pub const DEVICE_JOYPAD: c_uint = 1;
+pub const DEVICE_LIGHTGUN: c_uint = 4;
 pub const DEVICE_ANALOG: c_uint = 5;
+pub const DEVICE_POINTER: c_uint = 6;
+pub const DEVICE_ID_POINTER_X: c_uint = 0;
+pub const DEVICE_ID_POINTER_Y: c_uint = 1;
+pub const DEVICE_ID_POINTER_PRESSED: c_uint = 2;
+pub const DEVICE_ID_POINTER_COUNT: c_uint = 3;
+pub const DEVICE_ID_POINTER_IS_OFFSCREEN: c_uint = 15;
+pub const DEVICE_ID_LIGHTGUN_TRIGGER: c_uint = 2;
+pub const DEVICE_ID_LIGHTGUN_AUX_A: c_uint = 3;
+pub const DEVICE_ID_LIGHTGUN_AUX_B: c_uint = 4;
+pub const DEVICE_ID_LIGHTGUN_START: c_uint = 6;
+pub const DEVICE_ID_LIGHTGUN_SELECT: c_uint = 7;
+pub const DEVICE_ID_LIGHTGUN_AUX_C: c_uint = 8;
+pub const DEVICE_ID_LIGHTGUN_DPAD_UP: c_uint = 9;
+pub const DEVICE_ID_LIGHTGUN_DPAD_DOWN: c_uint = 10;
+pub const DEVICE_ID_LIGHTGUN_DPAD_LEFT: c_uint = 11;
+pub const DEVICE_ID_LIGHTGUN_DPAD_RIGHT: c_uint = 12;
+pub const DEVICE_ID_LIGHTGUN_SCREEN_X: c_uint = 13;
+pub const DEVICE_ID_LIGHTGUN_SCREEN_Y: c_uint = 14;
+pub const DEVICE_ID_LIGHTGUN_IS_OFFSCREEN: c_uint = 15;
+pub const DEVICE_ID_LIGHTGUN_RELOAD: c_uint = 16;
 pub const DEVICE_INDEX_ANALOG_LEFT: c_uint = 0;
 pub const DEVICE_INDEX_ANALOG_RIGHT: c_uint = 1;
 pub const DEVICE_ID_ANALOG_X: c_uint = 0;
@@ -478,9 +499,81 @@ pub fn input_value(buttons: u32, axes: &[f32; 6], device: c_uint, index: c_uint,
     }
 }
 
+/// O dedo na tela, já no frame do jogo: x e y de 0 a 1, se caiu dentro da
+/// imagem e se está encostado.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Aim {
+    pub x: f32,
+    pub y: f32,
+    pub inside: bool,
+    pub down: bool,
+}
+
+/// Ponteiro (Wii, tela de toque) e pistola: o dedo aponta, encostar na
+/// imagem atira e encostar fora dela recarrega (como no RetroArch no
+/// celular). Coordenadas de -0x7FFF a 0x7FFF; fora da imagem, -0x8000. Os
+/// botões extras da pistola vêm do controle (A, B, Y, Start, Select, direcional).
+pub fn pointer_value(buttons: u32, aim: Option<Aim>, device: c_uint, index: c_uint, id: c_uint) -> i16 {
+    let coord = |f: f32| ((f * 2.0 - 1.0).clamp(-1.0, 1.0) * 32767.0) as i16;
+    let pad = |joypad_id: c_uint| (buttons & joypad_bit(joypad_id) != 0) as i16;
+    let a = aim.unwrap_or(Aim { x: 0.0, y: 0.0, inside: false, down: false });
+    match device & 0xFF {
+        DEVICE_POINTER if index > 0 => 0,
+        DEVICE_POINTER => match id {
+            DEVICE_ID_POINTER_X if a.inside => coord(a.x),
+            DEVICE_ID_POINTER_Y if a.inside => coord(a.y),
+            DEVICE_ID_POINTER_X | DEVICE_ID_POINTER_Y => -0x8000,
+            DEVICE_ID_POINTER_PRESSED => (a.down && a.inside) as i16,
+            DEVICE_ID_POINTER_COUNT => a.down as i16,
+            DEVICE_ID_POINTER_IS_OFFSCREEN => !a.inside as i16,
+            _ => 0,
+        },
+        DEVICE_LIGHTGUN => match id {
+            DEVICE_ID_LIGHTGUN_SCREEN_X if a.inside => coord(a.x),
+            DEVICE_ID_LIGHTGUN_SCREEN_Y if a.inside => coord(a.y),
+            DEVICE_ID_LIGHTGUN_SCREEN_X | DEVICE_ID_LIGHTGUN_SCREEN_Y => -0x8000,
+            DEVICE_ID_LIGHTGUN_IS_OFFSCREEN => !a.inside as i16,
+            DEVICE_ID_LIGHTGUN_TRIGGER => (a.down && a.inside) as i16,
+            DEVICE_ID_LIGHTGUN_RELOAD => (a.down && !a.inside) as i16,
+            DEVICE_ID_LIGHTGUN_AUX_A => pad(8),
+            DEVICE_ID_LIGHTGUN_AUX_B => pad(0),
+            DEVICE_ID_LIGHTGUN_AUX_C => pad(1),
+            DEVICE_ID_LIGHTGUN_START => pad(3),
+            DEVICE_ID_LIGHTGUN_SELECT => pad(2),
+            DEVICE_ID_LIGHTGUN_DPAD_UP => pad(4),
+            DEVICE_ID_LIGHTGUN_DPAD_DOWN => pad(5),
+            DEVICE_ID_LIGHTGUN_DPAD_LEFT => pad(6),
+            DEVICE_ID_LIGHTGUN_DPAD_RIGHT => pad(7),
+            _ => 0,
+        },
+        _ => 0,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dedo_vira_ponteiro_e_pistola() {
+        let on = Some(Aim { x: 0.5, y: 1.0, inside: true, down: true });
+        assert_eq!(pointer_value(0, on, DEVICE_POINTER, 0, DEVICE_ID_POINTER_X), 0);
+        assert_eq!(pointer_value(0, on, DEVICE_POINTER, 0, DEVICE_ID_POINTER_Y), 32767);
+        assert_eq!(pointer_value(0, on, DEVICE_POINTER, 0, DEVICE_ID_POINTER_PRESSED), 1);
+        assert_eq!(pointer_value(0, on, DEVICE_POINTER, 1, DEVICE_ID_POINTER_PRESSED), 0, "só um dedo");
+        assert_eq!(pointer_value(0, on, DEVICE_LIGHTGUN, 0, DEVICE_ID_LIGHTGUN_TRIGGER), 1);
+        assert_eq!(pointer_value(0, on, DEVICE_LIGHTGUN, 0, DEVICE_ID_LIGHTGUN_RELOAD), 0);
+        let out = Some(Aim { x: 1.2, y: 0.5, inside: false, down: true });
+        assert_eq!(pointer_value(0, out, DEVICE_LIGHTGUN, 0, DEVICE_ID_LIGHTGUN_IS_OFFSCREEN), 1);
+        assert_eq!(pointer_value(0, out, DEVICE_LIGHTGUN, 0, DEVICE_ID_LIGHTGUN_RELOAD), 1);
+        assert_eq!(pointer_value(0, out, DEVICE_LIGHTGUN, 0, DEVICE_ID_LIGHTGUN_TRIGGER), 0);
+        assert_eq!(pointer_value(0, out, DEVICE_POINTER, 0, DEVICE_ID_POINTER_X), -0x8000);
+        // Sem dedo nem imagem: fora da tela, nada apertado.
+        assert_eq!(pointer_value(0, None, DEVICE_LIGHTGUN, 0, DEVICE_ID_LIGHTGUN_IS_OFFSCREEN), 1);
+        assert_eq!(pointer_value(0, None, DEVICE_POINTER, 0, DEVICE_ID_POINTER_PRESSED), 0);
+        // Start da pistola vem do controle.
+        assert_eq!(pointer_value(joypad_bit(3), None, DEVICE_LIGHTGUN, 0, DEVICE_ID_LIGHTGUN_START), 1);
+    }
 
     #[test]
     fn joypad_mapping_is_a_bijection_over_16_buttons() {

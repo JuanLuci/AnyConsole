@@ -7,8 +7,55 @@
 //! Com pixels nítidos o frame entra no buffer já ampliado por um fator
 //! inteiro (vizinho mais próximo), e o compositor só cobre a sobra.
 
-use crate::options::{Align, Aspect, Scale, View};
+use crate::options::{Align, Aspect, Effect, Scale, View};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
+/// Onde a imagem foi desenhada da última vez, pra traduzir o dedo (que vem
+/// em frações da Surface) pra coordenada do jogo.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Viewport {
+    /// Retângulo da imagem na Surface, em pixels (y de cima).
+    pub rect: [f32; 4],
+    /// Tamanho da Surface.
+    pub surface: [f32; 2],
+    /// Parte do frame que aparece (zoom), em frações: x0, y0, x1, y1.
+    pub crop: [f32; 4],
+}
+
+static VIEWPORT: Mutex<Option<Viewport>> = Mutex::new(None);
+
+/// Guarda onde a imagem foi desenhada: `rect` de [`place`], a Surface, o
+/// tamanho do frame e o recorte de [`crop`].
+pub fn note_viewport(rect: (i32, i32, i32, i32), surface: (u32, u32), frame: (u32, u32), crop: (u32, u32, u32, u32)) {
+    let (fw, fh) = (frame.0.max(1) as f32, frame.1.max(1) as f32);
+    let vp = Viewport {
+        rect: [rect.0 as f32, rect.1 as f32, rect.2.max(1) as f32, rect.3.max(1) as f32],
+        surface: [surface.0.max(1) as f32, surface.1.max(1) as f32],
+        crop: [crop.0 as f32 / fw, crop.1 as f32 / fh, (crop.0 + crop.2) as f32 / fw, (crop.1 + crop.3) as f32 / fh],
+    };
+    *VIEWPORT.lock().unwrap_or_else(|e| e.into_inner()) = Some(vp);
+}
+
+pub fn viewport() -> Option<Viewport> {
+    *VIEWPORT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Jogo novo: até o primeiro frame não se sabe onde a imagem fica.
+pub fn forget_viewport() {
+    *VIEWPORT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// Do dedo (frações da Surface, y pra baixo) pro frame do jogo (frações),
+/// e se caiu dentro da imagem.
+pub fn to_frame(vp: &Viewport, px: f32, py: f32) -> (f32, f32, bool) {
+    let u = (px * vp.surface[0] - vp.rect[0]) / vp.rect[2];
+    let v = (py * vp.surface[1] - vp.rect[1]) / vp.rect[3];
+    let inside = (0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v);
+    let fx = vp.crop[0] + u * (vp.crop[2] - vp.crop[0]);
+    let fy = vp.crop[1] + v * (vp.crop[3] - vp.crop[1]);
+    (fx, fy, inside)
+}
 
 /// Proporção que o core informou (bits de f32; 0 = não informou). Vem do
 /// av_info no load e de SET_GEOMETRY / SET_SYSTEM_AV_INFO depois.
@@ -96,6 +143,7 @@ impl Window {
         if data.is_null() || width == 0 || height == 0 {
             return;
         }
+        let (full_w, full_h) = (width, height);
         // Zoom: só a parte do meio do frame (a captura recebe o frame inteiro).
         let (cx, cy, width, height) = if self.capture { (0, 0, width, height) } else { crop(width, height, view.zoom) };
         let src_bpp = if pixel_format == PIXEL_FORMAT_XRGB8888 { 4 } else { 2 };
@@ -104,8 +152,17 @@ impl Window {
         let l = if self.capture {
             Layout { buf_w: width, buf_h: height, x0: 0, y0: 0, m: 1 }
         } else {
+            note_viewport(
+                place(width, height, self.surface_w, self.surface_h, view),
+                (self.surface_w, self.surface_h),
+                (full_w, full_h),
+                (cx, cy, width, height),
+            );
             cpu_layout(width, height, self.surface_w, self.surface_h, view)
         };
+        // Efeito de tela: só com o frame ampliado (sobra linha e coluna pra escurecer).
+        let effect = if l.m >= 2 { view.effect } else { Effect::None };
+        let grid = effect == Effect::Lcd;
         let window_format = if self.capture || pixel_format == PIXEL_FORMAT_XRGB8888 {
             WINDOW_FORMAT_RGBX_8888
         } else {
@@ -154,19 +211,19 @@ impl Window {
                     PIXEL_FORMAT_RGB565 | PIXEL_FORMAT_0RGB1555 if wide => {
                         let s = s as *const u16;
                         let is565 = pixel_format == PIXEL_FORMAT_RGB565;
-                        write_row32(d as *mut u32, width as usize, m, |x| {
+                        write_row32(d as *mut u32, width as usize, m, grid, |x| {
                             let p = s.add(x).read_unaligned();
                             rgb565_to_rgbx(if is565 { p } else { rgb1555_to_565(p) })
                         });
                     }
                     PIXEL_FORMAT_XRGB8888 => {
                         let s = s as *const u32;
-                        write_row32(d as *mut u32, width as usize, m, |x| xrgb8888_to_rgbx(s.add(x).read_unaligned()));
+                        write_row32(d as *mut u32, width as usize, m, grid, |x| xrgb8888_to_rgbx(s.add(x).read_unaligned()));
                     }
                     PIXEL_FORMAT_RGB565 | PIXEL_FORMAT_0RGB1555 => {
                         let s = s as *const u16;
                         let is565 = pixel_format == PIXEL_FORMAT_RGB565;
-                        write_row16(d as *mut u16, width as usize, m, |x| {
+                        write_row16(d as *mut u16, width as usize, m, grid, |x| {
                             let p = s.add(x).read_unaligned();
                             if is565 { p } else { rgb1555_to_565(p) }
                         });
@@ -177,24 +234,53 @@ impl Window {
                 for k in 1..m {
                     core::ptr::copy_nonoverlapping(d, d.add(k * dst_stride), fw * bpp);
                 }
+                // Scanline / LCD: a última linha de cada linha do jogo mais escura.
+                if effect != Effect::None {
+                    let last = d.add((m - 1) * dst_stride);
+                    if wide {
+                        let row = last as *mut u32;
+                        for x in 0..fw {
+                            row.add(x).write_unaligned(dim32(row.add(x).read_unaligned()));
+                        }
+                    } else {
+                        let row = last as *mut u16;
+                        for x in 0..fw {
+                            row.add(x).write_unaligned(dim16(row.add(x).read_unaligned()));
+                        }
+                    }
+                }
             }
             ANativeWindow_unlockAndPost(self.ptr);
         }
     }
 }
 
-/// Uma linha de pixels de 32 bits, cada um repetido `m` vezes.
+/// 3/4 do brilho, em cada canal de um pixel RGBX de 32 bits.
+#[inline]
+pub fn dim32(p: u32) -> u32 {
+    p - ((p >> 2) & 0x3F3F_3F3F)
+}
+
+/// 3/4 do brilho, em cada canal de um pixel RGB565.
+#[inline]
+pub fn dim16(p: u16) -> u16 {
+    p - ((p >> 2) & 0x39E7)
+}
+
+/// Uma linha de pixels de 32 bits, cada um repetido `m` vezes. Com `grid`
+/// (efeito LCD), a última cópia de cada pixel sai mais escura.
 ///
 /// # Safety
 /// `d` aponta pra `width * m` pixels graváveis.
 #[cfg(target_os = "android")]
 #[inline]
-unsafe fn write_row32(d: *mut u32, width: usize, m: usize, mut pixel: impl FnMut(usize) -> u32) {
+unsafe fn write_row32(d: *mut u32, width: usize, m: usize, grid: bool, mut pixel: impl FnMut(usize) -> u32) {
     for x in 0..width {
         let p = pixel(x);
         for k in 0..m {
+            let v = if grid && k == m - 1 { dim32(p) } else { p };
             // SAFETY: dentro da linha, pelo contrato da função.
-            unsafe { d.add(x * m + k).write_unaligned(p) };
+            unsafe { d.add(x * m + k).write_unaligned(v) };
         }
     }
 }
@@ -205,12 +291,13 @@ unsafe fn write_row32(d: *mut u32, width: usize, m: usize, mut pixel: impl FnMut
 /// `d` aponta pra `width * m` pixels graváveis.
 #[cfg(target_os = "android")]
 #[inline]
-unsafe fn write_row16(d: *mut u16, width: usize, m: usize, mut pixel: impl FnMut(usize) -> u16) {
+unsafe fn write_row16(d: *mut u16, width: usize, m: usize, grid: bool, mut pixel: impl FnMut(usize) -> u16) {
     for x in 0..width {
         let p = pixel(x);
         for k in 0..m {
+            let v = if grid && k == m - 1 { dim16(p) } else { p };
             // SAFETY: idem.
-            unsafe { d.add(x * m + k).write_unaligned(p) };
+            unsafe { d.add(x * m + k).write_unaligned(v) };
         }
     }
 }
@@ -277,7 +364,8 @@ const MAX_SHARP: u32 = 2048;
 pub fn cpu_layout(w: u32, h: u32, screen_w: u32, screen_h: u32, view: View) -> Layout {
     let (x, y, vw, vh) = place(w, h, screen_w, screen_h, view);
     let (vw, vh) = (vw.max(1) as u32, vh.max(1) as u32);
-    let mut m = if view.sharp { (vw / w).min(vh / h).clamp(1, 8) } else { 1 };
+    // Efeito de tela também amplia: precisa de linhas e colunas pra escurecer.
+    let mut m = if view.sharp || view.effect != Effect::None { (vw / w).min(vh / h).clamp(1, 8) } else { 1 };
     while m > 1 && (w * m > MAX_SHARP || h * m > MAX_SHARP) {
         m -= 1;
     }
@@ -389,6 +477,31 @@ mod tests {
         assert_eq!(place_with(320, 240, 1080, 2400, top, 0.0), (0, 0, 1080, 810));
         let bottom = View { align: Align::Bottom, ..View::default() };
         assert_eq!(place_with(320, 240, 1080, 2400, bottom, 0.0), (0, 1590, 1080, 810));
+    }
+
+    #[test]
+    fn dedo_no_frame_com_tarja_e_zoom() {
+        // Imagem 1440x1080 no meio de uma tela 2400x1080, frame 320x240 inteiro.
+        note_viewport((480, 0, 1440, 1080), (2400, 1080), (320, 240), (0, 0, 320, 240));
+        let vp = viewport().unwrap();
+        assert_eq!(to_frame(&vp, 0.5, 0.5), (0.5, 0.5, true));
+        let (x, _, inside) = to_frame(&vp, 0.1, 0.5);
+        assert!(!inside && x < 0.0, "na tarja");
+        // Zoom 200%: a imagem mostra o meio do frame.
+        note_viewport((480, 0, 1440, 1080), (2400, 1080), (320, 240), (80, 60, 160, 120));
+        let vp = viewport().unwrap();
+        let (x, y, inside) = to_frame(&vp, 480.0 / 2400.0, 0.0);
+        assert!(inside && (x - 0.25).abs() < 1e-6 && (y - 0.25).abs() < 1e-6);
+        forget_viewport();
+        assert!(viewport().is_none());
+    }
+
+    #[test]
+    fn escurece_um_quarto() {
+        assert_eq!(dim32(0xFFFF_FFFF), 0xC0C0_C0C0);
+        assert_eq!(dim32(0), 0);
+        // 565 branco: R 31->24, G 63->48, B 31->24.
+        assert_eq!(dim16(0xFFFF), (24 << 11) | (48 << 5) | 24);
     }
 
     #[test]

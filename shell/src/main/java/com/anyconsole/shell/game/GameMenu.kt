@@ -33,6 +33,7 @@ import com.anyconsole.shell.R
 import com.anyconsole.shell.settings.GameView
 import com.anyconsole.shell.settings.alignLabel
 import com.anyconsole.shell.settings.aspectLabel
+import com.anyconsole.shell.settings.effectLabel
 import com.anyconsole.shell.settings.nextZoom
 import com.anyconsole.shell.settings.pixelsLabel
 import com.anyconsole.shell.settings.scaleLabel
@@ -76,6 +77,8 @@ interface GameMenuActions {
     /** Próxima velocidade de [SPEEDS] (acelerar ou câmera lenta). */
     fun cycleSpeed()
     fun toggleRumble()
+    /** Apontar com o dedo neste console (Wii, pistola). */
+    fun togglePointer()
     fun toggleRewind()
     fun cycleRunahead()
     fun openDiscs()
@@ -127,6 +130,7 @@ data class OptionsState(
     val rumble: Boolean = true,
     val rewind: Boolean = false,
     val runahead: Int = 0,
+    val pointer: Boolean = false,
 )
 
 /** Velocidades do menu, na ordem em que o botão passa. */
@@ -246,6 +250,7 @@ private fun OptionsPage(options: OptionsState, actions: GameMenuActions, first: 
     OptionRow(stringResource(R.string.settings_aspect), aspectLabel(v.aspect)) { actions.setImage(v.copy(aspect = v.aspect.next())) }
     OptionRow(stringResource(R.string.settings_zoom), "${v.zoom}%") { actions.setImage(v.copy(zoom = nextZoom(v.zoom))) }
     OptionRow(stringResource(R.string.settings_align), alignLabel(v.align)) { actions.setImage(v.copy(align = v.align.next())) }
+    OptionRow(stringResource(R.string.settings_effect), effectLabel(v.effect)) { actions.setImage(v.copy(effect = v.effect.next())) }
     OptionRow(
         stringResource(R.string.options_fps),
         stringResource(if (options.fps) R.string.options_fps_on else R.string.options_fps_off),
@@ -270,6 +275,11 @@ private fun OptionsPage(options: OptionsState, actions: GameMenuActions, first: 
         stringResource(R.string.options_haptics),
         stringResource(if (options.haptics) R.string.options_on else R.string.options_off),
         actions::toggleHaptics,
+    )
+    OptionRow(
+        stringResource(R.string.options_pointer),
+        stringResource(if (options.pointer) R.string.options_on else R.string.options_off),
+        actions::togglePointer,
     )
     AcButton(stringResource(R.string.options_edit_touch), onClick = actions::editTouch)
 

@@ -3,7 +3,7 @@
 
 use core::ffi::c_int;
 
-use crate::{Channel, PadState};
+use crate::Channel;
 
 /// Abre o canal a partir do fd recebido em `ICore::setInputChannel`.
 /// Devolve NULL se o fd não for uma região válida.
@@ -18,17 +18,27 @@ pub extern "C" fn aci_input_open(fd: c_int) -> *mut Channel {
     Channel::open(fd).map_or(core::ptr::null_mut(), Box::into_raw)
 }
 
+/// O `AciPadState` do anyconsole_ipc.h: só os campos de antes do ponteiro, pra
+/// não mudar o tamanho que um core em C já compilado espera.
+#[repr(C)]
+pub struct AciPadState {
+    pub time_ns: u64,
+    pub buttons: u32,
+    pub axes: [f32; crate::AXES],
+}
+
 /// Lê a porta `port` em `*out`. Devolve false se a porta não existir ou se o
 /// shell travou no meio de uma escrita; nesse caso `*out` fica intacto.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn aci_input_poll(channel: *mut Channel, port: u32, out: *mut PadState) -> bool {
+pub unsafe extern "C" fn aci_input_poll(channel: *mut Channel, port: u32, out: *mut AciPadState) -> bool {
     // SAFETY: o chamador garante ponteiros vindos de aci_input_open e de uma
     // PadState válida, usados por uma thread de cada vez.
     let (Some(channel), Some(out)) = (unsafe { channel.as_mut() }, unsafe { out.as_mut() }) else {
         return false;
     };
     if channel.poll(port as usize) {
-        *out = *channel.last();
+        let s = channel.last();
+        *out = AciPadState { time_ns: s.time_ns, buttons: s.buttons, axes: s.axes };
         true
     } else {
         false

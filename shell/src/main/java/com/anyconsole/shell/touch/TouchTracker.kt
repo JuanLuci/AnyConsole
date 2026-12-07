@@ -35,6 +35,10 @@ class TouchTracker {
         val ly: Float = 0f,
         val rx: Float = 0f,
         val ry: Float = 0f,
+        /** Onde o dedo aponta (frações da área do controle, y pra baixo); vale com [pointerDown]. */
+        val px: Float = 0.5f,
+        val py: Float = 0.5f,
+        val pointerDown: Boolean = false,
     )
 
     /** Ajustes do jogador (ver [TouchSettings]). */
@@ -50,6 +54,11 @@ class TouchTracker {
         val leftAnywhere: Boolean = true,
         /** Modos por controle ([TouchEdits.key]). */
         val modes: Map<String, ControlMode> = emptyMap(),
+        /**
+         * A área livre aponta em vez de mirar ou mover o analógico (Wii,
+         * pistola): encostar atira, o ponto fica onde o dedo saiu.
+         */
+        val pointer: Boolean = false,
     )
 
     /** Um analógico em uso, pra desenhar: onde o dedo encostou e o valor. */
@@ -68,6 +77,7 @@ class TouchTracker {
         class Aim(val look: Look) : Owner
         /** Botões presos ao dedo (algum com "mirar"), que também mira. */
         class Held(val controls: List<Control>, val look: Look) : Owner
+        data object Pointer : Owner
     }
 
     private class Finger(val owner: Owner, var x: Float, var y: Float)
@@ -83,6 +93,13 @@ class TouchTracker {
 
     /** Largura da tela: separa a metade do analógico esquerdo da metade da mira. 0 desliga as duas áreas. */
     var width = 0f
+
+    /** Altura da tela (pra fração do ponteiro). */
+    var height = 0f
+
+    /** Último ponto apontado, em frações da tela. */
+    private var pointX = 0.5f
+    private var pointY = 0.5f
 
     private val fingers = LinkedHashMap<Int, Finger>()
 
@@ -109,6 +126,10 @@ class TouchTracker {
     /** Dedo fora de tudo: analógico esquerdo, mira ou nada. */
     private fun freeArea(x: Float, y: Float, t: Long): Owner {
         if (width <= 0f) return Owner.Buttons
+        if (config.pointer) {
+            point(x, y)
+            return Owner.Pointer
+        }
         val sticks = controls.filter { it.kind == TouchLayout.Kind.STICK }
         return if (x < width / 2) {
             val left = sticks.firstOrNull { it.stick != 2 }
@@ -125,8 +146,14 @@ class TouchTracker {
         when (val o = f.owner) {
             is Owner.Aim -> track(o.look, x, y, t)
             is Owner.Held -> track(o.look, x, y, t)
+            Owner.Pointer -> point(x, y)
             else -> Unit
         }
+    }
+
+    private fun point(x: Float, y: Float) {
+        if (width > 0f) pointX = (x / width).coerceIn(0f, 1f)
+        if (height > 0f) pointY = (y / height).coerceIn(0f, 1f)
     }
 
     /** Velocidade do dedo em dp/ms vezes a sensibilidade, suavizada entre eventos. */
@@ -201,11 +228,13 @@ class TouchTracker {
                     aim(o.look)
                 }
                 Owner.Buttons -> for (c in TouchLayout.buttonsAt(controls, f.x, f.y)) if (!mode(c).toggle) press(c)
+                Owner.Pointer -> Unit
             }
         }
         val l = clampLen(lx, ly)
         val r = clampLen(rx, ry)
-        return Output(bits, l.first, l.second, r.first, r.second)
+        val down = fingers.values.any { it.owner == Owner.Pointer }
+        return Output(bits, l.first, l.second, r.first, r.second, pointX, pointY, down)
     }
 
     /** Os analógicos com dedo agora. */

@@ -44,4 +44,8 @@
     <string name="align_center">No meio</string>
     <string name="align_top">Em cima</string>
     <string name="align_bottom">Embaixo</string>
+    <string name="settings_effect">Efeito de tela</string>
+    <string name="effect_none">Nenhum</string>
+    <string name="effect_scanlines">Linhas de TV</string>
+    <string name="effect_lcd">Grade de LCD</string>
 </resources>

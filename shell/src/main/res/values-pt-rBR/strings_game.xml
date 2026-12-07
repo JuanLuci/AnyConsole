@@ -48,6 +48,7 @@
     <string name="options_speed">Velocidade do jogo</string>
     <string name="options_speed_normal">Normal</string>
     <string name="options_rumble">Vibração do jogo</string>
+    <string name="options_pointer">Apontar com o dedo (Wii, pistola)</string>
     <string name="options_rewind">Voltar no tempo</string>
     <string name="options_runahead">Run-ahead</string>
     <plurals name="options_runahead_frames">

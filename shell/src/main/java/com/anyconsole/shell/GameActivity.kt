@@ -232,6 +232,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             aimPrefs = touchSettings.aim
             aim = aimPrefs
             modesFor = touchSettings::modes
+            pointer = touchSettings.pointer(console)
             onModesChange = touchSettings::saveModes
             modeLabels = listOf(
                 getString(R.string.edit_turbo),
@@ -413,7 +414,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     private fun setView(view: GameView) {
         if (options.perGame) {
             val o = appSettings.overrides(gameId)
-            appSettings.setOverrides(gameId, GameOverrides(view.scale, view.sharp, o.sound, view.aspect, view.zoom, view.align))
+            appSettings.setOverrides(gameId, GameOverrides(view.scale, view.sharp, o.sound, view.aspect, view.zoom, view.align, view.effect))
         } else {
             // O som fica de fora: vale a partir do próximo jogo.
             appSettings.view = view.copy(sound = appSettings.view.sound)
@@ -597,6 +598,14 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             onCore { it.setOption(ICore.OPTION_SPEED, value) }
         }
 
+        override fun togglePointer() {
+            val console = touchControls.console
+            val on = !touchSettings.pointer(console)
+            touchSettings.setPointer(console, on)
+            touchControls.pointer = on
+            options = options.copy(pointer = on)
+        }
+
         override fun toggleRewind() {
             appSettings.rewind = !appSettings.rewind
             options = options.copy(rewind = appSettings.rewind)
@@ -680,6 +689,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 rumble = appSettings.rumble,
                 rewind = appSettings.rewind,
                 runahead = appSettings.runahead,
+                pointer = touchSettings.pointer(touchControls.console),
             )
             menuPage = MenuPage.OPTIONS
             refreshCoreOptions()
@@ -1039,6 +1049,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             ((if (right) t.ry else rightY) + gyroY).coerceIn(-1f, 1f),
             l2,
             r2,
+            t.px,
+            t.py,
+            if (t.pointerDown) InputChannel.POINTER_DOWN else 0,
         )
     }
 

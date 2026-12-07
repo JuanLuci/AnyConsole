@@ -44,6 +44,19 @@ pub enum Align {
     Bottom,
 }
 
+/// Efeito de tela (`anyconsole.effect`): imita a tela do console. Precisa de
+/// pixels ampliados (fica sem efeito em tela pequena demais) e não vale com
+/// Vulkan, que só copia a imagem.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Effect {
+    #[default]
+    None,
+    /// Linhas escuras entre as linhas do jogo, como na TV de tubo.
+    Scanlines,
+    /// Grade escura entre os pixels, como na tela de LCD do portátil.
+    Lcd,
+}
+
 /// Apresentação da imagem: tamanho, filtro (`anyconsole.filter`),
 /// proporção, zoom e alinhamento.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -56,11 +69,19 @@ pub struct View {
     /// centralizado, e amplia o resto (tira a borda preta de jogo antigo).
     pub zoom: u16,
     pub align: Align,
+    pub effect: Effect,
 }
 
 impl Default for View {
     fn default() -> View {
-        View { scale: Scale::Fit, sharp: false, aspect: Aspect::Core, zoom: 100, align: Align::Center }
+        View {
+            scale: Scale::Fit,
+            sharp: false,
+            aspect: Aspect::Core,
+            zoom: 100,
+            align: Align::Center,
+            effect: Effect::None,
+        }
     }
 }
 
@@ -172,6 +193,13 @@ impl Options {
             }
             "anyconsole.filter" => self.view.sharp = value.trim() == "sharp",
             "anyconsole.aspect" => self.view.aspect = parse_aspect(value),
+            "anyconsole.effect" => {
+                self.view.effect = match value.trim() {
+                    "scanlines" => Effect::Scanlines,
+                    "lcd" => Effect::Lcd,
+                    _ => Effect::None,
+                }
+            }
             "anyconsole.speed" => self.speed = parse_speed(value),
             "anyconsole.rewind" => self.rewind = on(value),
             "anyconsole.rewinding" => self.rewinding = on(value),

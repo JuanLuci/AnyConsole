@@ -252,7 +252,7 @@ struct Io {
     pixel_format: AtomicU32,
 }
 
-const EMPTY_PAD: PadState = PadState { time_ns: 0, buttons: 0, axes: [0.0; 6] };
+const EMPTY_PAD: PadState = PadState { time_ns: 0, buttons: 0, axes: [0.0; 6], pointer: [0.0; 2], pointer_flags: 0 };
 
 static IO: Io = Io {
     window: Mutex::new(None),
@@ -311,6 +311,7 @@ pub fn load(
     env::reset_session_interfaces();
     env::FRAME_HIDDEN.store(false, Relaxed);
     env::FRAME_QUIET.store(false, Relaxed);
+    crate::video::forget_viewport();
     // Os extras valem só pra este load, dê certo ou não.
     let extras = std::mem::take(&mut *lock(&EXTRAS));
     env::set_logger(core_log);
@@ -888,6 +889,14 @@ unsafe extern "C" fn input_poll() {
 unsafe extern "C" fn input_state(port: c_uint, device: c_uint, index: c_uint, id: c_uint) -> i16 {
     let pads = lock(&IO.pads);
     let Some(pad) = pads.get(port as usize) else { return 0 };
+    let base = device & 0xFF;
+    if base == DEVICE_POINTER || base == DEVICE_LIGHTGUN {
+        let aim = crate::video::viewport().map(|vp| {
+            let (x, y, inside) = crate::video::to_frame(&vp, pad.pointer[0], pad.pointer[1]);
+            Aim { x, y, inside, down: pad.pointer_flags & anyconsole_ipc::POINTER_DOWN != 0 }
+        });
+        return pointer_value(pad.buttons, aim, device, index, id);
+    }
     input_value(pad.buttons, &pad.axes, device, index, id)
 }
 

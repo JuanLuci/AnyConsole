@@ -496,7 +496,7 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
         let mut current = 0u64;
         let mut failures = 0u32;
         let write_pad = |held: u32| {
-            channel.write(cfg.port, &PadState { time_ns: now_ns(), buttons: held, axes: [0.0; 6] });
+            channel.write(cfg.port, &PadState { time_ns: now_ns(), buttons: held, axes: [0.0; 6], ..Default::default() });
         };
         write_pad(0);
 

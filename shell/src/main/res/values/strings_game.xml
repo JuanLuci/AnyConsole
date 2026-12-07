@@ -48,6 +48,7 @@
     <string name="options_speed">Game speed</string>
     <string name="options_speed_normal">Normal</string>
     <string name="options_rumble">Game rumble</string>
+    <string name="options_pointer">Point with your finger (Wii, light gun)</string>
     <string name="options_rewind">Rewind</string>
     <string name="options_runahead">Run-ahead</string>
     <plurals name="options_runahead_frames">

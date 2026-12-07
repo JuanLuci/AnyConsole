@@ -134,7 +134,7 @@ pub struct Shared {
 }
 
 fn write(channel: &Channel, port: usize, buttons: u32) {
-    channel.write(port, &PadState { time_ns: now_ns(), buttons, axes: [0.0; 6] });
+    channel.write(port, &PadState { time_ns: now_ns(), buttons, axes: [0.0; 6], ..Default::default() });
 }
 
 /// Laço da thread dos controles (roda até o fim do processo).

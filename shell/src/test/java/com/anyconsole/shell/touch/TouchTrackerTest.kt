@@ -131,6 +131,35 @@ class TouchTrackerTest {
     }
 
     @Test
+    fun apontarComODedo() {
+        val t = fps().apply {
+            height = h
+            config = config.copy(pointer = true)
+        }
+        val (x, y) = freeRight
+        t.down(1, x, y, 0)
+        var o = t.output(0)
+        assertTrue(o.pointerDown)
+        assertEquals(0.62f, o.px, 0.001f)
+        assertEquals(0.4f, o.py, 0.001f)
+        // Não mira: a área livre aponta.
+        assertEquals(0f, o.rx, 0.001f)
+        t.move(1, w * 0.1f, h * 0.9f, 8)
+        o = t.output(8)
+        assertEquals(0.1f, o.px, 0.001f)
+        assertEquals(0.9f, o.py, 0.001f)
+        // Soltou: o ponto fica onde o dedo saiu.
+        t.up(1)
+        o = t.output(16)
+        assertTrue(!o.pointerDown)
+        assertEquals(0.1f, o.px, 0.001f)
+        // Botão continua botão.
+        val cross = t.control("✕")
+        t.down(2, cross.cx, cross.cy, 20)
+        assertTrue(!t.output(20).pointerDown)
+    }
+
+    @Test
     fun zonaMortaEInverter() {
         val t = fps(aim = AimPrefs(antiDeadzone = 0.2f, invertY = true))
         val (x, y) = freeRight

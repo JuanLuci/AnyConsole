@@ -71,7 +71,7 @@ struct Io {
     warned_size: AtomicBool,
 }
 
-const EMPTY_PAD: PadState = PadState { time_ns: 0, buttons: 0, axes: [0.0; 6] };
+const EMPTY_PAD: PadState = PadState { time_ns: 0, buttons: 0, axes: [0.0; 6], pointer: [0.0; 2], pointer_flags: 0 };
 
 static IO: Io = Io {
     frames: Mutex::new(None),

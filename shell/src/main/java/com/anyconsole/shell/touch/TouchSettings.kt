@@ -36,6 +36,13 @@ class TouchSettings(private val prefs: SharedPreferences) {
         prefs.edit().apply { if (text == "{}") remove("modes.$console") else putString("modes.$console", text) }.apply()
     }
 
+    /** Tocar na área livre aponta (Wii, pistola), por console. */
+    fun pointer(console: String): Boolean = prefs.getBoolean("pointer.$console", false)
+
+    fun setPointer(console: String, on: Boolean) {
+        prefs.edit().apply { if (on) putBoolean("pointer.$console", true) else remove("pointer.$console") }.apply()
+    }
+
     /** Mira e analógicos do controle da tela, e o giroscópio. */
     var aim: AimPrefs
         get() = AimPrefs(

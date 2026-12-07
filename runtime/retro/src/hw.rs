@@ -138,13 +138,24 @@ void main() {
 }
 ";
 
+// u_fx: (efeito, largura e altura da textura em texels). Efeito 1: scanline
+// (escurece as bordas de cima e de baixo de cada linha do jogo); 2: LCD
+// (também as dos lados). highp: a posição em texels passa de mil.
 const FRAGMENT: &CStr = c"#version 300 es
-precision mediump float;
+precision highp float;
 uniform sampler2D u_tex;
+uniform vec4 u_fx;
 in vec2 v_uv;
 out vec4 o_color;
 void main() {
-    o_color = vec4(texture(u_tex, v_uv).rgb, 1.0);
+    vec3 c = texture(u_tex, v_uv).rgb;
+    if (u_fx.x > 0.5) {
+        vec2 p = fract(v_uv * u_fx.yz) - 0.5;
+        float k = 1.0 - 0.45 * 4.0 * p.y * p.y;
+        if (u_fx.x > 1.5) k *= 1.0 - 0.45 * 4.0 * p.x * p.x;
+        c *= k;
+    }
+    o_color = vec4(c, 1.0);
 }
 ";
 
@@ -229,6 +240,7 @@ pub struct Gles {
     program: u32,
     vao: u32,
     u_uv: i32,
+    u_fx: i32,
 }
 
 impl Gles {
@@ -275,6 +287,7 @@ impl Gles {
                 }
             };
             let u_uv = (draw.get_uniform_location)(program, c"u_uv".as_ptr());
+            let u_fx = (draw.get_uniform_location)(program, c"u_fx".as_ptr());
             (draw.use_program)(program);
             (draw.uniform1i)((draw.get_uniform_location)(program, c"u_tex".as_ptr()), 0);
             (draw.use_program)(0);
@@ -293,7 +306,7 @@ impl Gles {
             FBO.store(fbo.fbo, Relaxed);
             FRAME.store(0, Relaxed);
             let hw =
-                Gles { cb, display, config, visual, context, pbuffer, window: None, gl, draw, fbo, program, vao, u_uv };
+                Gles { cb, display, config, visual, context, pbuffer, window: None, gl, draw, fbo, program, vao, u_uv, u_fx };
             if let Some(reset) = cb.context_reset {
                 reset();
             }
@@ -371,6 +384,9 @@ impl Gles {
             let (cx, cy, cw, ch) = if win.capture() { (0, 0, w, h) } else { crate::video::crop(w, h, view.zoom) };
             let (x, y, vw, vh) =
                 if win.capture() { (0, 0, sw as i32, sh as i32) } else { crate::video::place(cw, ch, sw, sh, view) };
+            if !win.capture() {
+                crate::video::note_viewport((x, y, vw, vh), (sw, sh), (w, h), (cx, cy, cw, ch));
+            }
             // O viewport do GL conta de baixo.
             let y = sh as i32 - y - vh;
 
@@ -400,6 +416,13 @@ impl Gles {
             };
             (draw.use_program)(self.program);
             (draw.uniform4f)(self.u_uv, u0, v0, du, dv);
+            let effect = match view.effect {
+                _ if win.capture() => 0.0,
+                crate::options::Effect::None => 0.0,
+                crate::options::Effect::Scanlines => 1.0,
+                crate::options::Effect::Lcd => 2.0,
+            };
+            (draw.uniform4f)(self.u_fx, effect, fw, fh, 0.0);
             (draw.bind_vertex_array)(self.vao);
             (draw.active_texture)(gl::TEXTURE0);
             (gl.bind_texture)(gl::TEXTURE_2D, self.fbo.texture);

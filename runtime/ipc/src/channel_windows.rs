@@ -85,7 +85,7 @@ mod tests {
         let mut core = Channel::open(handle).unwrap();
         close_handle(handle);
 
-        let state = PadState { time_ns: 7, buttons: 0b11, axes: [0.5, 0.0, 0.0, 0.0, 0.0, 1.0] };
+        let state = PadState { time_ns: 7, buttons: 0b11, axes: [0.5, 0.0, 0.0, 0.0, 0.0, 1.0], ..Default::default() };
         assert!(shell.write(1, &state));
         assert!(core.poll(1));
         assert_eq!(*core.last(), state);

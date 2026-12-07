@@ -44,4 +44,8 @@
     <string name="align_center">Center</string>
     <string name="align_top">Top</string>
     <string name="align_bottom">Bottom</string>
+    <string name="settings_effect">Screen effect</string>
+    <string name="effect_none">None</string>
+    <string name="effect_scanlines">TV lines</string>
+    <string name="effect_lcd">LCD grid</string>
 </resources>

@@ -47,9 +47,18 @@ pub extern "system" fn Java_com_anyconsole_core_InputNative_write(
     ry: f32,
     l2: f32,
     r2: f32,
+    px: f32,
+    py: f32,
+    pointer_flags: i32,
 ) -> JBoolean {
     let Some(c) = channel(handle) else { return 0 };
-    let state = PadState { time_ns: now_ns(), buttons: buttons as u32, axes: [lx, ly, rx, ry, l2, r2] };
+    let state = PadState {
+        time_ns: now_ns(),
+        buttons: buttons as u32,
+        axes: [lx, ly, rx, ry, l2, r2],
+        pointer: [px, py],
+        pointer_flags: pointer_flags as u32,
+    };
     c.write(port as usize, &state) as JBoolean
 }
 

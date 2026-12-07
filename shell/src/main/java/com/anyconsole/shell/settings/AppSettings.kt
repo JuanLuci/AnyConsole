@@ -47,10 +47,24 @@ enum class ImageAlign(val value: String) {
     }
 }
 
-/** Zooms oferecidos, em % (`anyconsole.zoom`). */
+/** Efeito de tela; [value] é o de `anyconsole.effect`. */
+enum class ImageEffect(val value: String) {
+    NONE("none"),
+    SCANLINES("scanlines"),
+    LCD("lcd"),
+    ;
+
+    fun next(): ImageEffect = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        fun of(value: String?): ImageEffect? = entries.firstOrNull { it.value == value }
+    }
+}
+
 /** Run-ahead máximo, em frames. */
 const val MAX_RUNAHEAD = 4
 
+/** Zooms oferecidos, em % (`anyconsole.zoom`). */
 val ZOOMS = listOf(100, 110, 125, 150, 200)
 
 fun nextZoom(zoom: Int): Int = ZOOMS[(ZOOMS.indexOf(zoom).coerceAtLeast(0) + 1) % ZOOMS.size]
@@ -63,6 +77,7 @@ data class GameView(
     val aspect: ImageAspect = ImageAspect.CORE,
     val zoom: Int = 100,
     val align: ImageAlign = ImageAlign.CENTER,
+    val effect: ImageEffect = ImageEffect.NONE,
 ) {
     /** As opções do contrato que isto vira. */
     fun options(): Map<String, String> = mapOf(
@@ -72,6 +87,7 @@ data class GameView(
         ICore.OPTION_ASPECT to aspect.value,
         ICore.OPTION_ZOOM to zoom.toString(),
         ICore.OPTION_ALIGN to align.value,
+        ICore.OPTION_EFFECT to effect.value,
     )
 }
 
@@ -83,6 +99,7 @@ data class GameOverrides(
     val aspect: ImageAspect? = null,
     val zoom: Int? = null,
     val align: ImageAlign? = null,
+    val effect: ImageEffect? = null,
 ) {
     val isEmpty: Boolean get() = this == GameOverrides()
 
@@ -93,6 +110,7 @@ data class GameOverrides(
         aspect ?: base.aspect,
         zoom ?: base.zoom,
         align ?: base.align,
+        effect ?: base.effect,
     )
 }
 
@@ -115,6 +133,7 @@ class AppSettings(private val prefs: SharedPreferences) {
             ImageAspect.of(prefs.getString("aspect", null)) ?: ImageAspect.CORE,
             prefs.getInt("zoom", 100),
             ImageAlign.of(prefs.getString("align", null)) ?: ImageAlign.CENTER,
+            ImageEffect.of(prefs.getString("effect", null)) ?: ImageEffect.NONE,
         )
         set(v) = prefs.edit()
             .putString("scale", v.scale.value)
@@ -123,6 +142,7 @@ class AppSettings(private val prefs: SharedPreferences) {
             .putString("aspect", v.aspect.value)
             .putInt("zoom", v.zoom)
             .putString("align", v.align.value)
+            .putString("effect", v.effect.value)
             .apply()
 
     /** Esconder o controle na tela quando um controle físico é usado. */
@@ -157,6 +177,7 @@ class AppSettings(private val prefs: SharedPreferences) {
         ImageAspect.of(prefs.getString(gameKey(game, "aspect"), null)),
         prefs.getString(gameKey(game, "zoom"), null)?.toIntOrNull(),
         ImageAlign.of(prefs.getString(gameKey(game, "align"), null)),
+        ImageEffect.of(prefs.getString(gameKey(game, "effect"), null)),
     )
 
     fun setOverrides(game: String, o: GameOverrides) {
@@ -167,6 +188,7 @@ class AppSettings(private val prefs: SharedPreferences) {
             putOrRemove(gameKey(game, "aspect"), o.aspect?.value)
             putOrRemove(gameKey(game, "zoom"), o.zoom?.toString())
             putOrRemove(gameKey(game, "align"), o.align?.value)
+            putOrRemove(gameKey(game, "effect"), o.effect?.value)
         }.apply()
     }
 

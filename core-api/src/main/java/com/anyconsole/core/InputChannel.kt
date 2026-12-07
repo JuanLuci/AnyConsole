@@ -29,7 +29,11 @@ class InputChannel private constructor(private var handle: Long) : Closeable {
         ry: Float = 0f,
         l2: Float = 0f,
         r2: Float = 0f,
-    ): Boolean = InputNative.write(checkOpen(), port, buttons, lx, ly, rx, ry, l2, r2)
+        /** Dedo apontando, de 0 a 1 na tela (x pra direita, y pra baixo); vale com [POINTER_DOWN]. */
+        pointerX: Float = 0f,
+        pointerY: Float = 0f,
+        pointerFlags: Int = 0,
+    ): Boolean = InputNative.write(checkOpen(), port, buttons, lx, ly, rx, ry, l2, r2, pointerX, pointerY, pointerFlags)
 
     /** Tira um retrato consistente da porta. false = shell travou no meio de uma escrita. */
     fun poll(port: Int): Boolean = InputNative.poll(checkOpen(), port)
@@ -60,6 +64,9 @@ class InputChannel private constructor(private var handle: Long) : Closeable {
         const val AXIS_L2 = 4
         const val AXIS_R2 = 5
 
+        /** `pointerFlags`: um dedo apontando (Wii, pistola). */
+        const val POINTER_DOWN = 1
+
         /** Lado do shell. null se o sistema recusar criar a região. */
         fun create(): InputChannel? = InputNative.create().takeIf { it != 0L }?.let(::InputChannel)
 
@@ -84,6 +91,7 @@ internal object InputNative {
     @JvmStatic external fun write(
         handle: Long, port: Int, buttons: Int,
         lx: Float, ly: Float, rx: Float, ry: Float, l2: Float, r2: Float,
+        px: Float, py: Float, pointerFlags: Int,
     ): Boolean
     @JvmStatic external fun poll(handle: Long, port: Int): Boolean
     @JvmStatic external fun buttons(handle: Long): Int
