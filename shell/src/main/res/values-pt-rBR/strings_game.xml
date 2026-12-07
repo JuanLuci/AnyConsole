@@ -48,6 +48,12 @@
     <string name="options_speed">Velocidade do jogo</string>
     <string name="options_speed_normal">Normal</string>
     <string name="options_rumble">Vibração do jogo</string>
+    <string name="options_rewind">Voltar no tempo</string>
+    <string name="options_runahead">Run-ahead</string>
+    <plurals name="options_runahead_frames">
+        <item quantity="one">%1$d frame</item>
+        <item quantity="other">%1$d frames</item>
+    </plurals>
     <string name="options_touch">Controle na tela</string>
     <string name="options_opacity">Opacidade</string>
     <string name="options_haptics">Vibração</string>

@@ -44,6 +44,14 @@ interface ICore {
     // API_VERSION 7: velocidade do jogo, "1" normal, "2" acelerado, "0.5"
     // câmera lenta (0.1 a 16). Fora de 1 o som fica mudo.
     const String OPTION_SPEED = "anyconsole.speed";
+    // API_VERSION 7: voltar no tempo. REWIND "on" liga a fita (guarda os
+    // estados recentes); REWINDING "on" enquanto o botão de voltar está
+    // apertado. Estado maior que 16 MB não entra na fita.
+    const String OPTION_REWIND = "anyconsole.rewind";
+    const String OPTION_REWINDING = "anyconsole.rewinding";
+    // API_VERSION 7: run-ahead, "0" a "4" frames. Tira atraso de controle
+    // rodando frames à frente; custa (n + 1) vezes o processamento.
+    const String OPTION_RUNAHEAD = "anyconsole.runahead";
     // Só o serviço de core do próprio shell (versão GitHub) entende: qual core
     // baixado carregar. Vem antes de tudo.
     const String OPTION_RUNTIME_CORE = "anyconsole.runtime_core";

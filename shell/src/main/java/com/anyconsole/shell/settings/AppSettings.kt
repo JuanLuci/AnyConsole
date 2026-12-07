@@ -48,6 +48,9 @@ enum class ImageAlign(val value: String) {
 }
 
 /** Zooms oferecidos, em % (`anyconsole.zoom`). */
+/** Run-ahead máximo, em frames. */
+const val MAX_RUNAHEAD = 4
+
 val ZOOMS = listOf(100, 110, 125, 150, 200)
 
 fun nextZoom(zoom: Int): Int = ZOOMS[(ZOOMS.indexOf(zoom).coerceAtLeast(0) + 1) % ZOOMS.size]
@@ -126,6 +129,16 @@ class AppSettings(private val prefs: SharedPreferences) {
     var autoHideTouch: Boolean
         get() = prefs.getBoolean("autohide_touch", true)
         set(v) = prefs.edit().putBoolean("autohide_touch", v).apply()
+
+    /** Fita de voltar no tempo (usa memória e um pouco de processamento). */
+    var rewind: Boolean
+        get() = prefs.getBoolean("rewind", false)
+        set(v) = prefs.edit().putBoolean("rewind", v).apply()
+
+    /** Frames de run-ahead (0 desliga). */
+    var runahead: Int
+        get() = prefs.getInt("runahead", 0).coerceIn(0, MAX_RUNAHEAD)
+        set(v) = prefs.edit().putInt("runahead", v.coerceIn(0, MAX_RUNAHEAD)).apply()
 
     /** Vibração que o jogo pede (no controle físico em uso ou no celular). */
     var rumble: Boolean

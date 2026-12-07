@@ -33,6 +33,11 @@ static OPTIONS: Mutex<Option<Options>> = Mutex::new(None);
 static DIRS: OnceLock<(CString, CString)> = OnceLock::new();
 static LOGGER: OnceLock<fn(Level, &str)> = OnceLock::new();
 static HW_HOOK: Mutex<Option<HwHook>> = Mutex::new(None);
+/// Frame que roda sem aparecer (run-ahead): o vídeo dele é descartado.
+pub static FRAME_HIDDEN: AtomicBool = AtomicBool::new(false);
+/// Frame sem som (acelerado, câmera lenta, voltando no tempo, run-ahead).
+pub static FRAME_QUIET: AtomicBool = AtomicBool::new(false);
+
 /// Troca de disco do core (SET_DISK_CONTROL_(EXT_)INTERFACE).
 static DISK: Mutex<Option<DiskControl>> = Mutex::new(None);
 
@@ -252,8 +257,10 @@ pub unsafe fn environment(cmd: c_uint, data: *mut c_void, pixel_format: &AtomicU
             // Arquivos pela nossa VFS: no Android, a ROM sai do fd sem cópia (vfs.rs).
             ENV_GET_VFS_INTERFACE if !data.is_null() => vfs::get_interface(data.cast()),
             ENV_GET_AUDIO_VIDEO_ENABLE if !data.is_null() => {
-                let audio = with_options(|o| o.audio);
-                *(data as *mut c_int) = 1 | if audio { 2 } else { 0 };
+                // O core pode pular o trabalho do que não vai aparecer nem tocar.
+                let video = !FRAME_HIDDEN.load(Relaxed);
+                let audio = with_options(|o| o.audio) && !FRAME_QUIET.load(Relaxed);
+                *(data as *mut c_int) = i32::from(video) | if audio { 2 } else { 0 };
                 true
             }
             // Aceitas sem fazer nada: informativas pro frontend.

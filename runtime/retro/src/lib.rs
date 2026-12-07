@@ -22,6 +22,7 @@ pub mod env;
 pub mod gl;
 pub mod options;
 pub mod resample;
+pub mod rewind;
 pub mod retro;
 pub mod ring;
 pub mod vfs;

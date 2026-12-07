@@ -32,6 +32,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.anyconsole.shell.R
 import com.anyconsole.shell.game.AimRows
+import com.anyconsole.shell.game.runaheadLabel
 import com.anyconsole.shell.game.CoreOptionStore
 import com.anyconsole.shell.game.PadMapping
 import com.anyconsole.shell.game.padLabel
@@ -85,6 +86,8 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
     var autoHide by remember { mutableStateOf(settings.autoHideTouch) }
     var showFps by remember { mutableStateOf(settings.showFps) }
     var rumble by remember { mutableStateOf(settings.rumble) }
+    var rewind by remember { mutableStateOf(settings.rewind) }
+    var runahead by remember { mutableStateOf(settings.runahead) }
     var opacity by remember { mutableStateOf(touch.opacity) }
     var haptics by remember { mutableStateOf(touch.haptics) }
     var aim by remember { mutableStateOf(touch.aim) }
@@ -178,6 +181,19 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
                         showFps = settings.showFps
                     }
                 }
+                item(key = "rewind") {
+                    Setting(stringResource(R.string.options_rewind), stringResource(if (rewind) R.string.options_on else R.string.options_off)) {
+                        settings.rewind = !settings.rewind
+                        rewind = settings.rewind
+                    }
+                }
+                item(key = "runahead") {
+                    Setting(stringResource(R.string.options_runahead), runaheadLabel(runahead)) {
+                        settings.runahead = (settings.runahead + 1) % (MAX_RUNAHEAD + 1)
+                        runahead = settings.runahead
+                    }
+                }
+                item(key = "runahead-hint") { Hint(stringResource(R.string.settings_runahead_hint)) }
                 item(key = "ingame") { Hint(stringResource(R.string.settings_ingame)) }
             }
 

@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,6 +76,8 @@ interface GameMenuActions {
     /** Próxima velocidade de [SPEEDS] (acelerar ou câmera lenta). */
     fun cycleSpeed()
     fun toggleRumble()
+    fun toggleRewind()
+    fun cycleRunahead()
     fun openDiscs()
     fun setDisc(index: Int)
     fun openCheats()
@@ -122,12 +125,19 @@ data class OptionsState(
     /** Velocidade do jogo agora (1 normal). Não fica salva: cada jogo começa no normal. */
     val speed: Float = 1f,
     val rumble: Boolean = true,
+    val rewind: Boolean = false,
+    val runahead: Int = 0,
 )
 
 /** Velocidades do menu, na ordem em que o botão passa. */
 val SPEEDS = listOf(1f, 1.5f, 2f, 3f, 4f, 0.25f, 0.5f)
 
 fun nextSpeed(speed: Float): Float = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.size]
+
+/** "Desligado", "1 frame", "2 frames". */
+@Composable
+fun runaheadLabel(frames: Int): String =
+    if (frames <= 0) stringResource(R.string.options_off) else pluralStringResource(R.plurals.options_runahead_frames, frames, frames)
 
 /** "Normal", "×2", "×0,5" (vírgula no português). */
 @Composable
@@ -242,6 +252,12 @@ private fun OptionsPage(options: OptionsState, actions: GameMenuActions, first: 
         actions::toggleFps,
     )
     OptionRow(stringResource(R.string.options_speed), speedLabel(options.speed), actions::cycleSpeed)
+    OptionRow(
+        stringResource(R.string.options_rewind),
+        stringResource(if (options.rewind) R.string.options_on else R.string.options_off),
+        actions::toggleRewind,
+    )
+    OptionRow(stringResource(R.string.options_runahead), runaheadLabel(options.runahead), actions::cycleRunahead)
     OptionRow(
         stringResource(R.string.options_rumble),
         stringResource(if (options.rumble) R.string.options_on else R.string.options_off),

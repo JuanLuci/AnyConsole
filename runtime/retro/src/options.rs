@@ -90,6 +90,12 @@ pub struct Options {
     /// Velocidade do jogo (`anyconsole.speed`): 1 normal, 2 acelerado, 0,5
     /// câmera lenta. Fora de 1 o som fica mudo.
     pub speed: f32,
+    /// Fita de voltar no tempo ligada (`anyconsole.rewind`): guarda os estados recentes.
+    pub rewind: bool,
+    /// Voltando no tempo agora (`anyconsole.rewinding`, o botão apertado).
+    pub rewinding: bool,
+    /// Frames de run-ahead (`anyconsole.runahead`, 0 a 4): menos atraso, mais processamento.
+    pub runahead: u8,
     /// Valores pedidos pelo shell pra variáveis do core.
     overrides: HashMap<String, String>,
     declared: HashMap<String, Variable>,
@@ -111,6 +117,9 @@ impl Default for Options {
             copy_rom: false,
             view: View::default(),
             speed: 1.0,
+            rewind: false,
+            rewinding: false,
+            runahead: 0,
             overrides: HashMap::new(),
             declared: HashMap::new(),
             order: Vec::new(),
@@ -164,6 +173,9 @@ impl Options {
             "anyconsole.filter" => self.view.sharp = value.trim() == "sharp",
             "anyconsole.aspect" => self.view.aspect = parse_aspect(value),
             "anyconsole.speed" => self.speed = parse_speed(value),
+            "anyconsole.rewind" => self.rewind = on(value),
+            "anyconsole.rewinding" => self.rewinding = on(value),
+            "anyconsole.runahead" => self.runahead = value.trim().parse::<u8>().unwrap_or(0).min(4),
             "anyconsole.zoom" => self.view.zoom = value.trim().parse::<u16>().unwrap_or(100).clamp(100, 300),
             "anyconsole.align" => {
                 self.view.align = match value.trim() {

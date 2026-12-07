@@ -55,6 +55,7 @@ import com.anyconsole.shell.game.Cheats
 import com.anyconsole.shell.game.CheatsState
 import com.anyconsole.shell.game.Discs
 import com.anyconsole.shell.game.FpsMeter
+import com.anyconsole.shell.settings.MAX_RUNAHEAD
 import com.anyconsole.shell.game.Rumble
 import com.anyconsole.shell.game.nextSpeed
 import com.anyconsole.shell.game.GameMenu
@@ -374,6 +375,16 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
     }
 
+    /** Voltar no tempo enquanto o botão (da tela ou o atalho do controle) está apertado. */
+    private var rewinding = false
+
+    private fun setRewinding(on: Boolean) {
+        if (on == rewinding || apiVersion < 7 || !appSettings.rewind) return
+        rewinding = on
+        val value = on.toString()
+        onCore { it.setOption(ICore.OPTION_REWINDING, value) }
+    }
+
     /** Guarda as trapaças do jogo e manda as ligadas pro core. */
     private fun applyCheats(list: List<Cheat>) {
         cheatStore.save(list)
@@ -586,6 +597,20 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             onCore { it.setOption(ICore.OPTION_SPEED, value) }
         }
 
+        override fun toggleRewind() {
+            appSettings.rewind = !appSettings.rewind
+            options = options.copy(rewind = appSettings.rewind)
+            val on = appSettings.rewind.toString()
+            onCore { it.setOption(ICore.OPTION_REWIND, on) }
+        }
+
+        override fun cycleRunahead() {
+            appSettings.runahead = (appSettings.runahead + 1) % (MAX_RUNAHEAD + 1)
+            options = options.copy(runahead = appSettings.runahead)
+            val frames = appSettings.runahead.toString()
+            onCore { it.setOption(ICore.OPTION_RUNAHEAD, frames) }
+        }
+
         override fun toggleRumble() {
             appSettings.rumble = !appSettings.rumble
             options = options.copy(rumble = appSettings.rumble)
@@ -653,6 +678,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 aim = aimPrefs,
                 speed = speed,
                 rumble = appSettings.rumble,
+                rewind = appSettings.rewind,
+                runahead = appSettings.runahead,
             )
             menuPage = MenuPage.OPTIONS
             refreshCoreOptions()
@@ -781,6 +808,10 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                     displayName(rom)?.let { c.setOption(ICore.OPTION_ROM_NAME, it) }
                     // Imagem e som deste jogo (core antigo ignora).
                     for ((key, value) in appSettings.viewFor(gameId).options()) c.setOption(key, value)
+                    if (version >= 7) {
+                        c.setOption(ICore.OPTION_REWIND, appSettings.rewind.toString())
+                        c.setOption(ICore.OPTION_RUNAHEAD, appSettings.runahead.toString())
+                    }
                     // O que o usuário escolheu nas opções deste core (ganha dos padrões do
                     // plugin), e por cima o que mudou só pra este jogo.
                     for ((key, value) in coreOptions.saved() + gameCoreOptions.saved()) c.setOption(key, value)

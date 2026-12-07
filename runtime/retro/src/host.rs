@@ -30,6 +30,7 @@ use crate::audio::Audio;
 use crate::env::{self, Level, cstr_or, rom_id, sram_name, with_options};
 use crate::hw::{self, Hw};
 use crate::options::*;
+use crate::rewind::Rewind;
 use crate::retro::*;
 use crate::vfs;
 use crate::video::Window;
@@ -308,6 +309,8 @@ pub fn load(
     // canal de input, que o shell pode ter entregue antes do loadGame.
     stop_session();
     env::reset_session_interfaces();
+    env::FRAME_HIDDEN.store(false, Relaxed);
+    env::FRAME_QUIET.store(false, Relaxed);
     // Os extras valem só pra este load, dê certo ou não.
     let extras = std::mem::take(&mut *lock(&EXTRAS));
     env::set_logger(core_log);
@@ -611,6 +614,11 @@ fn emu_loop() {
         }
     };
 
+    // Voltar no tempo: a fita, quantos frames faltam pro próximo estado e o
+    // buffer de serializar (reaproveitado, o estado tem até 16 MB).
+    let mut tape = Rewind::new(REWIND_BUDGET);
+    let mut tape_wait = 0u32;
+    let mut scratch = Vec::new();
     let mut next = Instant::now();
     while RUNNING.load(Acquire) {
         if lock(&IO.window).is_none() {
@@ -622,28 +630,48 @@ fn emu_loop() {
             next = Instant::now();
             continue;
         }
+        let (view, speed, rewind_on, rewinding, runahead) =
+            with_options(|o| (o.view, o.speed, o.rewind, o.rewinding, o.runahead));
+        let rewinding = rewind_on && rewinding;
+        // Acelerado, em câmera lenta ou voltando no tempo o som fica mudo
+        // (como no RetroArch): tocado no ritmo certo ele seria só chiado ou eco.
+        let normal = speed == 1.0 && !rewinding;
+        env::FRAME_QUIET.store(!normal, Relaxed);
         let fps = {
             let guard = lock(&SESSION);
             let Some(s) = guard.as_ref() else { break };
             // SAFETY: jogo carregado; só esta thread chama retro_run.
-            unsafe { (s.lib.run)() };
+            unsafe {
+                if rewinding {
+                    // Um passo pra trás por frame; no começo da fita, fica parado.
+                    if let Some(state) = tape.step_back() {
+                        if (s.lib.unserialize)(state.as_ptr().cast(), state.len()) {
+                            (s.lib.run)();
+                        }
+                    }
+                } else {
+                    if runahead > 0 {
+                        run_ahead(s, runahead, &mut scratch);
+                    } else {
+                        (s.lib.run)();
+                    }
+                    if rewind_on {
+                        record(s, &mut tape, &mut tape_wait, &mut scratch);
+                    }
+                }
+            }
             s.av.timing.fps
         };
+        if !rewind_on && !tape.is_empty() {
+            tape.clear();
+        }
         RUNS.fetch_add(1, Relaxed);
         TARGET_FPS.store(fps.to_bits(), Relaxed);
-        let (view, speed) = with_options(|o| (o.view, o.speed));
         if let Some(hw) = hw.as_mut() {
             // Com o lock da janela: o shell não troca a Surface no meio do desenho.
             hw.present(lock(&IO.window).as_ref(), view);
         }
-        // Acelerado ou em câmera lenta o som fica mudo (como no RetroArch):
-        // tocado no ritmo certo ele seria só chiado ou eco.
-        let normal = speed == 1.0;
-        if normal {
-            flush_pending_audio();
-        } else {
-            lock(&IO.pending).clear();
-        }
+        flush_pending_audio();
 
         // Com áudio, a espera pela fila já dita o ritmo. Sem áudio, ou fora da
         // velocidade normal, dorme (a não ser que o shell tenha pedido
@@ -661,6 +689,77 @@ fn emu_loop() {
     }
     if let Some(hw) = hw {
         stop_hw(hw);
+    }
+}
+
+/// Memória da fita de voltar no tempo (as diferenças; o estado atual fica fora).
+const REWIND_BUDGET: usize = 48 << 20;
+
+/// Serializa o jogo em `buf` (redimensionado pro tamanho do core).
+///
+/// # Safety
+/// Na thread de emulação, entre frames.
+unsafe fn serialize_into(s: &Session, buf: &mut Vec<u8>) -> bool {
+    // SAFETY: garantido por quem chama; buffer do tamanho pedido pelo core.
+    unsafe {
+        let size = (s.lib.serialize_size)();
+        if size == 0 {
+            return false;
+        }
+        buf.resize(size, 0);
+        (s.lib.serialize)(buf.as_mut_ptr().cast(), size)
+    }
+}
+
+/// Guarda o estado na fita de voltar no tempo, de tantos em tantos frames
+/// (pelo tamanho do estado; ver `rewind::interval_for`).
+///
+/// # Safety
+/// Na thread de emulação, entre frames.
+unsafe fn record(s: &Session, tape: &mut Rewind, wait: &mut u32, buf: &mut Vec<u8>) {
+    if *wait > 0 {
+        *wait -= 1;
+        return;
+    }
+    // SAFETY: garantido por quem chama.
+    let size = unsafe { (s.lib.serialize_size)() };
+    let Some(interval) = crate::rewind::interval_for(size) else {
+        // Estado grande demais: tenta de novo daqui a uns segundos (o tamanho pode mudar).
+        *wait = 600;
+        return;
+    };
+    // SAFETY: idem.
+    if unsafe { serialize_into(s, buf) } {
+        tape.push(buf);
+    }
+    *wait = interval - 1;
+}
+
+/// Run-ahead: roda o frame de verdade sem mostrar, guarda o estado, roda
+/// `frames` à frente (só o último aparece, sem som) e volta pro estado
+/// guardado. O jogo responde `frames` frames antes, ao custo de rodar
+/// `frames + 1` por frame. Se o core não serializa, fica o frame normal.
+///
+/// # Safety
+/// Na thread de emulação, entre frames.
+unsafe fn run_ahead(s: &Session, frames: u8, buf: &mut Vec<u8>) {
+    let quiet = env::FRAME_QUIET.load(Relaxed);
+    // SAFETY: garantido por quem chama.
+    unsafe {
+        env::FRAME_HIDDEN.store(true, Relaxed);
+        (s.lib.run)();
+        if !serialize_into(s, buf) {
+            env::FRAME_HIDDEN.store(false, Relaxed);
+            return;
+        }
+        env::FRAME_QUIET.store(true, Relaxed);
+        for i in 0..frames {
+            env::FRAME_HIDDEN.store(i + 1 < frames, Relaxed);
+            (s.lib.run)();
+        }
+        env::FRAME_HIDDEN.store(false, Relaxed);
+        env::FRAME_QUIET.store(quiet, Relaxed);
+        (s.lib.unserialize)(buf.as_ptr().cast(), buf.len());
     }
 }
 
@@ -699,6 +798,9 @@ fn flush_pending_audio() {
 }
 
 fn write_audio(samples: &[i16]) {
+    if env::FRAME_QUIET.load(Relaxed) {
+        return;
+    }
     if let Some(audio) = lock(&IO.audio).as_mut() {
         audio.write(samples);
     }
@@ -744,7 +846,8 @@ unsafe extern "C" fn environment(cmd: c_uint, data: *mut c_void) -> bool {
 
 unsafe extern "C" fn video_refresh(data: *const c_void, width: c_uint, height: c_uint, pitch: usize) {
     // data == NULL: frame repetido (GET_CAN_DUPE); a janela já mostra o anterior.
-    if data.is_null() {
+    // Frame escondido (run-ahead): não aparece nem conta.
+    if data.is_null() || env::FRAME_HIDDEN.load(Relaxed) {
         return;
     }
     FRAMES.fetch_add(1, Relaxed);
