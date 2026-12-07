@@ -17,6 +17,7 @@ concurrency:
 
 env:
   NDK_VERSION: "28.2.13676358"
+  CARGO_NDK_VERSION: "4.1.2"
 
 jobs:
   core:
@@ -116,7 +117,19 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      # Grava o cache em qualquer branch (o padrão só grava na main, e o
+      # run da main com o mesmo commit costuma ser cancelado). Com o
+      # --build-cache, plugin que não mudou sai do cache.
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      # O cargo-ndk compilado do zero levava ~4 min por run.
+      - id: cargo-ndk
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-ndk*.exe
+          key: cargo-ndk-${{ env.CARGO_NDK_VERSION }}-windows
 
       # A mesma chave de debug do PC (secret DEBUG_KEYSTORE, o debug.keystore
       # em base64), pra os APKs do CI instalarem por cima dos de lá. Sem o
@@ -138,7 +151,7 @@ jobs:
           $sdk = $env:ANDROID_HOME -replace '\\', '\\' -replace ':', '\:'
           "sdk.dir=$sdk" | Set-Content local.properties
           rustup target add aarch64-linux-android
-          cargo install cargo-ndk --locked
+          if ("${{ steps.cargo-ndk.outputs.cache-hit }}" -ne "true") { cargo install cargo-ndk --version $env:CARGO_NDK_VERSION --locked }
 
       - name: Testes e APKs
         shell: pwsh
@@ -151,7 +164,7 @@ jobs:
               $tasks += ":cores:$($d.Name):assembleDebug"
             } else { Write-Host "sem core: $($d.Name)" }
           }
-          ./gradlew.bat --no-daemon @tasks
+          ./gradlew.bat --no-daemon --build-cache @tasks
 
       - name: Juntar os APKs
         shell: pwsh
