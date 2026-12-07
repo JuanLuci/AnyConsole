@@ -57,6 +57,19 @@ class TestPatternService : Service() {
             }
         }
 
+        override fun saveStateTo(file: ParcelFileDescriptor?): Boolean {
+            caller.enforce()
+            ParcelFileDescriptor.AutoCloseOutputStream(requireNotNull(file)).use { it.write(saveState()) }
+            return true
+        }
+
+        override fun loadStateFrom(file: ParcelFileDescriptor?): Boolean {
+            caller.enforce()
+            val state = ParcelFileDescriptor.AutoCloseInputStream(requireNotNull(file)).use { it.readBytes() }
+            loadState(state)
+            return state.size == Long.SIZE_BYTES
+        }
+
         // Nada a configurar: o padrão de teste não tem som nem opções.
         override fun setOption(key: String?, value: String?) {
             caller.enforce()

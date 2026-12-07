@@ -5,7 +5,7 @@ Plugin do AnyConsole pra ps2, usando o core libretro do
 
 Roda parte dos jogos sem BIOS (HLE do IOP). Mais leve e menos compatível que o LRPS2.
 
-**Ainda não rodou num aparelho.** Usa o caminho GLES do adaptador (`runtime/retro/src/hw.rs`), que já rodou num aparelho com o PPSSPP.
+Rodou num aparelho (POCO F6 Pro, 240p Test Suite de PS2 em `.elf`, ~55 fps), pelo caminho GLES do adaptador (`runtime/retro/src/hw.rs`). Precisa da marcação de ponteiros do heap desligada (manifesto do `libretro-host`): o Play! trata o SIGSEGV da RAM protegida comparando endereços, e a marca do Android atrapalha.
 
 ## Licenças
 

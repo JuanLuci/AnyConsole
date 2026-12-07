@@ -12,6 +12,7 @@
     <string name="menu_saved">Saved to slot %1$d</string>
     <string name="menu_loaded">Loaded slot %1$d</string>
     <string name="menu_state_failed">This core can’t save state</string>
+    <string name="menu_state_load_failed">Couldn’t load slot %1$d</string>
     <string name="menu_reset_done">Game reset</string>
     <string name="menu_options">Options</string>
     <string name="menu_back">Back</string>

@@ -102,7 +102,7 @@ class CoreMatchTest {
         val wii = ByteArray(0x9000).also { byteArrayOf(0x5D, 0x1C, 0x9E.toByte(), 0xA3.toByte()).copyInto(it, 0x18) }
         assertEquals("wii", CoreMatch.sniff("jogo.iso", mem(wii)))
 
-        val elf = ByteArray(0x14).also { "\u007fELF".toByteArray().copyInto(it) }
+        val elf = ByteArray(0x28).also { "\u007fELF".toByteArray().copyInto(it) }
         elf[5] = 2
         elf[0x13] = 0x14
         assertEquals("gc", CoreMatch.sniff("x.elf", mem(elf)))
@@ -110,6 +110,8 @@ class CoreMatchTest {
         elf[0x12] = 8
         elf[0x13] = 0
         assertEquals("psp", CoreMatch.sniff("x.elf", mem(elf)))
+        elf[0x26] = 0x92.toByte() // e_flags do EE (R5900)
+        assertEquals("ps2", CoreMatch.sniff("x.elf", mem(elf)))
 
         assertEquals("dos", CoreMatch.sniff("keen.zip", mem(zip("KEEN/", "KEEN/KEEN4E.EXE"))))
         assertEquals("arcade", CoreMatch.sniff("gauntlet.zip", mem(zip("136034.101", "136034.102"))))

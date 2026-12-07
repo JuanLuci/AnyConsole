@@ -357,14 +357,16 @@ pub fn sniff_with(ext: &str, mut read: impl FnMut(u64, usize) -> Option<Vec<u8>>
             }
         }
         "elf" => {
-            // e_machine: 0x14 é PowerPC (GameCube/Wii), 8 é MIPS (PSP).
-            let h = read(0, 0x14)?;
+            // e_machine: 0x14 é PowerPC (GameCube/Wii), 8 é MIPS: PS2 se o
+            // e_flags diz R5900 (máquina 0x92), senão PSP.
+            let h = read(0, 0x28)?;
             if &h[..4] != b"\x7fELF" {
                 return None;
             }
             let machine = if h[5] == 2 { u16::from_be_bytes([h[0x12], h[0x13]]) } else { u16::from_le_bytes([h[0x12], h[0x13]]) };
             match machine {
                 0x14 => Some("gc"),
+                8 if h[5] != 2 && h[0x26] == 0x92 => Some("ps2"),
                 8 => Some("psp"),
                 _ => None,
             }
@@ -640,7 +642,7 @@ mod tests {
         wii[0x18..0x1C].copy_from_slice(&[0x5D, 0x1C, 0x9E, 0xA3]);
         assert_eq!(sniff_with("iso", mem(wii)), Some("wii"));
 
-        let mut elf = vec![0u8; 0x14];
+        let mut elf = vec![0u8; 0x28];
         elf[..4].copy_from_slice(b"\x7fELF");
         elf[5] = 2;
         elf[0x13] = 0x14;
@@ -648,7 +650,9 @@ mod tests {
         elf[5] = 1;
         elf[0x12] = 8;
         elf[0x13] = 0;
-        assert_eq!(sniff_with("elf", mem(elf)), Some("psp"));
+        assert_eq!(sniff_with("elf", mem(elf.clone())), Some("psp"));
+        elf[0x26] = 0x92;
+        assert_eq!(sniff_with("elf", mem(elf)), Some("ps2"));
 
         assert_eq!(sniff_with("zip", mem(zip(&["KEEN/", "KEEN/KEEN4E.EXE"]))), Some("dos"));
         assert_eq!(sniff_with("zip", mem(zip(&["136034.101", "136034.102"]))), Some("arcade"));

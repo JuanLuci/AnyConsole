@@ -27,7 +27,8 @@ object CoreMatch {
      *   SYSTEM.CNF);
      * - `.pbp` (EBOOT): o `DATA.PSAR` de um jogo de PS1 convertido começa com
      *   "PSISOIMG" ou "PSTITLEIMG"; sem isso é de PSP;
-     * - `.elf`: PowerPC é GameCube, MIPS é PSP;
+     * - `.elf`: PowerPC é GameCube; MIPS é PS2 se o e_flags diz R5900 (o
+     *   EE), senão PSP;
      * - `.zip`: com .exe/.com/.bat é DOS; só chips é romset de arcade.
      *
      * Só no Android:
@@ -51,7 +52,7 @@ object CoreMatch {
                 }
             }
             "elf" -> {
-                val h = read(0, 0x14) ?: return null
+                val h = read(0, 0x28) ?: return null
                 if (h.text(4) != "\u007fELF") return null
                 val machine = if (h[5].toInt() == 2) {
                     ((h[0x12].toInt() and 0xff) shl 8) or (h[0x13].toInt() and 0xff)
@@ -60,7 +61,8 @@ object CoreMatch {
                 }
                 when (machine) {
                     0x14 -> "gc"
-                    8 -> "psp"
+                    // e_flags: máquina 0x92 é o R5900 do PS2; o Allegrex do PSP é 0xA2.
+                    8 -> if (h[5].toInt() != 2 && (h[0x26].toInt() and 0xff) == 0x92) "ps2" else "psp"
                     else -> null
                 }
             }

@@ -12,6 +12,7 @@
     <string name="menu_saved">Salvo no slot %1$d</string>
     <string name="menu_loaded">Slot %1$d carregado</string>
     <string name="menu_state_failed">Este core não salva estado</string>
+    <string name="menu_state_load_failed">Não deu pra carregar o slot %1$d</string>
     <string name="menu_reset_done">Jogo reiniciado</string>
     <string name="menu_options">Opções</string>
     <string name="menu_back">Voltar</string>

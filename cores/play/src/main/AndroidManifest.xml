@@ -17,7 +17,7 @@
                 android:value="ps2" />
             <meta-data
                 android:name="com.anyconsole.core.EXTENSIONS"
-                android:value="iso,chd,cso,isz" />
+                android:value="iso,chd,cso,isz,elf" />
             <!-- O Play! monta as pastas dele (memory cards, configuração) a partir de $EXTERNAL_STORAGE, o /sdcard, que o plugin não pode escrever: a exceção derrubava o processo no retro_init. Fica na pasta de saves, que o app Arquivos mostra. -->
             <meta-data
                 android:name="com.anyconsole.core.ENV"

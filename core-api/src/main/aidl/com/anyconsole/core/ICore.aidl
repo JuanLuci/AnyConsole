@@ -15,7 +15,7 @@ import android.view.Surface;
 interface ICore {
     // ---- Constantes compartilhadas (geradas pra Java, Kotlin e C++/NDK) ----
 
-    const int API_VERSION = 5;
+    const int API_VERSION = 6;
 
     const String ACTION = "com.anyconsole.CORE";
 
@@ -123,4 +123,16 @@ interface ICore {
     // do core; "value" é o atual. Mudar uma é setOption(key, valor) — vale na
     // hora ou só no próximo jogo, conforme o core. "[]" se não tem nenhuma.
     String getOptions();
+
+    // ---- API_VERSION 6 ----
+
+    // Save state por arquivo. O de saveState()/loadState() vai inteiro numa
+    // chamada binder, que não passa de ~1 MB: o estado de PS2, PSP, N64 ou
+    // Dreamcast tem dezenas de MB. O shell abre o arquivo e passa o
+    // descritor; o core é dono dele e deve fechá-lo.
+    // Grava o estado em `file` (aberto pra escrita, vazio). False se o core
+    // não salva estado.
+    boolean saveStateTo(in ParcelFileDescriptor file);
+    // Lê o estado de `file` (aberto pra leitura). False se o core recusou.
+    boolean loadStateFrom(in ParcelFileDescriptor file);
 }

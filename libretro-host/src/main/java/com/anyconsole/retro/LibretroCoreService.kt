@@ -173,6 +173,23 @@ abstract class LibretroCoreService : Service() {
             return RetroNative.getOptions()
         }
 
+        override fun saveStateTo(file: ParcelFileDescriptor?): Boolean {
+            caller.enforce()
+            requireNotNull(file) { "arquivo ausente" }
+            ParcelFileDescriptor.AutoCloseOutputStream(file).use { out ->
+                val state = RetroNative.saveState() ?: return false
+                out.write(state)
+            }
+            return true
+        }
+
+        override fun loadStateFrom(file: ParcelFileDescriptor?): Boolean {
+            caller.enforce()
+            requireNotNull(file) { "arquivo ausente" }
+            val state = ParcelFileDescriptor.AutoCloseInputStream(file).use { it.readBytes() }
+            return RetroNative.loadState(state)
+        }
+
         override fun addFile(name: String?, file: ParcelFileDescriptor?) {
             caller.enforce()
             requireNotNull(file) { "arquivo ausente" }

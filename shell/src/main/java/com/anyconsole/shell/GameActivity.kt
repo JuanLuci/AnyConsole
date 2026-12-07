@@ -289,31 +289,31 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         override fun resume() = closeMenu()
 
         override fun save(slot: Int) = onCore { c ->
-            val bytes = c.saveState()
+            val result = try {
+                if (states.saveFrom(c, apiVersion, slot)) null else getString(R.string.menu_state_failed)
+            } catch (e: IOException) {
+                e.message ?: getString(R.string.menu_state_failed)
+            }
             runOnUiThread {
-                if (bytes == null) {
-                    toast(getString(R.string.menu_state_failed))
+                if (result != null) {
+                    toast(result)
                     return@runOnUiThread
                 }
-                try {
-                    states.save(slot, bytes)
-                    slots = states.slots()
-                    toast(getString(R.string.menu_saved, slot + 1))
-                    closeMenu()
-                } catch (e: IOException) {
-                    toast(e.message ?: getString(R.string.menu_state_failed))
-                }
+                slots = states.slots()
+                toast(getString(R.string.menu_saved, slot + 1))
+                closeMenu()
             }
         }
 
-        override fun load(slot: Int) {
-            val bytes = states.load(slot) ?: return
-            onCore { c ->
-                c.loadState(bytes)
-                runOnUiThread {
-                    toast(getString(R.string.menu_loaded, slot + 1))
-                    closeMenu()
-                }
+        override fun load(slot: Int) = onCore { c ->
+            val ok = try {
+                states.loadInto(c, apiVersion, slot)
+            } catch (e: IOException) {
+                false
+            }
+            runOnUiThread {
+                toast(getString(if (ok) R.string.menu_loaded else R.string.menu_state_load_failed, slot + 1))
+                if (ok) closeMenu()
             }
         }
 

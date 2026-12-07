@@ -21,6 +21,7 @@ import com.anyconsole.core.ICore
 import com.anyconsole.core.InputChannel
 import com.anyconsole.shell.CoreInfo
 import com.anyconsole.shell.CoreRegistry
+import com.anyconsole.shell.game.SaveStates
 import com.anyconsole.shell.library.CoreMatch
 import com.anyconsole.core.pkg.CorePackage
 import com.anyconsole.shell.store.CoreStore
@@ -151,7 +152,7 @@ class HeadlessRunner : Instrumentation() {
             val stateSteps = args.getString("state").orEmpty().split(',').map { it.trim() }.filter { ':' in it }
                 .associate { it.substringBefore(':').toInt() to it.substringAfter(':') }
             val stateThread = java.util.concurrent.Executors.newSingleThreadExecutor()
-            var saved: ByteArray? = null
+            val stateFile = File(context.filesDir, "headless/state.bin").also { it.parentFile?.mkdirs() }
             lateinit var captureSurface: android.view.Surface
 
             val frames = AtomicInteger(0)
@@ -175,13 +176,14 @@ class HeadlessRunner : Instrumentation() {
                             c.setSurface(null)
                             log("setSurface(null) no frame $n: ${SystemClock.elapsedRealtime() - t0} ms")
                             when (step) {
-                                "save" -> saved = c.saveState().also { s ->
-                                    log("estado salvo no frame $n: ${s?.size} bytes")
-                                    // Fica pra outra corrida carregar (como reabrir o app).
-                                    s?.let { File(context.filesDir, "headless/state.bin").writeBytes(it) }
+                                // Fica num arquivo, pra outra corrida carregar (como reabrir o app).
+                                "save" -> {
+                                    val ok = SaveStates.writeState(c, version, stateFile)
+                                    log("estado salvo no frame $n: ${if (ok) stateFile.length() else "falhou"} bytes")
                                 }
-                                "load" -> (saved ?: File(context.filesDir, "headless/state.bin").takeIf { it.isFile }?.readBytes())
-                                    ?.let { s -> c.loadState(s); log("estado carregado no frame $n") }
+                                "load" -> if (stateFile.isFile) {
+                                    log("estado carregado no frame $n: ${SaveStates.readState(c, version, stateFile)}")
+                                }
                                 else -> log("só pausa no frame $n")
                             }
                             c.setSurface(captureSurface)

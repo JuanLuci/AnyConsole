@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: MIT -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
+    <!-- Sem marcação de ponteiros no heap (TBI), como o RetroArch e o app do
+         Play!: cores que comparam o endereço de uma falha de acesso com um
+         ponteiro do malloc (o Play! protege a RAM do PS2 e trata o SIGSEGV)
+         recebem o endereço sem a marca e não reconhecem a própria memória. -->
+    <application android:allowNativeHeapPointerTagging="false">
         <!-- Pastas do plugin (BIOS em system, saves), mostradas pelo shell no
              local do AnyConsole no app Arquivos. Só o shell lê (CallerCheck). -->
         <provider
