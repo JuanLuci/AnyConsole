@@ -187,7 +187,6 @@ jobs:
       - name: Juntar os APKs
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force apks | Out-Null
           Get-ChildItem -Recurse -Filter *-debug.apk -Path shell/build/outputs, cores/*/build/outputs | Copy-Item -Destination apks
 
       - uses: actions/upload-artifact@v4
@@ -195,6 +194,11 @@ jobs:
           name: apks
           path: apks
           retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        with:
+          retention-days: 14
+          if-no-files-found: ignore
 
       # Versão GitHub: os mesmos cores em pacote (.zip + catalog.json), que o
       # app baixa e roda sem APK extra.
