@@ -147,6 +147,7 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
     val activeDriver by drivers.active.collectAsState()
     val strDriverAdded = stringResource(R.string.gpu_added)
     val strNotDriver = stringResource(R.string.gpu_not_driver)
+    val strCannotLoad = stringResource(R.string.gpu_cannot_load)
     val pickDriver = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         coverScope.launch {
@@ -154,7 +155,13 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
             val entry = withContext(Dispatchers.IO) {
                 runCatching { context.contentResolver.openInputStream(uri)?.use { drivers.add(it, name) } }.getOrNull()
             }
-            onMessage(if (entry != null) strDriverAdded.format(entry.name) else strNotDriver.format(name))
+            onMessage(
+                when {
+                    entry == null -> strNotDriver.format(name)
+                    entry.missing.isNotEmpty() -> strCannotLoad.format(entry.name, entry.missing.joinToString())
+                    else -> strDriverAdded.format(entry.name)
+                },
+            )
         }
     }
     val cheevosAccount = remember { Cheevos.Account(context) }
@@ -355,6 +362,9 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
                                     style = AcTheme.type.label,
                                     color = c.textSecondary,
                                 )
+                                if (d.missing.isNotEmpty()) {
+                                    Text(stringResource(R.string.gpu_missing, d.missing.joinToString()), style = AcTheme.type.label, color = c.textSecondary)
+                                }
                             }
                             if (d.id == activeDriver) {
                                 Text(stringResource(R.string.gpu_in_use), style = AcTheme.type.label, color = c.textSecondary)

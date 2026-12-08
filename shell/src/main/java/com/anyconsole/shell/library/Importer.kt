@@ -172,7 +172,11 @@ class Importer private constructor(context: Context) {
         val entry = runCatching { open()?.use { drivers.add(it, name) } }
             .onFailure { Log.w(TAG, "GPU driver $name", it) }
             .getOrNull()
-        batch.notes += if (entry != null) app.getString(R.string.gpu_added, entry.name) else app.getString(R.string.gpu_not_driver, name)
+        batch.notes += when {
+            entry == null -> app.getString(R.string.gpu_not_driver, name)
+            entry.missing.isNotEmpty() -> app.getString(R.string.gpu_cannot_load, entry.name, entry.missing.joinToString())
+            else -> app.getString(R.string.gpu_added, entry.name)
+        }
     }
 
     // ---- .zip and .7z ----

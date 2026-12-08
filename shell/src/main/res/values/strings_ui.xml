@@ -143,6 +143,8 @@
     <string name="gpu_remove">Remove</string>
     <string name="gpu_added">GPU driver added and in use: %1$s</string>
     <string name="gpu_not_driver">%1$s is not a GPU driver (no meta.json naming its library)</string>
+    <string name="gpu_cannot_load">%1$s added, but it does not load on this phone (it needs %2$s). The driver in use did not change.</string>
+    <string name="gpu_missing">Does not load on this phone: needs %1$s</string>
     <string name="bios_title">BIOS</string>
     <string name="bios_hint">Add BIOS files with Add (single file, folder or .zip). They are kept in the app and go to every core you install later.</string>
     <string name="bios_missing">No BIOS yet for: %1$s (games do not start without it)</string>
