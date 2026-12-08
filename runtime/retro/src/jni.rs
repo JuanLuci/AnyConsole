@@ -121,42 +121,13 @@ pub extern "system" fn Java_com_anyconsole_retro_RetroNative_setInputChannel(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_saveState(
-    env: *mut JNIEnv,
-    _: jclass,
-) -> jbyteArray {
-    let Some(state) = host::save_state() else { return core::ptr::null_mut() };
-    // SAFETY: env valid; array created with the state's exact size.
-    unsafe {
-        let (Some(new), Some(set)) = ((**env).NewByteArray, (**env).SetByteArrayRegion) else {
-            return core::ptr::null_mut();
-        };
-        let array = new(env, state.len() as i32);
-        if !array.is_null() {
-            set(env, array, 0, state.len() as i32, state.as_ptr().cast());
-        }
-        array
-    }
+pub extern "system" fn Java_com_anyconsole_retro_RetroNative_saveStateTo(_: *mut JNIEnv, _: jclass, fd: jint) -> jboolean {
+    host::save_state_to(fd) as jboolean
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_loadState(
-    env: *mut JNIEnv,
-    _: jclass,
-    state: jbyteArray,
-) -> jboolean {
-    if state.is_null() {
-        return 0;
-    }
-    // SAFETY: env valid; copy of the Java array into a Vec of the same size.
-    let bytes = unsafe {
-        let (Some(len), Some(get)) = ((**env).GetArrayLength, (**env).GetByteArrayRegion) else { return 0 };
-        let n = len(env, state);
-        let mut buf = vec![0u8; n.max(0) as usize];
-        get(env, state, 0, n, buf.as_mut_ptr().cast());
-        buf
-    };
-    host::load_state(&bytes) as jboolean
+pub extern "system" fn Java_com_anyconsole_retro_RetroNative_loadStateFrom(_: *mut JNIEnv, _: jclass, fd: jint) -> jboolean {
+    host::load_state_from(fd) as jboolean
 }
 
 #[unsafe(no_mangle)]

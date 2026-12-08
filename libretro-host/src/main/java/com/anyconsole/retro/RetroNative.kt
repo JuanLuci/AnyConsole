@@ -24,9 +24,11 @@ internal object RetroNative {
     /** fd of the shell's input region. The fd is duplicated. */
     @JvmStatic external fun setInputChannel(fd: Int): Boolean
 
-    @JvmStatic external fun saveState(): ByteArray?
+    /** The game's state written to [fd] (kept open: the caller closes it). */
+    @JvmStatic external fun saveStateTo(fd: Int): Boolean
 
-    @JvmStatic external fun loadState(state: ByteArray): Boolean
+    /** The game's state read from [fd] (kept open: the caller closes it). */
+    @JvmStatic external fun loadStateFrom(fd: Int): Boolean
 
     /** Shell option or core variable; applies from the next load on. */
     @JvmStatic external fun setOption(key: String, value: String)

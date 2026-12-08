@@ -626,6 +626,36 @@ pub fn set_cheats(codes: &str) -> bool {
     true
 }
 
+/// A file of its own over the binder's fd (the caller keeps and closes its own).
+fn dup_file(fd: c_int) -> Option<std::fs::File> {
+    // SAFETY: fd from the binder, valid during the call; the duplicate becomes the File's.
+    unsafe {
+        let own = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+        (own >= 0).then(|| std::fs::File::from_raw_fd(own))
+    }
+}
+
+/// [`save_state`] straight into a file: a Wii or PS2 state is hundreds of MB,
+/// more than the Java heap of the core's process takes.
+pub fn save_state_to(fd: c_int) -> bool {
+    use std::io::Write;
+    let Some(state) = save_state() else { return false };
+    let Some(mut file) = dup_file(fd) else { return false };
+    file.write_all(&state).and_then(|()| file.flush()).is_ok()
+}
+
+/// [`load_state`] straight from a file (see [`save_state_to`]).
+pub fn load_state_from(fd: c_int) -> bool {
+    use std::io::Read;
+    let Some(mut file) = dup_file(fd) else { return false };
+    let mut state = Vec::new();
+    if let Err(e) = file.read_to_end(&mut state) {
+        log(LOG_ERROR, &format!("estado ilegível: {e}"));
+        return false;
+    }
+    load_state(&state)
+}
+
 pub fn load_state(state: &[u8]) -> bool {
     // Achievements in hardcore: no loading states.
     if crate::cheevos::hardcore() {

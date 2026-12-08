@@ -225,18 +225,15 @@ abstract class LibretroCoreService : Service() {
         override fun saveStateTo(file: ParcelFileDescriptor?): Boolean {
             caller.enforce()
             requireNotNull(file) { "arquivo ausente" }
-            ParcelFileDescriptor.AutoCloseOutputStream(file).use { out ->
-                val state = RetroNative.saveState() ?: return false
-                out.write(state)
-            }
-            return true
+            // Straight from native code to the file: a Wii state (~180 MB) does
+            // not fit the Java heap twice.
+            return file.use { RetroNative.saveStateTo(it.fd) }
         }
 
         override fun loadStateFrom(file: ParcelFileDescriptor?): Boolean {
             caller.enforce()
             requireNotNull(file) { "arquivo ausente" }
-            val state = ParcelFileDescriptor.AutoCloseInputStream(file).use { it.readBytes() }
-            return RetroNative.loadState(state)
+            return file.use { RetroNative.loadStateFrom(it.fd) }
         }
 
         override fun addFile(name: String?, file: ParcelFileDescriptor?) {
