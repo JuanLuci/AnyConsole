@@ -5,14 +5,16 @@
 # job (.github/workflows/libretro.yml, marked experimental there): a static
 # FFmpeg 7.1 cross-built with the NDK, then the core alone
 # (-DBUILD_LIBRETRO_CORE_ONLY=ON) with LLVM built from its submodule for
-# AArch64, the long part. Linux only (CI).
+# AArch64, the long part. NDK 30, as the fork's job: with NDK 29 the C++17
+# checks of the Abseil that protobuf fetches fail and the configure stops.
+# Linux only (CI).
 #
-#   pwsh -File cores/rpcs3/build-core.ps1 -Jobs 4 -NdkVersion "29.0.14206865"
+#   pwsh -File cores/rpcs3/build-core.ps1 -Jobs 4 -NdkVersion "30.0.16248370"
 param(
     [string]$Commit = "83d21847c63a14edabae0258ae0549b53be694a0",
     [int]$Jobs = 1,
     [string]$Deps = "",
-    [string]$NdkVersion = "29.0.14206865",
+    [string]$NdkVersion = "30.0.16248370",
     [string]$Ndk = ""
 )
 $ErrorActionPreference = "Stop"
