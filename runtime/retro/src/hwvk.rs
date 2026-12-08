@@ -8,6 +8,8 @@
 //! vkCmdBlitImage (black bars for the aspect ratio, as in GLES; no shader), on
 //! the core's queue, and presents, inside the same queue lock as the submit.
 
+use std::sync::atomic::Ordering::*;
+
 use crate::android::*;
 use crate::retro::HwRenderCallback;
 use crate::video::Window;

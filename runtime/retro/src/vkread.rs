@@ -172,7 +172,7 @@ impl VkRead {
         };
         let buffer = self.buf.as_ref()?.buffer;
         let s = &*self.ctx.shared;
-        let (dev, device) = (&s.dev, s.device);
+        let dev = &s.dev;
         let i = s.index.load(Acquire) as usize;
         let cmd = self.ctx.cmds[i];
         let family = self.ctx.family;

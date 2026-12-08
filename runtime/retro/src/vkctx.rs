@@ -409,6 +409,8 @@ unsafe extern "C" fn cb_set_signal_semaphore(h: *mut c_void, semaphore: VkSemaph
 pub(crate) struct VkCtx {
     pub cb: HwRenderCallback,
     negotiation: *const RetroNegotiationVulkan,
+    /// The loader's vkGetInstanceProcAddr (Android loads its surface functions with it).
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     pub gipa: PFN_vkGetInstanceProcAddr,
     pub inst: Box<InstanceFns>,
     pub instance: VkInstance,
