@@ -141,14 +141,24 @@ abstract class LibretroCoreService : Service() {
             channel?.use { RetroNative.setInputChannel(it.fd) }
         }
 
+        // Older shells pass the state whole through the binder; it goes by a
+        // file in the cache, as saveStateTo / loadStateFrom do.
         override fun saveState(): ByteArray? {
             caller.enforce()
-            return RetroNative.saveState()
+            return throughFile { f ->
+                val ok = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE)
+                    .use { RetroNative.saveStateTo(it.fd) }
+                if (ok) f.readBytes() else null
+            }
         }
 
         override fun loadState(state: ByteArray?) {
             caller.enforce()
-            if (state != null) RetroNative.loadState(state)
+            if (state == null) return
+            throughFile { f ->
+                f.writeBytes(state)
+                ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY).use { RetroNative.loadStateFrom(it.fd) }
+            }
         }
 
         override fun setOption(key: String?, value: String?) {
@@ -255,6 +265,16 @@ abstract class LibretroCoreService : Service() {
      * connected"): the image froze about 20 s after pausing from the menu.
      */
     @Synchronized
+    /** [use] with a scratch file in the cache, deleted after. */
+    private fun <T> throughFile(use: (File) -> T): T {
+        val f = File.createTempFile("state", ".tmp", cacheDir)
+        try {
+            return use(f)
+        } finally {
+            f.delete()
+        }
+    }
+
     private fun replaceSurface(surface: Surface?) {
         val old = currentSurface
         RetroNative.setSurface(surface)
