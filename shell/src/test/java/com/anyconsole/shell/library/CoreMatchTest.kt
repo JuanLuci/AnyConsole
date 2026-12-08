@@ -136,6 +136,21 @@ class CoreMatchTest {
         val wii = ByteArray(0x9000).also { byteArrayOf(0x5D, 0x1C, 0x9E.toByte(), 0xA3.toByte()).copyInto(it, 0x18) }
         assertEquals("wii", CoreMatch.sniff("jogo.iso", mem(wii)))
 
+        // Dolphin's compressed formats: Mario Party 8 in RVZ is a Wii game, not GameCube.
+        val wiiMagic = byteArrayOf(0x5D, 0x1C, 0x9E.toByte(), 0xA3.toByte())
+        val gcMagic = byteArrayOf(0xC2.toByte(), 0x33, 0x9F.toByte(), 0x3D)
+        val rvz = ByteArray(0x200).also { "RVZ\u0001".toByteArray().copyInto(it); wiiMagic.copyInto(it, 0x58 + 0x18) }
+        assertEquals("wii", CoreMatch.sniff("Mario Party 8.rvz", mem(rvz)))
+        val wia = ByteArray(0x200).also { "WIA\u0001".toByteArray().copyInto(it); gcMagic.copyInto(it, 0x58 + 0x1C) }
+        assertEquals("gc", CoreMatch.sniff("jogo.wia", mem(wia)))
+        val gcz = ByteArray(0x20).also { byteArrayOf(0x01, 0xC0.toByte(), 0x0B, 0xB1.toByte(), 1).copyInto(it) }
+        assertEquals("wii", CoreMatch.sniff("jogo.gcz", mem(gcz)))
+        gcz[4] = 0
+        assertEquals("gc", CoreMatch.sniff("jogo.gcz", mem(gcz)))
+        val ciso = ByteArray(0x9000).also { wiiMagic.copyInto(it, 0x8000 + 0x18) }
+        assertEquals("wii", CoreMatch.sniff("jogo.ciso", mem(ciso)))
+        assertNull(CoreMatch.sniff("jogo.rvz", mem(ByteArray(0x200))))
+
         val elf = ByteArray(0x28).also { "\u007fELF".toByteArray().copyInto(it) }
         elf[5] = 2
         elf[0x13] = 0x14

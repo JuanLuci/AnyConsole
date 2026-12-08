@@ -210,6 +210,24 @@ class GameLibrary private constructor(context: Context) {
         }.getOrNull()
     }
 
+    /**
+     * Games put on the wrong console before their format was read by content
+     * ([CoreMatch.RECHECK]: a Wii .rvz went to the GameCube) move to the
+     * console the file says, with a core of it. Reads the files: off the main thread.
+     */
+    fun recheckConsoles(cores: List<com.anyconsole.shell.CoreInfo>) {
+        val moved = _games.value.mapNotNull { g ->
+            if (g.extension !in CoreMatch.RECHECK) return@mapNotNull null
+            val console = sniffConsole(g.uri, g.fileName) ?: return@mapNotNull null
+            if (console == g.console) return@mapNotNull null
+            val core = CoreMatch.candidates(g.fileName, cores, console).firstOrNull { it.console == console }
+                ?: return@mapNotNull null
+            g.id to (console to core.id)
+        }.toMap()
+        if (moved.isEmpty()) return
+        update { list -> list.map { g -> moved[g.id]?.let { (console, core) -> g.copy(console = console, coreId = core) } ?: g } }
+    }
+
     /** [n] bytes of [uri] starting at [offset]; null if the file ends earlier or doesn't open. */
     private fun readAt(uri: Uri, offset: Long, n: Int): ByteArray? = runCatching {
         app.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->

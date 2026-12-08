@@ -17,7 +17,7 @@
                 android:value="gc" />
             <meta-data
                 android:name="com.anyconsole.core.EXTENSIONS"
-                android:value="iso,gcm,gcz,rvz,ciso,dol,elf" />
+                android:value="iso,gcm,gcz,rvz,wia,ciso,dol,elf" />
         </service>
         <service
             android:name=".DolphinWiiCoreService"
@@ -31,7 +31,7 @@
                 android:value="wii" />
             <meta-data
                 android:name="com.anyconsole.core.EXTENSIONS"
-                android:value="iso,wbfs,wad" />
+                android:value="iso,wbfs,wad,rvz,wia,gcz,ciso" />
         </service>
     </application>
 </manifest>
