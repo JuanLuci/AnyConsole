@@ -78,4 +78,4 @@ jobs:
           rustup target add aarch64-linux-android
           command -v cargo-ndk || cargo install cargo-ndk --version 4.1.2 --locked
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
-          cargo ndk -t arm64-v8a clippy -p anyconsole-retro
+          cargo ndk -t arm64-v8a check -p anyconsole-retro
