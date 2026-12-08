@@ -59,7 +59,7 @@ touching the app.
 On Windows, Wii U, PS3, PS4, PS Vita, Xbox and Xbox 360 games open in the
 project's own emulator (Cemu, RPCS3, shadPS4, Vita3K, xemu, Xenia), which you
 place in an `emulators` folder. What is still missing, and the plan for it, is
-in [docs/cores-plano.md](docs/cores-plano.md).
+in [docs/cores-plan.md](docs/cores-plan.md).
 
 ## How it works
 
