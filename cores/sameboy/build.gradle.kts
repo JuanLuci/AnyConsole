@@ -37,7 +37,7 @@ dependencies {
     implementation(project(":libretro-host"))
 }
 
-// O libsameboy_libretro.so não é versionado: sai do build-core.ps1.
+// libsameboy_libretro.so is not checked in: it comes from build-core.ps1.
 val coreSo = file("src/main/jniLibs/arm64-v8a/libsameboy_libretro.so")
 tasks.named("preBuild") {
     doFirst {

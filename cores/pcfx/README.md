@@ -1,27 +1,27 @@
-# Beetle PC-FX (plugin libretro)
+# Beetle PC-FX (libretro plugin)
 
-Plugin do AnyConsole pra PC-FX, usando o core libretro do
-[Beetle PC-FX](https://github.com/libretro/beetle-pcfx-libretro) através do [`libretro-host`](../../libretro-host).
+AnyConsole plugin for PC-FX, using the
+[Beetle PC-FX](https://github.com/libretro/beetle-pcfx-libretro) libretro core through [`libretro-host`](../../libretro-host).
 
-Precisa da BIOS do PC-FX (pcfx.rom) na pasta de sistema: o AnyConsole instala quando você adiciona o arquivo.
+Needs the PC-FX BIOS (pcfx.rom) in the system folder: AnyConsole installs it when you add the file.
 
-**Ainda não rodou num aparelho.**
+**Not yet run on a device.**
 
-## Licenças
+## Licenses
 
-- O código deste módulo (Kotlin, manifesto, scripts) é MIT, ver [LICENSE](LICENSE).
-- O Beetle PC-FX é de seus autores, sob a **GNU General Public License 2.0** (GPL-2.0). O APK distribui o
-  `libmednafen_pcfx_libretro.so`, compilado sem modificações de <https://github.com/libretro/beetle-pcfx-libretro> no commit `c1650bad5fbdcc3c3ccd45e29e3983e1ccf16cff`
-  (fixado em `build-core.ps1`, com a receita do buildbot do libretro). Quem distribuir o APK
-  precisa oferecer o código-fonte correspondente (esse endereço e commit) e
-  manter este aviso.
-- O core roda em outro processo e fala com o shell só pelo contrato AIDL; o
-  shell não é obra derivada do Beetle PC-FX.
+- The code in this module (Kotlin, manifest, scripts) is MIT, see [LICENSE](LICENSE).
+- Beetle PC-FX belongs to its authors, under the **GNU General Public License 2.0** (GPL-2.0). The APK ships
+  `libmednafen_pcfx_libretro.so`, built without modifications from <https://github.com/libretro/beetle-pcfx-libretro> at commit `c1650bad5fbdcc3c3ccd45e29e3983e1ccf16cff`
+  (pinned in `build-core.ps1`, with the libretro buildbot recipe). Anyone distributing the APK
+  must offer the corresponding source code (that address and commit) and
+  keep this notice.
+- The core runs in a separate process and talks to the shell only through the AIDL contract; the
+  shell is not a derivative work of Beetle PC-FX.
 
-## Compilar
+## Building
 
-Roda no CI do GitHub (o `.so` sai no artefato `core-pcfx` do workflow
-Android) ou no PC, com git, o Android NDK 28.2 e PowerShell 7.
+Runs on GitHub CI (the `.so` comes out in the `core-pcfx` artifact of the
+Android workflow) or on the PC, with git, Android NDK 28.2 and PowerShell 7.
 
 ```powershell
 pwsh -File cores/pcfx/build-core.ps1 -Jobs 4

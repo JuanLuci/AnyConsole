@@ -1,28 +1,28 @@
-# DOSBox Pure (plugin libretro)
+# DOSBox Pure (libretro plugin)
 
-Plugin do AnyConsole pra jogos de DOS, usando o core libretro do
-[DOSBox Pure](https://github.com/libretro/dosbox-pure) através do [`libretro-host`](../../libretro-host).
-Abre o jogo zipado (`.zip`/`.dosz`) ou um `.exe`/`.com`/`.bat` solto. O DOSBox
-Pure mapeia o controle pro teclado sozinho em muitos jogos e tem teclado na
-tela (L3 por padrão, no RetroPad).
+AnyConsole plugin for DOS games, using the
+[DOSBox Pure](https://github.com/libretro/dosbox-pure) libretro core through [`libretro-host`](../../libretro-host).
+It opens the zipped game (`.zip`/`.dosz`) or a loose `.exe`/`.com`/`.bat`. DOSBox
+Pure maps the controller to the keyboard on its own in many games and has an
+on-screen keyboard (L3 by default, on the RetroPad).
 
-Um `.exe` pode ser de DOS ou de PlayStation: o shell olha o cabeçalho ("MZ"
-ou "PS-X EXE") e só oferece o core do console certo
-(`CoreMatch.sniff` no Android, `catalog::sniff` no Windows).
+An `.exe` can be for DOS or for PlayStation: the shell looks at the header ("MZ"
+or "PS-X EXE") and only offers the core for the right console
+(`CoreMatch.sniff` on Android, `catalog::sniff` on Windows).
 
-## Licenças
+## Licenses
 
-- O código deste módulo (Kotlin, manifesto, scripts) é MIT, ver [LICENSE](LICENSE).
-- O DOSBox Pure é de Bernhard Schelling e do time do DOSBox, sob a **GNU General
-  Public License 2.0 ou posterior**. O APK distribui o `libdosbox_pure_libretro.so`
-  sem modificações, compilado de <https://github.com/libretro/dosbox-pure> no commit
-  `e39497e7c2a32c67c26e6598dd14f6d58c384bfd` (1.0-preview8, fixado em
-  `build-core.ps1`). Quem distribuir o APK precisa oferecer o código-fonte
-  correspondente (esse endereço e commit) e manter este aviso.
-- O core roda em outro processo e fala com o shell só pelo contrato AIDL; o
-  shell não é obra derivada do DOSBox Pure.
+- The code in this module (Kotlin, manifest, scripts) is MIT, see [LICENSE](LICENSE).
+- DOSBox Pure is by Bernhard Schelling and the DOSBox team, under the **GNU General
+  Public License 2.0 or later**. The APK ships `libdosbox_pure_libretro.so`
+  unmodified, built from <https://github.com/libretro/dosbox-pure> at commit
+  `e39497e7c2a32c67c26e6598dd14f6d58c384bfd` (1.0-preview8, pinned in
+  `build-core.ps1`). Anyone distributing the APK must offer the corresponding
+  source code (that address and commit) and keep this notice.
+- The core runs in a separate process and talks to the shell only through the AIDL contract; the
+  shell is not a derivative work of DOSBox Pure.
 
-## Compilar
+## Building
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File cores\dosbox\build-core.ps1
@@ -32,11 +32,11 @@ powershell -ExecutionPolicy Bypass -File cores\dosbox\build-core.ps1
 .\gradlew.bat :cores:dosbox:installDebug
 ```
 
-O `.so` vai pra `src/main/jniLibs/arm64-v8a/` e não é versionado.
+The `.so` goes to `src/main/jniLibs/arm64-v8a/` and is not checked in.
 
-## Testado
+## Tested
 
-No Windows, com a DLL do buildbot do libretro (mesma versão): um `.COM` nosso
-de 21 bytes (modo 13h, enche a tela com a cor 0x28 e fica em loop) sai
-vermelho (FF0000) no frame 300. Os bytes estão na tabela de ROMs de
+On Windows, with the libretro buildbot DLL (same version): a 21-byte `.COM` of our own
+(mode 13h, fills the screen with color 0x28 and loops) comes out
+red (FF0000) at frame 300. The bytes are in the ROM table in
 `tools/headless/README.md`.

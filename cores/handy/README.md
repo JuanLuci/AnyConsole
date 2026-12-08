@@ -1,27 +1,27 @@
-# Handy (plugin libretro)
+# Handy (libretro plugin)
 
-Plugin do AnyConsole pra Atari Lynx, usando o core libretro do
-[Handy](https://github.com/libretro/libretro-handy) através do [`libretro-host`](../../libretro-host).
+AnyConsole plugin for Atari Lynx, using the
+[Handy](https://github.com/libretro/libretro-handy) libretro core through [`libretro-host`](../../libretro-host).
 
-Precisa da BIOS do Atari Lynx (lynxboot.img) na pasta de sistema: o AnyConsole instala quando você adiciona o arquivo.
+Needs the Atari Lynx BIOS (lynxboot.img) in the system folder: AnyConsole installs it when you add the file.
 
-**Ainda não rodou num aparelho.**
+**Not yet run on a device.**
 
-## Licenças
+## Licenses
 
-- O código deste módulo (Kotlin, manifesto, scripts) é MIT, ver [LICENSE](LICENSE).
-- O Handy é de seus autores, sob a **licença zlib** (Zlib). O APK distribui o
-  `libhandy_libretro.so`, compilado sem modificações de <https://github.com/libretro/libretro-handy> no commit `bc55d462f0b2d6b073ea93dc552ebd73cec60fd1`
-  (fixado em `build-core.ps1`, com a receita do buildbot do libretro). Quem distribuir o APK
-  precisa oferecer o código-fonte correspondente (esse endereço e commit) e
-  manter este aviso.
-- O core roda em outro processo e fala com o shell só pelo contrato AIDL; o
-  shell não é obra derivada do Handy.
+- The code in this module (Kotlin, manifest, scripts) is MIT, see [LICENSE](LICENSE).
+- Handy belongs to its authors, under the **zlib license** (Zlib). The APK ships
+  `libhandy_libretro.so`, built without modifications from <https://github.com/libretro/libretro-handy> at commit `bc55d462f0b2d6b073ea93dc552ebd73cec60fd1`
+  (pinned in `build-core.ps1`, with the libretro buildbot recipe). Anyone distributing the APK
+  must offer the corresponding source code (that address and commit) and
+  keep this notice.
+- The core runs in a separate process and talks to the shell only through the AIDL contract; the
+  shell is not a derivative work of Handy.
 
-## Compilar
+## Building
 
-Roda no CI do GitHub (o `.so` sai no artefato `core-handy` do workflow
-Android) ou no PC, com git, o Android NDK 28.2 e PowerShell 7.
+Runs on GitHub CI (the `.so` comes out in the `core-handy` artifact of the
+Android workflow) or on the PC, with git, Android NDK 28.2 and PowerShell 7.
 
 ```powershell
 pwsh -File cores/handy/build-core.ps1 -Jobs 4

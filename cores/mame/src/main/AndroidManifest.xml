@@ -3,7 +3,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Sem activity LAUNCHER: o core não aparece na gaveta, só no AnyConsole. -->
+    <!-- No LAUNCHER activity: the core does not show up in the app drawer, only in AnyConsole. -->
     <application android:label="AnyConsole MAME">
         <service
             android:name=".MameCoreService"
@@ -15,7 +15,7 @@
             <meta-data
                 android:name="com.anyconsole.core.CONSOLE"
                 android:value="arcade" />
-            <!-- O romset é o próprio .zip/.7z: o shell não extrai (Importer.keepsWhole). -->
+            <!-- The romset is the .zip/.7z itself: the shell does not extract it (Importer.keepsWhole). -->
             <meta-data
                 android:name="com.anyconsole.core.EXTENSIONS"
                 android:value="zip,7z" />

@@ -3,7 +3,7 @@ package com.anyconsole.core.flycast
 
 import com.anyconsole.retro.LibretroCoreService
 
-/** Dreamcast pelo Flycast (libretro), com GLES. Roda sem BIOS (HLE); com a BIOS do usuário em system/dc, usa ela. */
+/** Dreamcast through Flycast (libretro), with GLES. Runs without a BIOS (HLE); with the user's BIOS in system/dc, it uses it. */
 class FlycastCoreService : LibretroCoreService() {
     override val coreLibrary = "libflycast_libretro.so"
 }

@@ -37,7 +37,7 @@ dependencies {
     implementation(project(":libretro-host"))
 }
 
-// O libpcsx2_libretro.so não é versionado: sai do build-core.ps1 (build do buildbot do libretro).
+// libpcsx2_libretro.so is not checked in: it comes from build-core.ps1 (libretro buildbot's build).
 val coreSo = file("src/main/jniLibs/arm64-v8a/libpcsx2_libretro.so")
 tasks.named("preBuild") {
     doFirst {

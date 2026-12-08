@@ -1,8 +1,8 @@
 ﻿# SPDX-License-Identifier: MIT
-# Compila o core libretro do PPSSPP pra arm64-v8a a partir do código-fonte
-# (https://github.com/hrydgard/ppsspp, commit fixo abaixo) e copia pro jniLibs do
-# plugin. Mesma receita do buildbot do libretro. É um build grande: roda no CI
-# do GitHub (.github/workflows/android.yml), não no PC.
+# Builds the PPSSPP libretro core for arm64-v8a from source
+# (https://github.com/hrydgard/ppsspp, commit pinned below) and copies it into the
+# plugin's jniLibs. Same recipe as the libretro buildbot. It is a big build: it
+# runs on GitHub CI (.github/workflows/android.yml), not on the PC.
 #
 #   pwsh -File cores/ppsspp/build-core.ps1 -Jobs 4
 param(
@@ -17,8 +17,8 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
     -Module $here -Library libppsspp_libretro.so -Jobs $Jobs -Deps $Deps `
     -Submodules -CMakeArgs "-DLIBRETRO=ON" -Target ppsspp_libretro -Output ppsspp_libretro_android.so
 
-# Arquivos de dados do emulador (não são BIOS), do mesmo projeto, pra pasta
-# de sistema: vão em assets/system e o adaptador copia no primeiro jogo.
+# The emulator's data files (not BIOS), from the same project, for the system
+# folder: they go into assets/system and the adapter copies them on the first game.
 & (Join-Path $here "../source-files.ps1") -Name ppsspp -Repo https://github.com/hrydgard/ppsspp.git `
     -Commit ad7d2994573f1778f20d14fb0f503e4a87c9015d -Strip "assets" `
     -Paths @("assets/flash0", "assets/shaders", "assets/ppge_atlas.zim", "assets/ppge_atlas.meta", "assets/compat.ini", "assets/knownfuncs.ini", "assets/langregion.ini") `

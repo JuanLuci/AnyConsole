@@ -37,7 +37,7 @@ dependencies {
     implementation(project(":libretro-host"))
 }
 
-// O libprosystem_libretro.so não é versionado: sai do build-core.ps1 (ndk-build do buildbot do libretro).
+// libprosystem_libretro.so is not checked in: it comes from build-core.ps1 (libretro buildbot's ndk-build).
 val coreSo = file("src/main/jniLibs/arm64-v8a/libprosystem_libretro.so")
 tasks.named("preBuild") {
     doFirst {

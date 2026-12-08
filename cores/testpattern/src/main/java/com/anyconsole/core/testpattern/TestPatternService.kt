@@ -12,16 +12,16 @@ import com.anyconsole.core.InputChannel
 import java.nio.ByteBuffer
 
 /**
- * Core de referência: não emula nada, só prova o caminho shell -> core.
- * Desenha um padrão animado, o tamanho da ROM recebida e o input atual.
+ * Reference core: emulates nothing, only proves the shell -> core path.
+ * Draws an animated pattern, the size of the received ROM and the current input.
  *
- * As chamadas AIDL chegam em threads do binder; o renderer é thread-safe.
+ * AIDL calls arrive on binder threads; the renderer is thread-safe.
  */
 class TestPatternService : Service() {
 
     private val renderer = TestPatternRenderer()
 
-    /** Só o shell do AnyConsole pode chamar (o Service é exportado). */
+    /** Only the AnyConsole shell may call (the Service is exported). */
     private val caller by lazy { CallerCheck(this) }
 
     private val binder = object : ICore.Stub() {
@@ -70,18 +70,18 @@ class TestPatternService : Service() {
             return state.size == Long.SIZE_BYTES
         }
 
-        // Nada a configurar: o padrão de teste não tem som nem opções.
+        // Nothing to configure: the test pattern has no sound and no options.
         override fun setOption(key: String?, value: String?) {
             caller.enforce()
         }
 
-        // Nem arquivos extras: o padrão não lê o jogo.
+        // No extra files either: the pattern does not read the game.
         override fun addFile(name: String?, file: ParcelFileDescriptor?) {
             caller.enforce()
             file?.close()
         }
 
-        // O padrão não tem estado de jogo pra reiniciar.
+        // The pattern has no game state to reset.
         override fun reset(): Boolean {
             caller.enforce()
             return false
@@ -92,7 +92,7 @@ class TestPatternService : Service() {
             return "[]"
         }
 
-        // Só os frames desenhados: o padrão não tem taxa nativa.
+        // Only the frames drawn: the pattern has no native rate.
         override fun getStats(): String {
             caller.enforce()
             return "{\"frames\":${renderer.frame}}"

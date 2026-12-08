@@ -1,9 +1,9 @@
 ﻿# SPDX-License-Identifier: MIT
-# Compila o core libretro do Yaba Sanshiro 2 pra arm64-v8a a partir do
-# código-fonte (https://github.com/libretro/yabause, branch yabasanshiro, commit
-# fixo abaixo) e copia pro jniLibs do plugin. Mesma receita do buildbot do
-# libretro (ndk-build, dynarec ARM64 e GLES3). Roda no CI do GitHub
-# (.github/workflows/android.yml), não no PC.
+# Builds the Yaba Sanshiro 2 libretro core for arm64-v8a from source
+# (https://github.com/libretro/yabause, branch yabasanshiro, commit pinned
+# below) and copies it into the plugin's jniLibs. Same recipe as the libretro
+# buildbot (ndk-build, ARM64 dynarec and GLES3). Runs on GitHub CI
+# (.github/workflows/android.yml), not on the PC.
 #
 #   pwsh -File cores/yabasanshiro/build-core.ps1 -Jobs 4
 param(

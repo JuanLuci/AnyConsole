@@ -1,29 +1,29 @@
-# Flycast (plugin libretro)
+# Flycast (libretro plugin)
 
-Plugin do AnyConsole pra dc, usando o core libretro do
-[Flycast](https://github.com/flyinghead/flycast) através do [`libretro-host`](../../libretro-host).
+AnyConsole plugin for dc, using the
+[Flycast](https://github.com/flyinghead/flycast) libretro core through [`libretro-host`](../../libretro-host).
 
-Roda sem BIOS (HLE). Com `dc_boot.bin` e `dc_flash.bin` do usuário em `system/dc`, usa a BIOS de verdade.
+Runs without a BIOS (HLE). With the user's `dc_boot.bin` and `dc_flash.bin` in `system/dc`, it uses the real BIOS.
 
-**Ainda não rodou num aparelho.** Usa o caminho GLES do adaptador (`runtime/retro/src/hw.rs`), que já rodou num aparelho com o PPSSPP.
+**Not yet run on a device.** It uses the adapter's GLES path (`runtime/retro/src/hw.rs`), which has already run on a device with PPSSPP.
 
-## Licenças
+## Licenses
 
-- O código deste módulo (Kotlin, manifesto, scripts) é MIT, ver [LICENSE](LICENSE).
-- O Flycast é de seus autores, sob a **GNU General Public License 2.0** (GPL-2.0). O APK distribui o
-  `libflycast_libretro.so`, compilado sem modificações de <https://github.com/flyinghead/flycast> no commit `9f4baa92a4fb9c9390e0e04f786a4a46284847aa`
-  (fixado em `build-core.ps1`, com a mesma receita do buildbot do libretro). Quem distribuir o APK
-  precisa oferecer o código-fonte correspondente (esse endereço e commit) e
-  manter este aviso.
-- O core roda em outro processo e fala com o shell só pelo contrato AIDL; o
-  shell não é obra derivada do Flycast.
+- The code in this module (Kotlin, manifest, scripts) is MIT, see [LICENSE](LICENSE).
+- Flycast belongs to its authors, under the **GNU General Public License 2.0** (GPL-2.0). The APK ships
+  `libflycast_libretro.so`, built without modifications from <https://github.com/flyinghead/flycast> at commit `9f4baa92a4fb9c9390e0e04f786a4a46284847aa`
+  (pinned in `build-core.ps1`, with the same libretro buildbot recipe). Anyone distributing the APK
+  must offer the corresponding source code (that address and commit) and
+  keep this notice.
+- The core runs in a separate process and talks to the shell only through the AIDL contract; the
+  shell is not a derivative work of Flycast.
 
-## Compilar
+## Building
 
-É um build grande (submódulos, C++ pesado): roda no CI do GitHub, num job
-por core, e o `.so` sai no artefato `core-flycast` do workflow Android. Pra rodar
-fora do CI: git, o Android NDK 28.2, CMake e Ninja (ou só o NDK, nos cores
-de ndk-build), e PowerShell 7.
+It is a large build (submodules, heavy C++): it runs on GitHub CI, one job
+per core, and the `.so` comes out in the `core-flycast` artifact of the Android workflow. To run it
+outside CI: git, Android NDK 28.2, CMake and Ninja (or just the NDK, for the
+ndk-build cores), and PowerShell 7.
 
 ```powershell
 pwsh -File cores\flycast\build-core.ps1 -Jobs 4

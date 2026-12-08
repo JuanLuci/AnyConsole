@@ -1,36 +1,36 @@
-# MAME (plugin libretro)
+# MAME (libretro plugin)
 
-Plugin do AnyConsole pra arcade, usando o core libretro do
-[MAME](https://github.com/libretro/mame) através do [`libretro-host`](../../libretro-host).
+AnyConsole plugin for arcade, using the
+[MAME](https://github.com/libretro/mame) libretro core through [`libretro-host`](../../libretro-host).
 
-O jogo é o romset inteiro (`.zip` ou `.7z`, com o nome que o MAME espera, ex.:
-`sf2.zip`): o shell não extrai compactado de arcade quando este core está
-instalado (`Importer.keepsWhole`). Romsets só de BIOS de placa (`neogeo.zip`,
-`pgm.zip`, `naomi.zip`...) são instalados em `mame/bios` na pasta de sistema,
-onde o core procura, além da pasta do jogo. Os romsets precisam bater com a
-versão do MAME do commit abaixo.
+The game is the whole romset (`.zip` or `.7z`, with the name MAME expects, e.g.
+`sf2.zip`): the shell does not extract arcade archives when this core is
+installed (`Importer.keepsWhole`). Board-BIOS-only romsets (`neogeo.zip`,
+`pgm.zip`, `naomi.zip`...) are installed in `mame/bios` in the system folder,
+where the core looks, besides the game's folder. The romsets must match the
+MAME version of the commit below.
 
-Renderiza por software (o build Android do MAME é sem OpenGL) e usa o
-recompilador ARM64 do próprio MAME nas CPUs que têm DRC.
+Renders in software (MAME's Android build has no OpenGL) and uses MAME's own
+ARM64 recompiler on the CPUs that have a DRC.
 
-**Ainda não rodou num aparelho.**
+**Not yet run on a device.**
 
-## Licenças
+## Licenses
 
-- O código deste módulo (Kotlin, manifesto, scripts) é MIT, ver [LICENSE](LICENSE).
-- O MAME é de seus autores, sob a **GNU General Public License 2.0 ou posterior** (GPL-2.0-or-later; partes BSD-3-Clause). O APK distribui o
-  `libmame_libretro.so`, compilado sem modificações de <https://github.com/libretro/mame> no commit `cbcc82810e126c0fdb6fbae4ecef66bf71ff3dde`
-  (fixado em `build-core.ps1`, com a receita do buildbot do libretro). Quem distribuir o APK
-  precisa oferecer o código-fonte correspondente (esse endereço e commit) e
-  manter este aviso.
-- O core roda em outro processo e fala com o shell só pelo contrato AIDL; o
-  shell não é obra derivada do MAME.
+- The code in this module (Kotlin, manifest, scripts) is MIT, see [LICENSE](LICENSE).
+- MAME belongs to its authors, under the **GNU General Public License 2.0 or later** (GPL-2.0-or-later; parts BSD-3-Clause). The APK ships
+  `libmame_libretro.so`, built without modifications from <https://github.com/libretro/mame> at commit `cbcc82810e126c0fdb6fbae4ecef66bf71ff3dde`
+  (pinned in `build-core.ps1`, with the libretro buildbot recipe). Anyone distributing the APK
+  must offer the corresponding source code (that address and commit) and
+  keep this notice.
+- The core runs in a separate process and talks to the shell only through the AIDL contract; the
+  shell is not a derivative work of MAME.
 
-## Compilar
+## Building
 
-É o maior build de todos (horas, GENie + make): roda no CI do GitHub, no
-Linux, e o `.so` sai no artefato `core-mame` do workflow Android. Fora do CI:
-Linux, git, make, Python 3, o Android NDK 28.2 e PowerShell 7.
+It is the largest build of all (hours, GENie + make): it runs on GitHub CI, on
+Linux, and the `.so` comes out in the `core-mame` artifact of the Android workflow. Outside CI:
+Linux, git, make, Python 3, Android NDK 28.2 and PowerShell 7.
 
 ```powershell
 pwsh -File cores/mame/build-core.ps1 -Jobs 4

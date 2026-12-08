@@ -3,7 +3,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Sem activity LAUNCHER: o core não aparece na gaveta, só no AnyConsole. -->
+    <!-- No LAUNCHER activity: the core does not show up in the app drawer, only in AnyConsole. -->
     <application android:label="AnyConsole Nestopia UE">
         <service
             android:name=".NestopiaCoreService"
@@ -18,7 +18,7 @@
             <meta-data
                 android:name="com.anyconsole.core.EXTENSIONS"
                 android:value="nes,fds,unf,unif" />
-            <!-- O filtro NTSC vem ligado: borra a imagem e pesa no celular. -->
+            <!-- The NTSC filter is on by default: it blurs the image and is heavy on the phone. -->
             <meta-data
                 android:name="com.anyconsole.core.OPTIONS"
                 android:value="nestopia_blargg_ntsc_filter=disabled" />

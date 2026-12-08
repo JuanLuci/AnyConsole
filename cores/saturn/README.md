@@ -1,29 +1,29 @@
-# Beetle Saturn (plugin libretro)
+# Beetle Saturn (libretro plugin)
 
-Plugin do AnyConsole pra saturn, usando o core libretro do
-[Beetle Saturn](https://github.com/libretro/beetle-saturn-libretro) através do [`libretro-host`](../../libretro-host).
+AnyConsole plugin for saturn, using the
+[Beetle Saturn](https://github.com/libretro/beetle-saturn-libretro) libretro core through [`libretro-host`](../../libretro-host).
 
-Precisa da BIOS do Saturn do usuário (`sega_101.bin` ou `mpr-17933.bin`) na pasta de sistema. Renderiza por software: pesado, pede um aparelho rápido.
+Needs the user's Saturn BIOS (`sega_101.bin` or `mpr-17933.bin`) in the system folder. Renders in software: heavy, it needs a fast device.
 
-**Ainda não rodou num aparelho.** Renderiza por software, pelo mesmo caminho dos outros cores.
+**Not yet run on a device.** It renders in software, through the same path as the other cores.
 
-## Licenças
+## Licenses
 
-- O código deste módulo (Kotlin, manifesto, scripts) é MIT, ver [LICENSE](LICENSE).
-- O Beetle Saturn é de seus autores, sob a **GNU General Public License 2.0 ou posterior** (GPL-2.0-or-later). O APK distribui o
-  `libmednafen_saturn_libretro.so`, compilado sem modificações de <https://github.com/libretro/beetle-saturn-libretro> no commit `7126d65b83b65b4316736434ecca2f5ff4f1a3dd`
-  (fixado em `build-core.ps1`, com a mesma receita do buildbot do libretro). Quem distribuir o APK
-  precisa oferecer o código-fonte correspondente (esse endereço e commit) e
-  manter este aviso.
-- O core roda em outro processo e fala com o shell só pelo contrato AIDL; o
-  shell não é obra derivada do Beetle Saturn.
+- The code in this module (Kotlin, manifest, scripts) is MIT, see [LICENSE](LICENSE).
+- Beetle Saturn belongs to its authors, under the **GNU General Public License 2.0 or later** (GPL-2.0-or-later). The APK ships
+  `libmednafen_saturn_libretro.so`, built without modifications from <https://github.com/libretro/beetle-saturn-libretro> at commit `7126d65b83b65b4316736434ecca2f5ff4f1a3dd`
+  (pinned in `build-core.ps1`, with the same libretro buildbot recipe). Anyone distributing the APK
+  must offer the corresponding source code (that address and commit) and
+  keep this notice.
+- The core runs in a separate process and talks to the shell only through the AIDL contract; the
+  shell is not a derivative work of Beetle Saturn.
 
-## Compilar
+## Building
 
-É um build grande (submódulos, C++ pesado): roda no CI do GitHub, num job
-por core, e o `.so` sai no artefato `core-saturn` do workflow Android. Pra rodar
-fora do CI: git, o Android NDK 28.2, CMake e Ninja (ou só o NDK, nos cores
-de ndk-build), e PowerShell 7.
+It is a large build (submodules, heavy C++): it runs on GitHub CI, one job
+per core, and the `.so` comes out in the `core-saturn` artifact of the Android workflow. To run it
+outside CI: git, Android NDK 28.2, CMake and Ninja (or just the NDK, for the
+ndk-build cores), and PowerShell 7.
 
 ```powershell
 pwsh -File cores\saturn\build-core.ps1 -Jobs 4

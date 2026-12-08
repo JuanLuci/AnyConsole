@@ -1,28 +1,28 @@
-# Nestopia UE (plugin libretro)
+# Nestopia UE (libretro plugin)
 
-Plugin do AnyConsole pra NES e Famicom Disk System, usando o core libretro do
-[Nestopia UE](https://github.com/libretro/nestopia) através do [`libretro-host`](../../libretro-host).
-O FCEUmm também abre `.nes`; o usuário escolhe qual usar nos detalhes do jogo.
+AnyConsole plugin for NES and Famicom Disk System, using the
+[Nestopia UE](https://github.com/libretro/nestopia) libretro core through [`libretro-host`](../../libretro-host).
+FCEUmm also opens `.nes`; the user picks which one to use in the game details.
 
-## Licenças
+## Licenses
 
-- O código deste módulo (Kotlin, manifesto, scripts) é MIT, ver [LICENSE](LICENSE).
-- O Nestopia UE é de seus autores, sob a **GNU General Public License 2.0 ou posterior**.
-  O APK distribui o `libnestopia_libretro.so` sem modificações, compilado de
-  <https://github.com/libretro/nestopia> no commit `d613c2c38f6d30aea69394f62d26a45a8a0932dc`
-  (fixado em `build-core.ps1`). Quem distribuir o APK precisa oferecer o
-  código-fonte correspondente (esse endereço e commit) e manter este aviso.
-- O core roda em outro processo e fala com o shell só pelo contrato AIDL; o
-  shell não é obra derivada do Nestopia.
+- The code in this module (Kotlin, manifest, scripts) is MIT, see [LICENSE](LICENSE).
+- Nestopia UE belongs to its authors, under the **GNU General Public License 2.0 or later**.
+  The APK ships `libnestopia_libretro.so` unmodified, built from
+  <https://github.com/libretro/nestopia> at commit `d613c2c38f6d30aea69394f62d26a45a8a0932dc`
+  (pinned in `build-core.ps1`). Anyone distributing the APK must offer the
+  corresponding source code (that address and commit) and keep this notice.
+- The core runs in a separate process and talks to the shell only through the AIDL contract; the
+  shell is not a derivative work of Nestopia.
 
-## Opções
+## Options
 
-O plugin liga o core com `nestopia_blargg_ntsc_filter=disabled`
-(`defaultOptions`): o padrão do core é o filtro NTSC "composite", que sai com
-602 de largura, borra os pixels e pesa no celular. O shell pode mandar outro
-valor com `setOption`.
+The plugin starts the core with `nestopia_blargg_ntsc_filter=disabled`
+(`defaultOptions`): the core's default is the "composite" NTSC filter, which comes out
+602 pixels wide, blurs the pixels and is heavy on a phone. The shell can send another
+value with `setOption`.
 
-## Compilar
+## Building
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File cores\nestopia\build-core.ps1
@@ -32,10 +32,10 @@ powershell -ExecutionPolicy Bypass -File cores\nestopia\build-core.ps1
 .\gradlew.bat :cores:nestopia:installDebug
 ```
 
-O `.so` vai pra `src/main/jniLibs/arm64-v8a/` e não é versionado.
+The `.so` goes to `src/main/jniLibs/arm64-v8a/` and is not checked in.
 
-## Testado
+## Tested
 
-No Windows, com a DLL do buildbot do libretro (mesmo commit): a 240p Test
-Suite abre, e com a opção acima o frame sai em 256x224
-(`cargo test -- --ignored catalog_options` no `windows/shell`).
+On Windows, with the libretro buildbot DLL (same commit): the 240p Test
+Suite opens, and with the option above the frame comes out at 256x224
+(`cargo test -- --ignored catalog_options` in `windows/shell`).

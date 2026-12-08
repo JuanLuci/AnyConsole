@@ -1,22 +1,22 @@
-# mGBA (plugin libretro)
+# mGBA (libretro plugin)
 
-Plugin do AnyConsole pra Game Boy Advance, Game Boy e Game Boy Color, usando
-o core libretro do [mGBA](https://mgba.io) através do
+AnyConsole plugin for Game Boy Advance, Game Boy and Game Boy Color, using
+the [mGBA](https://mgba.io) libretro core through
 [`libretro-host`](../../libretro-host).
 
-## Licenças
+## Licenses
 
-- O código deste módulo (Kotlin, manifesto, script) é MIT, ver [LICENSE](LICENSE).
-- O mGBA é de Jeffrey Pfau e colaboradores, sob a **Mozilla Public License 2.0**.
-  O APK distribui o `libmgba_libretro.so` sem modificações, compilado de
-  <https://github.com/libretro/mgba> no commit
-  `1cf9aba08f86ce07e855cb255bfc254c56e24cd8` (fixado em `build-core.ps1`).
-  O código-fonte correspondente está nesse endereço; quem distribuir o APK
-  precisa manter esse aviso e o link.
+- The code in this module (Kotlin, manifest, script) is MIT, see [LICENSE](LICENSE).
+- mGBA is by Jeffrey Pfau and contributors, under the **Mozilla Public License 2.0**.
+  The APK ships `libmgba_libretro.so` unmodified, built from
+  <https://github.com/libretro/mgba> at commit
+  `1cf9aba08f86ce07e855cb255bfc254c56e24cd8` (pinned in `build-core.ps1`).
+  The corresponding source code is at that address; anyone distributing the APK
+  must keep this notice and the link.
 
-## Compilar
+## Building
 
-Baixa e compila o mGBA (uns 2 minutos):
+Downloads and builds mGBA (about 2 minutes):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File cores\mgba\build-core.ps1
@@ -26,16 +26,16 @@ powershell -ExecutionPolicy Bypass -File cores\mgba\build-core.ps1
 .\gradlew.bat :cores:mgba:installDebug
 ```
 
-ROM de teste (homebrew nosso, MIT, em [`testrom`](testrom)): fundo animado,
-quadrado que anda com o direcional, A acende o vermelho e toca 440 Hz, B
-acende o verde, L/R mudam o tamanho e Start centraliza.
+Test ROM (our own homebrew, MIT, in [`testrom`](testrom)): animated background,
+a square that moves with the D-pad, A lights up red and plays 440 Hz, B
+lights up green, L/R change the size and Start centers it.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File cores\mgba\testrom\build.ps1
 ```
 
-O `.so` vai pra `src/main/jniLibs/arm64-v8a/` e não é versionado.
+The `.so` goes to `src/main/jniLibs/arm64-v8a/` and is not checked in.
 
-Sem `gba_bios.bin` o mGBA usa a BIOS de alto nível embutida, que roda a grande
-maioria dos jogos. O AnyConsole nunca distribui BIOS: quem quiser a original
-coloca o arquivo extraído do próprio console na pasta `system` do plugin.
+Without `gba_bios.bin` mGBA uses the built-in high-level BIOS, which runs the vast
+majority of games. AnyConsole never ships BIOS files: if you want the original,
+put the file dumped from your own console in the plugin's `system` folder.

@@ -1,14 +1,14 @@
 ﻿# SPDX-License-Identifier: MIT
-# Compila o core libretro do BlastEm pra arm64-v8a e copia pro jniLibs do plugin.
+# Builds the BlastEm libretro core for arm64-v8a and copies it into the plugin's jniLibs.
 #
-# O BlastEm não tem jni/Android.mk do libretro (o da raiz é o app SDL): o
-# build é o Makefile.libretro com platform=android-arm64, o mesmo das
-# máquinas do libretro, com o make do NDK. Em ARM ele usa os cores de 68000
-# e Z80 gerados em C pelo cpu_dsl.py (o JIT é só x86), então precisa de
+# BlastEm has no libretro jni/Android.mk (the one at the root is the SDL app):
+# the build is Makefile.libretro with platform=android-arm64, the same one the
+# libretro machines use, with the NDK's make. On ARM it uses the 68000 and Z80
+# cores generated in C by cpu_dsl.py (the JIT is x86 only), so it needs
 # Python.
 #
-# Requisitos: git, Python 3, o Android NDK (lido de local.properties ou de
-# -Ndk) e um sh no PATH (o do Git: C:\Program Files\Git\usr\bin).
+# Requirements: git, Python 3, the Android NDK (read from local.properties or
+# -Ndk) and an sh on the PATH (Git's: C:\Program Files\Git\usr\bin).
 #
 #   powershell -ExecutionPolicy Bypass -File cores\blastem\build-core.ps1
 param(
@@ -36,9 +36,9 @@ if (-not (Test-Path $src)) {
 git -C $src fetch origin $Commit
 git -C $src checkout --detach $Commit
 if ($LASTEXITCODE) { throw "checkout de $Commit falhou" }
-# O Makefile transforma o rom.db (e as descrições de máquina) em string C com
-# sed; com o autocrlf do Git no Windows o \r vai junto e o C não compila.
-# Refaz a árvore com LF se o clone veio com CRLF.
+# The Makefile turns rom.db (and the machine descriptions) into a C string with
+# sed; with Git's autocrlf on Windows the \r comes along and the C doesn't compile.
+# Redo the tree with LF if the clone came with CRLF.
 if ((git -C $src config core.autocrlf) -ne "false") {
     git -C $src config core.autocrlf false
     git -C $src rm -q --cached -r .
@@ -46,10 +46,10 @@ if ((git -C $src config core.autocrlf) -ne "false") {
     if ($LASTEXITCODE) { throw "reset pra LF falhou" }
 }
 
-# O rom.db e o systems.cfg viram string C por uma regra do Makefile com sed,
-# cujas aspas o make do NDK quebra no Windows. Gera os .c aqui, com a mesma
-# transformação (escapa ", cada linha vira "linha\n", declaração na primeira,
-# ; na última); com o .c já mais novo que a fonte o make não roda a regra.
+# rom.db and systems.cfg become C strings through a Makefile rule with sed,
+# whose quotes the NDK's make breaks on Windows. Generate the .c files here, with
+# the same transformation (escape ", each line becomes "line\n", declaration on
+# the first, ; on the last); with the .c newer than the source, make skips the rule.
 foreach ($f in "rom.db", "systems.cfg") {
     $lines = [IO.File]::ReadAllLines((Join-Path $src $f))
     $out = for ($i = 0; $i -lt $lines.Count; $i++) {
@@ -63,8 +63,8 @@ foreach ($f in "rom.db", "systems.cfg") {
 
 $llvm = (Join-Path $Ndk "toolchains\llvm\prebuilt\windows-x86_64") -replace "\\", "/"
 $make = Join-Path $Ndk "prebuilt\windows-x86_64\bin\make.exe"
-# O Makefile chama "aarch64-linux-android21-clang", que no Windows é um .cmd;
-# passa o clang direto com o alvo (API 29, a mínima do AnyConsole).
+# The Makefile calls "aarch64-linux-android21-clang", which on Windows is a .cmd;
+# pass clang directly with the target (API 29, AnyConsole's minimum).
 $cc = "$llvm/bin/clang.exe --target=aarch64-linux-android29"
 Push-Location $src
 try {

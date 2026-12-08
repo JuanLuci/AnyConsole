@@ -1,27 +1,27 @@
-# ProSystem (plugin libretro)
+# ProSystem (libretro plugin)
 
-Plugin do AnyConsole pra Atari 7800, usando o core libretro do
-[ProSystem](https://github.com/libretro/prosystem-libretro) através do [`libretro-host`](../../libretro-host).
+AnyConsole plugin for Atari 7800, using the
+[ProSystem](https://github.com/libretro/prosystem-libretro) libretro core through [`libretro-host`](../../libretro-host).
 
-A BIOS (`7800 BIOS (U).rom`) é opcional.
+The BIOS (`7800 BIOS (U).rom`) is optional.
 
-**Ainda não rodou num aparelho.**
+**Not yet run on a device.**
 
-## Licenças
+## Licenses
 
-- O código deste módulo (Kotlin, manifesto, scripts) é MIT, ver [LICENSE](LICENSE).
-- O ProSystem é de seus autores, sob a **GNU General Public License 2.0** (GPL-2.0). O APK distribui o
-  `libprosystem_libretro.so`, compilado sem modificações de <https://github.com/libretro/prosystem-libretro> no commit `8a88014287c7a01cd568067e5a557d0a2b2a051f`
-  (fixado em `build-core.ps1`, com a receita do buildbot do libretro). Quem distribuir o APK
-  precisa oferecer o código-fonte correspondente (esse endereço e commit) e
-  manter este aviso.
-- O core roda em outro processo e fala com o shell só pelo contrato AIDL; o
-  shell não é obra derivada do ProSystem.
+- The code in this module (Kotlin, manifest, scripts) is MIT, see [LICENSE](LICENSE).
+- ProSystem belongs to its authors, under the **GNU General Public License 2.0** (GPL-2.0). The APK ships
+  `libprosystem_libretro.so`, built without modifications from <https://github.com/libretro/prosystem-libretro> at commit `8a88014287c7a01cd568067e5a557d0a2b2a051f`
+  (pinned in `build-core.ps1`, with the libretro buildbot recipe). Anyone distributing the APK
+  must offer the corresponding source code (that address and commit) and
+  keep this notice.
+- The core runs in a separate process and talks to the shell only through the AIDL contract; the
+  shell is not a derivative work of ProSystem.
 
-## Compilar
+## Building
 
-Roda no CI do GitHub (o `.so` sai no artefato `core-prosystem` do workflow
-Android) ou no PC, com git, o Android NDK 28.2 e PowerShell 7.
+Runs on GitHub CI (the `.so` comes out in the `core-prosystem` artifact of the
+Android workflow) or on the PC, with git, Android NDK 28.2 and PowerShell 7.
 
 ```powershell
 pwsh -File cores/prosystem/build-core.ps1 -Jobs 4

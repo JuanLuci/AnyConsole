@@ -8,11 +8,11 @@ import android.view.Surface
 import com.anyconsole.core.InputChannel
 
 /**
- * Desenha a ~60 fps numa Surface que pertence ao processo do shell e lê o
- * input da shared memory uma vez por frame, como um emulador faria.
+ * Draws at ~60 fps on a Surface owned by the shell's process and reads the
+ * input from shared memory once per frame, as an emulator would.
  *
- * Surface e canal de input só são trocados com [lock] seguro, nunca no meio
- * de um frame.
+ * Surface and input channel are only swapped while holding [lock], never in
+ * the middle of a frame.
  */
 class TestPatternRenderer {
 
@@ -22,11 +22,11 @@ class TestPatternRenderer {
     @Volatile private var running = true
 
     private val lock = Any()
-    private var surface: Surface? = null // protegido por lock
-    private var input: InputChannel? = null // protegido por lock
-    private var thread: Thread? = null // protegido por lock
+    private var surface: Surface? = null // guarded by lock
+    private var input: InputChannel? = null // guarded by lock
+    private var thread: Thread? = null // guarded by lock
 
-    // Só a thread de render mexe daqui pra baixo.
+    // Only the render thread touches anything from here down.
     private var buttons = 0
     private val axes = FloatArray(6)
     private var lastInputTimeNs = 0L
@@ -90,7 +90,7 @@ class TestPatternRenderer {
                         }
                         true
                     } catch (e: RuntimeException) {
-                        // Surface abandonada pelo shell; espera a próxima.
+                        // Surface abandoned by the shell; wait for the next one.
                         false
                     }
                 }
@@ -102,7 +102,7 @@ class TestPatternRenderer {
         }
     }
 
-    /** Chamado com lock seguro, uma vez por frame. */
+    /** Called while holding lock, once per frame. */
     private fun pollInput() {
         val ch = input ?: return
         if (!ch.poll(0)) return
@@ -110,7 +110,7 @@ class TestPatternRenderer {
         for (i in axes.indices) axes[i] = ch.axis(i)
         val t = ch.timeNs
         if (t != 0L && t != lastInputTimeNs) {
-            // Evento novo: quanto tempo entre o shell escrever e o core ver.
+            // New event: how long between the shell writing it and the core seeing it.
             lastInputTimeNs = t
             lastLatencyUs = (InputChannel.nowNs() - t) / 1000
             if (lastLatencyUs > worstLatencyUs) worstLatencyUs = lastLatencyUs
@@ -124,19 +124,19 @@ class TestPatternRenderer {
 
         c.drawColor(Color.HSVToColor(floatArrayOf((f % 360).toFloat(), 0.5f, 0.25f)))
 
-        // Barras de cor no topo.
+        // Color bars at the top.
         val barW = w / BARS.size
         BARS.forEachIndexed { i, color ->
             fill.color = color
             c.drawRect(i * barW, 0f, (i + 1) * barW, h * 0.25f, fill)
         }
 
-        // Linha varrendo a tela: se ela engasgar, tem frame perdido.
+        // Line sweeping the screen: if it stutters, a frame was dropped.
         val x = (f % 120) / 120f * w
         fill.color = Color.WHITE
         c.drawRect(x, 0f, x + 4f, h, fill)
 
-        // Informações.
+        // Info.
         text.textSize = h / 18f
         val line = text.textSize * 1.4f
         var y = h * 0.25f + line
@@ -148,12 +148,12 @@ class TestPatternRenderer {
         y += line
         c.drawText(inputLine(), 32f, y, text)
 
-        // Analógicos.
+        // Analog sticks.
         val r = h * 0.15f
         drawStick(c, w - 3 * r - 96f, h * 0.6f, r, axes[InputChannel.AXIS_LX], axes[InputChannel.AXIS_LY])
         drawStick(c, w - r - 48f, h * 0.6f, r, axes[InputChannel.AXIS_RX], axes[InputChannel.AXIS_RY])
 
-        // 16 botões: aceso = pressionado (ordem dos bits BUTTON_*).
+        // 16 buttons: lit = pressed (BUTTON_* bit order).
         val b = buttons
         val box = h / 20f
         val top = h - box - 32f

@@ -3,7 +3,7 @@ package com.anyconsole.core.swanstation
 
 import com.anyconsole.retro.LibretroCoreService
 
-/** PlayStation pelo SwanStation (libretro). Precisa da BIOS do console na pasta de sistema pra jogos em disco; executáveis (.exe) abrem sem ela. Opções padrão no manifesto. */
+/** PlayStation through SwanStation (libretro). Needs the console's BIOS in the system folder for disc games; executables (.exe) open without it. Default options in the manifest. */
 class SwanStationCoreService : LibretroCoreService() {
     override val coreLibrary = "libswanstation_libretro.so"
 }

@@ -1,23 +1,23 @@
-# melonDS (plugin libretro)
+# melonDS (libretro plugin)
 
-Plugin do AnyConsole pra Nintendo DS, usando o core libretro do
-[melonDS](https://github.com/libretro/melonDS) através do [`libretro-host`](../../libretro-host).
-As duas telas saem empilhadas num frame só (256x384). Sem os arquivos do
-console (`bios7.bin`, `bios9.bin`, `firmware.bin` na pasta de sistema), o core
-usa a FreeBIOS que vem com ele e inicia o jogo direto.
+AnyConsole plugin for Nintendo DS, using the
+[melonDS](https://github.com/libretro/melonDS) libretro core through [`libretro-host`](../../libretro-host).
+Both screens come out stacked in a single frame (256x384). Without the
+console files (`bios7.bin`, `bios9.bin`, `firmware.bin` in the system folder), the core
+uses the FreeBIOS that comes with it and boots the game directly.
 
-## Licenças
+## Licenses
 
-- O código deste módulo (Kotlin, manifesto, scripts) é MIT, ver [LICENSE](LICENSE).
-- O melonDS é de Arisotura e colaboradores, sob a **GNU General Public License 3.0**.
-  O APK distribui o `libmelonds_libretro.so` sem modificações, compilado de
-  <https://github.com/libretro/melonDS> no commit `4081e8358e66f1ea11879560be6b813dfeaab75a`
-  (fixado em `build-core.ps1`). Quem distribuir o APK precisa oferecer o
-  código-fonte correspondente (esse endereço e commit) e manter este aviso.
-- O core roda em outro processo e fala com o shell só pelo contrato AIDL; o
-  shell não é obra derivada do melonDS.
+- The code in this module (Kotlin, manifest, scripts) is MIT, see [LICENSE](LICENSE).
+- melonDS is by Arisotura and contributors, under the **GNU General Public License 3.0**.
+  The APK ships `libmelonds_libretro.so` unmodified, built from
+  <https://github.com/libretro/melonDS> at commit `4081e8358e66f1ea11879560be6b813dfeaab75a`
+  (pinned in `build-core.ps1`). Anyone distributing the APK must offer the
+  corresponding source code (that address and commit) and keep this notice.
+- The core runs in a separate process and talks to the shell only through the AIDL contract; the
+  shell is not a derivative work of melonDS.
 
-## Compilar
+## Building
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File cores\melonds\build-core.ps1
@@ -27,11 +27,11 @@ powershell -ExecutionPolicy Bypass -File cores\melonds\build-core.ps1
 .\gradlew.bat :cores:melonds:installDebug
 ```
 
-O `.so` vai pra `src/main/jniLibs/arm64-v8a/` e não é versionado. Sai com o
-renderizador por software e o JIT de ARM64 do próprio melonDS.
+The `.so` goes to `src/main/jniLibs/arm64-v8a/` and is not checked in. It is built with
+melonDS's own software renderer and ARM64 JIT.
 
-## Testado
+## Tested
 
-No Windows, com a DLL do buildbot do libretro: o `argvTest.nds` do
+On Windows, with the libretro buildbot DLL: `argvTest.nds` from
 [nds-hb-menu](https://github.com/devkitPro/nds-hb-menu) (GPLv2, release
-v0.11.0) inicia pela FreeBIOS e escreve "No arguments!" na tela de baixo.
+v0.11.0) boots through the FreeBIOS and writes "No arguments!" on the bottom screen.

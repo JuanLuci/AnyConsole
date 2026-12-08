@@ -1,22 +1,22 @@
-# PCSX ReARMed (plugin libretro)
+# PCSX ReARMed (libretro plugin)
 
-Plugin do AnyConsole pra PlayStation, usando o core libretro do
-[PCSX ReARMed](https://github.com/libretro/pcsx_rearmed) através do
-[`libretro-host`](../../libretro-host). Tem recompilador dinâmico pra ARM64.
+AnyConsole plugin for PlayStation, using the
+[PCSX ReARMed](https://github.com/libretro/pcsx_rearmed) libretro core through
+[`libretro-host`](../../libretro-host). It has a dynamic recompiler for ARM64.
 
-## Licenças
+## Licenses
 
-- O código deste módulo (Kotlin, manifesto, script) é MIT, ver [LICENSE](LICENSE).
-- O PCSX ReARMed é de seus autores, sob a **GNU General Public License 2.0**
-  (ou posterior). O APK distribui o `libpcsx_rearmed_libretro.so` sem
-  modificações, compilado de <https://github.com/libretro/pcsx_rearmed> no
-  commit `921faa093e588c892d702b96419af2196f3d08dc` (fixado em
-  `build-core.ps1`). Quem distribuir o APK precisa oferecer o código-fonte
-  correspondente (esse endereço e commit) e manter este aviso.
-- O core roda em outro processo e fala com o shell só pelo contrato AIDL; o
-  shell não é obra derivada do PCSX ReARMed.
+- The code in this module (Kotlin, manifest, script) is MIT, see [LICENSE](LICENSE).
+- PCSX ReARMed belongs to its authors, under the **GNU General Public License 2.0**
+  (or later). The APK ships `libpcsx_rearmed_libretro.so`
+  unmodified, built from <https://github.com/libretro/pcsx_rearmed> at
+  commit `921faa093e588c892d702b96419af2196f3d08dc` (pinned in
+  `build-core.ps1`). Anyone distributing the APK must offer the corresponding
+  source code (that address and commit) and keep this notice.
+- The core runs in a separate process and talks to the shell only through the AIDL contract; the
+  shell is not a derivative work of PCSX ReARMed.
 
-## Compilar
+## Building
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File cores\pcsx\build-core.ps1
@@ -26,37 +26,37 @@ powershell -ExecutionPolicy Bypass -File cores\pcsx\build-core.ps1
 .\gradlew.bat :cores:pcsx:installDebug
 ```
 
-O `.so` vai pra `src/main/jniLibs/arm64-v8a/` e não é versionado.
+The `.so` goes to `src/main/jniLibs/arm64-v8a/` and is not checked in.
 
 ## BIOS
 
-Sem BIOS o core usa a BIOS de alto nível (HLE) embutida, que roda boa parte
-dos jogos e todo homebrew que testamos. O AnyConsole nunca distribui BIOS:
-quem quiser a original (`scph5501.bin` e afins) coloca o arquivo extraído do
-próprio console na pasta `system` do plugin.
+Without a BIOS the core uses the built-in high-level BIOS (HLE), which runs a good share
+of games and every homebrew we tested. AnyConsole never ships BIOS files:
+if you want the original (`scph5501.bin` and the like), put the file dumped from
+your own console in the plugin's `system` folder.
 
-## Formatos
+## Formats
 
-`.cue` (com as trilhas), `.m3u` (jogos de vários discos), `.chd`, `.pbp`,
-`.iso`, `.bin`/`.img` e executáveis `.exe`. No seletor, escolha o `.cue` (ou
-o `.m3u`) junto com os arquivos que ele cita; o shell entrega cada um ao
-core por `ICore.addFile` (API 3), e o adaptador põe todos na mesma pasta
-virtual.
+`.cue` (with its tracks), `.m3u` (multi-disc games), `.chd`, `.pbp`,
+`.iso`, `.bin`/`.img` and `.exe` executables. In the picker, choose the `.cue` (or
+the `.m3u`) together with the files it references; the shell hands each one to the
+core through `ICore.addFile` (API 3), and the adapter puts them all in the same virtual
+folder.
 
-O PCSX abre o arquivo ele mesmo (`need_fullpath`), mas pede a interface de
-arquivos do libretro (`GET_VFS_INTERFACE`, compilado com `USE_LIBRETRO_VFS`,
-o padrão do `jni/Android.mk`). O adaptador entrega um caminho virtual com a
-extensão certa (`cache/rom/<nome>`, que não existe no disco) e serve as
-leituras direto do fd recebido do shell (`runtime/retro/src/vfs.rs`): nada é
-copiado, e uma imagem de CD de centenas de MB carrega no mesmo tempo que um
-`.exe`. No logcat aparece `ROM pela VFS, sem cópia`. BIOS e memory cards
-continuam no disco, pela mesma VFS.
+PCSX opens the file itself (`need_fullpath`), but it asks for the libretro file
+interface (`GET_VFS_INTERFACE`, built with `USE_LIBRETRO_VFS`,
+the default in `jni/Android.mk`). The adapter hands over a virtual path with the
+right extension (`cache/rom/<name>`, which does not exist on disk) and serves the
+reads straight from the fd received from the shell (`runtime/retro/src/vfs.rs`): nothing is
+copied, and a CD image of hundreds of MB loads in the same time as an
+`.exe`. Logcat shows `ROM pela VFS, sem cópia`. BIOS and memory cards
+stay on disk, through the same VFS.
 
-## Testado
+## Tested
 
-Sem tela, pelo `HeadlessRunner` (ver [tools/headless](../../tools/headless)),
-com exemplos do [PSn00bSDK](https://github.com/Lameguy64/PSn00bSDK) (MPL-2.0)
-compilados por nós: `balls`, `billboard`, `gte` (cubo 3D com textura),
-`n00bdemo` e `pads` (input conferido: A do ICore vira Cross). Imagem de CD:
-`cdbrowse.bin` (exemplo `cdrom/cdbrowse`, `.bin` de uma trilha sem o `.cue`)
-lista os arquivos do disco pela VFS, inclusive completado com zeros até 285 MB.
+Headless, through the `HeadlessRunner` (see [tools/headless](../../tools/headless)),
+with examples from [PSn00bSDK](https://github.com/Lameguy64/PSn00bSDK) (MPL-2.0)
+built by us: `balls`, `billboard`, `gte` (textured 3D cube),
+`n00bdemo` and `pads` (input checked: ICore A becomes Cross). CD image:
+`cdbrowse.bin` (the `cdrom/cdbrowse` example, a single-track `.bin` without the `.cue`)
+lists the disc's files through the VFS, even when padded with zeros up to 285 MB.

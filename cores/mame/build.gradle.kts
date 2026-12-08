@@ -37,7 +37,7 @@ dependencies {
     implementation(project(":libretro-host"))
 }
 
-// O libmame_libretro.so não é versionado: sai do build-core.ps1 (build do MAME, receita do buildbot do libretro).
+// libmame_libretro.so is not checked in: it comes from build-core.ps1 (MAME build, libretro buildbot recipe).
 val coreSo = file("src/main/jniLibs/arm64-v8a/libmame_libretro.so")
 tasks.named("preBuild") {
     doFirst {

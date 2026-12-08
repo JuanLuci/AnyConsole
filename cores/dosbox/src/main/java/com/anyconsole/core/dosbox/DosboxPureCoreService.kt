@@ -3,7 +3,7 @@ package com.anyconsole.core.dosbox
 
 import com.anyconsole.retro.LibretroCoreService
 
-/** DOS pelo DOSBox Pure (libretro). Opções padrão no manifesto. */
+/** DOS through DOSBox Pure (libretro). Default options in the manifest. */
 class DosboxPureCoreService : LibretroCoreService() {
     override val coreLibrary = "libdosbox_pure_libretro.so"
 }

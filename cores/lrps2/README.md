@@ -1,30 +1,30 @@
-# LRPS2 (plugin libretro)
+# LRPS2 (libretro plugin)
 
-Plugin do AnyConsole pra ps2, usando o core libretro do
-[LRPS2](https://github.com/libretro/ps2) através do [`libretro-host`](../../libretro-host).
+AnyConsole plugin for ps2, using the
+[LRPS2](https://github.com/libretro/ps2) libretro core through [`libretro-host`](../../libretro-host).
 
-Precisa da BIOS do PS2 do usuário em `pcsx2/bios` na pasta de sistema.
+Needs the user's PS2 BIOS in `pcsx2/bios` in the system folder.
 
-**Ainda não rodou num aparelho.** Usa o caminho GLES do adaptador (`runtime/retro/src/hw.rs`), que já rodou num aparelho com o PPSSPP.
+**Not yet run on a device.** It uses the adapter's GLES path (`runtime/retro/src/hw.rs`), which has already run on a device with PPSSPP.
 
-## Licenças
+## Licenses
 
-- O código deste módulo (Kotlin, manifesto, scripts) é MIT, ver [LICENSE](LICENSE).
-- O LRPS2 é de seus autores, sob a **GNU General Public License 3.0** (GPL-3.0; o PCSX2 é GPLv3 ou posterior). O APK distribui o
-  `libpcsx2_libretro.so`, compilado de <https://github.com/libretro/ps2> no commit `528014fc3fc4e462856777ba9ea2aa033cf82abc`
-  (fixado em `build-core.ps1`, com a mesma receita do buildbot do libretro), com uma modificação nossa: o patch
-  que está dentro do `build-core.ps1` (o core lê o serial do jogo no disco depois de carregar um estado salvo). Quem distribuir o APK
-  precisa oferecer o código-fonte correspondente (esse endereço e commit) e
-  manter este aviso.
-- O core roda em outro processo e fala com o shell só pelo contrato AIDL; o
-  shell não é obra derivada do LRPS2.
+- The code in this module (Kotlin, manifest, scripts) is MIT, see [LICENSE](LICENSE).
+- LRPS2 belongs to its authors, under the **GNU General Public License 3.0** (GPL-3.0; PCSX2 is GPLv3 or later). The APK ships
+  `libpcsx2_libretro.so`, built from <https://github.com/libretro/ps2> at commit `528014fc3fc4e462856777ba9ea2aa033cf82abc`
+  (pinned in `build-core.ps1`, with the same libretro buildbot recipe), with one modification of ours: the patch
+  inside `build-core.ps1` (the core reads the game serial from the disc after loading a save state). Anyone distributing the APK
+  must offer the corresponding source code (that address and commit) and
+  keep this notice.
+- The core runs in a separate process and talks to the shell only through the AIDL contract; the
+  shell is not a derivative work of LRPS2.
 
-## Compilar
+## Building
 
-É um build grande (submódulos, C++ pesado): roda no CI do GitHub, num job
-por core, e o `.so` sai no artefato `core-lrps2` do workflow Android. Pra rodar
-fora do CI: git, o Android NDK 28.2, CMake e Ninja (ou só o NDK, nos cores
-de ndk-build), e PowerShell 7.
+It is a large build (submodules, heavy C++): it runs on GitHub CI, one job
+per core, and the `.so` comes out in the `core-lrps2` artifact of the Android workflow. To run it
+outside CI: git, Android NDK 28.2, CMake and Ninja (or just the NDK, for the
+ndk-build cores), and PowerShell 7.
 
 ```powershell
 pwsh -File cores\lrps2\build-core.ps1 -Jobs 4

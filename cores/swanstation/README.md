@@ -1,37 +1,37 @@
-# SwanStation (plugin libretro)
+# SwanStation (libretro plugin)
 
-Plugin do AnyConsole pra PlayStation, usando o core libretro do
-[SwanStation](https://github.com/libretro/swanstation) através do [`libretro-host`](../../libretro-host).
-O PCSX ReARMed também abre jogos de PS1 e tem BIOS própria (HLE); o
-SwanStation é mais preciso, mas precisa da BIOS do console (`scph5501.bin` e
-afins, que o usuário fornece na pasta de sistema) pra jogos em disco.
-Executáveis (`.exe` do PSn00bSDK e afins) abrem sem BIOS.
+AnyConsole plugin for PlayStation, using the
+[SwanStation](https://github.com/libretro/swanstation) libretro core through [`libretro-host`](../../libretro-host).
+PCSX ReARMed also opens PS1 games and has its own BIOS (HLE);
+SwanStation is more accurate, but needs the console BIOS (`scph5501.bin` and
+the like, which the user provides in the system folder) for disc games.
+Executables (`.exe` from PSn00bSDK and the like) open without a BIOS.
 
-## Licenças
+## Licenses
 
-- O código deste módulo (Kotlin, manifesto, scripts) é MIT, ver [LICENSE](LICENSE).
-- O SwanStation (fork do DuckStation da época em que era GPL) é de seus autores,
-  sob a **GNU General Public License 3.0**. O APK distribui o
-  `libswanstation_libretro.so` sem modificações, compilado de
-  <https://github.com/libretro/swanstation> no commit
-  `631f0fb31b809e0f889d7c551fe695788e39c1d3` (fixado em `build-core.ps1`). Quem
-  distribuir o APK precisa oferecer o código-fonte correspondente (esse endereço
-  e commit) e manter este aviso.
-- O core roda em outro processo e fala com o shell só pelo contrato AIDL; o
-  shell não é obra derivada do SwanStation.
+- The code in this module (Kotlin, manifest, scripts) is MIT, see [LICENSE](LICENSE).
+- SwanStation (a fork of DuckStation from when it was GPL) belongs to its authors,
+  under the **GNU General Public License 3.0**. The APK ships
+  `libswanstation_libretro.so` unmodified, built from
+  <https://github.com/libretro/swanstation> at commit
+  `631f0fb31b809e0f889d7c551fe695788e39c1d3` (pinned in `build-core.ps1`). Anyone
+  distributing the APK must offer the corresponding source code (that address
+  and commit) and keep this notice.
+- The core runs in a separate process and talks to the shell only through the AIDL contract; the
+  shell is not a derivative work of SwanStation.
 
-## Opções
+## Options
 
-No Android o plugin liga o core com `swanstation_GPU_Renderer=Software`
-(`defaultOptions`): o caminho GLES do adaptador ainda não rodou num aparelho.
-No Windows ele usa OpenGL (o primeiro core de verdade a rodar pelo nosso
-caminho de renderização por hardware).
+On Android the plugin starts the core with `swanstation_GPU_Renderer=Software`
+(`defaultOptions`): the adapter's GLES path has not run on a device yet.
+On Windows it uses OpenGL (the first real core to run through our
+hardware rendering path).
 
-## Compilar
+## Building
 
-Requisitos: git, o Android NDK, CMake (o script usa o de
-`AnyConsole-deps\downloads\cmake` se não houver um no PATH) e Ninja (acha o
-do Visual Studio Build Tools).
+Requirements: git, the Android NDK, CMake (the script uses the one in
+`AnyConsole-deps\downloads\cmake` if there is none on the PATH) and Ninja (it finds the
+one from Visual Studio Build Tools).
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File cores\swanstation\build-core.ps1
@@ -41,13 +41,13 @@ powershell -ExecutionPolicy Bypass -File cores\swanstation\build-core.ps1
 .\gradlew.bat :cores:swanstation:installDebug
 ```
 
-O `.so` vai pra `src/main/jniLibs/arm64-v8a/` e não é versionado. Sai sem LTO
-(o link com LTO não cabe na memória da máquina de desenvolvimento).
+The `.so` goes to `src/main/jniLibs/arm64-v8a/` and is not checked in. It is built without LTO
+(the link with LTO does not fit in the development machine's memory).
 
-## Testado
+## Tested
 
-No Windows, com a DLL do buildbot do libretro (mesmo commit), sem BIOS: os
-exemplos `hello`, `balls` e `n00bdemo` do PSn00bSDK rodam com OpenGL e com o
-renderizador por software. Fechar a sessão com OpenGL derrubava o processo do
-core até o adaptador passar a chamar o `context_destroy` antes do
-`retro_unload_game`, como o RetroArch.
+On Windows, with the libretro buildbot DLL (same commit), without a BIOS: the
+PSn00bSDK `hello`, `balls` and `n00bdemo` examples run with OpenGL and with the
+software renderer. Closing the session with OpenGL used to crash the core
+process until the adapter started calling `context_destroy` before
+`retro_unload_game`, like RetroArch does.

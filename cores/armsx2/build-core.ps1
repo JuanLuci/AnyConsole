@@ -1,18 +1,18 @@
 ﻿# SPDX-License-Identifier: MIT
-# Compila o core libretro do ARMSX2 (armsx2_libretro, fork do PCSX2 pra ARM)
-# pra arm64-v8a a partir do código-fonte (https://github.com/ARMSX2/ARMSX2,
-# commit fixo abaixo) e copia pro jniLibs do plugin, junto com a pasta
-# resources do emulador (vai em assets/system/pcsx2/resources). Segue a
-# receita Android do .gitlab-ci.yml do próprio ARMSX2 (a do buildbot do
-# libretro): primeiro as dependências (shaderc, SDL, zstd...) estáticas, pelo
-# script deles, depois o CMake com -DENABLE_LIBRETRO=ON. Só no Linux (CI).
+# Builds the ARMSX2 libretro core (armsx2_libretro, a PCSX2 fork for ARM)
+# for arm64-v8a from source (https://github.com/ARMSX2/ARMSX2, commit pinned
+# below) and copies it into the plugin's jniLibs, together with the emulator's
+# resources folder (goes into assets/system/pcsx2/resources). Follows the
+# Android recipe from ARMSX2's own .gitlab-ci.yml (the libretro buildbot's
+# one): first the static dependencies (shaderc, SDL, zstd...), through their
+# script, then CMake with -DENABLE_LIBRETRO=ON. Linux only (CI).
 #
 #   pwsh -File cores/armsx2/build-core.ps1 -Jobs 4 -NdkVersion "29.0.14206865"
 param(
     [string]$Commit = "7bca8f4e6487115fb4305c0cb93794537a909382",
     [int]$Jobs = 1,
     [string]$Deps = "",
-    # O NDK do app do ARMSX2 (o CI instala o que aparece como -NdkVersion "x" aqui).
+    # The ARMSX2 app's NDK (CI installs whatever shows up as -NdkVersion "x" here).
     [string]$NdkVersion = "29.0.14206865",
     [string]$Ndk = ""
 )
@@ -51,8 +51,8 @@ if ($LASTEXITCODE) {
     if ($LASTEXITCODE) { throw "submódulos falharam" }
 }
 
-# Dependências estáticas pro Android, pelo script do próprio ARMSX2 (API 28:
-# ASharedMemory e posix_spawn). O script trabalha em ./deps-build.
+# Static dependencies for Android, through ARMSX2's own script (API 28:
+# ASharedMemory and posix_spawn). The script works in ./deps-build.
 if (-not (Test-Path (Join-Path $prefix "lib/libshaderc_combined.a"))) {
     New-Item -ItemType Directory -Force $work | Out-Null
     $env:ANDROID_NDK = $Ndk
@@ -89,7 +89,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 if ($LASTEXITCODE) { throw "strip falhou" }
 Get-Item (Join-Path $out "libarmsx2_libretro.so") | Select-Object Name, Length
 
-# O core não sobe sem a pasta resources do mesmo commit (shaders, GameIndex.yaml, fontes).
+# The core doesn't start without the resources folder from the same commit (shaders, GameIndex.yaml, fonts).
 $res = Join-Path $here "src/main/assets/system/pcsx2/resources"
 if (Test-Path $res) { Remove-Item -Recurse -Force $res }
 New-Item -ItemType Directory -Force (Split-Path $res) | Out-Null

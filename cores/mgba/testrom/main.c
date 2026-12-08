@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
-// ROM de teste do AnyConsole (homebrew original, sem nada de terceiros).
+// AnyConsole test ROM (original homebrew, nothing third-party).
 //
-// - fundo com degradê animado: se engasgar, tem frame perdido;
-// - quadrado branco anda com o direcional;
-// - A acende o vermelho e toca 440 Hz; B acende o verde e toca 660 Hz;
-//   L/R trocam o tamanho do quadrado; Start volta o quadrado pro centro.
+// - background with an animated gradient: if it stutters, a frame was dropped;
+// - white square moves with the D-pad;
+// - A lights up red and plays 440 Hz; B lights up green and plays 660 Hz;
+//   L/R change the square's size; Start brings the square back to the center.
 #include <stdint.h>
 
 #define REG16(a) (*(volatile uint16_t *)(a))
@@ -34,25 +34,25 @@ static void wait_vblank(void) {
     while (VCOUNT < H) {}
 }
 
-// Canal 1, onda quadrada 50%. Frequência = 131072 / (2048 - n).
+// Channel 1, 50% square wave. Frequency = 131072 / (2048 - n).
 static void tone(int n) {
-    SND1ENV = n ? 0x6080 : 0x0080; // volume 6 de 15: onda quadrada pura assusta
+    SND1ENV = n ? 0x6080 : 0x0080; // volume 6 of 15: a pure square wave is startling
     SND1FRQ = 0x8000 | (n ? n : 1750);
 }
 
-// Preenche `words` palavras de 32 bits com o mesmo valor, por DMA (a CPU
-// lendo da ROM não dá conta de redesenhar a tela inteira num frame).
+// Fills `words` 32-bit words with the same value, via DMA (the CPU reading
+// from ROM can't redraw the whole screen in one frame).
 static void fill32(volatile uint32_t *dst, uint32_t value, int words) {
     volatile uint32_t src = value;
     DMA3SAD = (uint32_t)&src;
     DMA3DAD = (uint32_t)dst;
-    DMA3CNT = (uint32_t)words | 0x85000000; // liga, 32 bits, origem fixa
+    DMA3CNT = (uint32_t)words | 0x85000000; // enable, 32 bits, fixed source
 }
 
 int main(void) {
-    DISPCNT = 0x0403; // modo 3 (bitmap 240x160, 15 bits), BG2 ligado
-    SNDCNT_X = 0x80;  // som ligado
-    SNDCNT_L = 0x1155; // canal 1 nos dois lados, volume 5 de 7
+    DISPCNT = 0x0403; // mode 3 (240x160 bitmap, 15 bits), BG2 on
+    SNDCNT_X = 0x80;  // sound on
+    SNDCNT_L = 0x1155; // channel 1 on both sides, volume 5 of 7
     SNDCNT_H = 0x0002; // PSG a 100%
     SND1SWP = 0;
 
@@ -71,7 +71,7 @@ int main(void) {
         if (x > W - size) x = W - size;
         if (y > H - size) y = H - size;
         int a = (keys & KEY_A) != 0, b = (keys & KEY_B) != 0;
-        int note = a ? 1750 : b ? 1849 : 0; // 440 Hz e 660 Hz
+        int note = a ? 1750 : b ? 1849 : 0; // 440 Hz and 660 Hz
         if (note != playing) { tone(note); playing = note; }
 
         wait_vblank();

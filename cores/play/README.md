@@ -1,22 +1,22 @@
-# Play! (plugin libretro)
+# Play! (libretro plugin)
 
-Plugin do AnyConsole pra ps2, usando o core libretro do
-[Play!](https://github.com/jpd002/Play-) através do [`libretro-host`](../../libretro-host).
+AnyConsole plugin for ps2, using the
+[Play!](https://github.com/jpd002/Play-) libretro core through [`libretro-host`](../../libretro-host).
 
-Roda parte dos jogos sem BIOS (HLE do IOP). Mais leve e menos compatível que o LRPS2.
+Runs some games without a BIOS (IOP HLE). Lighter and less compatible than LRPS2.
 
-Rodou num aparelho (POCO F6 Pro, 240p Test Suite de PS2 em `.elf`, ~55 fps), pelo caminho GLES do adaptador (`runtime/retro/src/hw.rs`). Precisa da marcação de ponteiros do heap desligada (manifesto do `libretro-host`): o Play! trata o SIGSEGV da RAM protegida comparando endereços, e a marca do Android atrapalha.
+It has run on a device (POCO F6 Pro, the PS2 240p Test Suite as `.elf`, ~55 fps), through the adapter's GLES path (`runtime/retro/src/hw.rs`). It needs heap pointer tagging turned off (`libretro-host` manifest): Play! handles the SIGSEGV from protected RAM by comparing addresses, and Android's tag gets in the way.
 
-## Licenças
+## Licenses
 
-- O código deste módulo (Kotlin, manifesto, scripts) é MIT, ver [LICENSE](LICENSE).
-- O Play! é de seus autores, sob a **licença BSD de 2 cláusulas** (BSD-2-Clause, texto abaixo). O APK distribui o
-  `libplay_libretro.so`, compilado sem modificações de <https://github.com/jpd002/Play-> no commit `1f27232772e484bfb79364b751b84f41f4c87481`
-  (fixado em `build-core.ps1`, com a mesma receita do buildbot do libretro). Quem distribuir o APK
-  precisa oferecer o código-fonte correspondente (esse endereço e commit) e
-  manter este aviso.
-- O core roda em outro processo e fala com o shell só pelo contrato AIDL; o
-  shell não é obra derivada do Play!.
+- The code in this module (Kotlin, manifest, scripts) is MIT, see [LICENSE](LICENSE).
+- Play! belongs to its authors, under the **2-clause BSD license** (BSD-2-Clause, text below). The APK ships
+  `libplay_libretro.so`, built without modifications from <https://github.com/jpd002/Play-> at commit `1f27232772e484bfb79364b751b84f41f4c87481`
+  (pinned in `build-core.ps1`, with the same libretro buildbot recipe). Anyone distributing the APK
+  must offer the corresponding source code (that address and commit) and
+  keep this notice.
+- The core runs in a separate process and talks to the shell only through the AIDL contract; the
+  shell is not a derivative work of Play!.
 
 ```
 Copyright (c) 2006-2026, Jean-Philip Desjardins
@@ -44,12 +44,12 @@ ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## Compilar
+## Building
 
-É um build grande (submódulos, C++ pesado): roda no CI do GitHub, num job
-por core, e o `.so` sai no artefato `core-play` do workflow Android. Pra rodar
-fora do CI: git, o Android NDK 28.2, CMake e Ninja (ou só o NDK, nos cores
-de ndk-build), e PowerShell 7.
+It is a large build (submodules, heavy C++): it runs on GitHub CI, one job
+per core, and the `.so` comes out in the `core-play` artifact of the Android workflow. To run it
+outside CI: git, Android NDK 28.2, CMake and Ninja (or just the NDK, for the
+ndk-build cores), and PowerShell 7.
 
 ```powershell
 pwsh -File cores\play\build-core.ps1 -Jobs 4

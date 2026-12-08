@@ -1,7 +1,7 @@
 ﻿# SPDX-License-Identifier: MIT
-# Compila o core libretro do FCEUmm pra arm64-v8a e copia pro jniLibs do plugin.
+# Builds the FCEUmm libretro core for arm64-v8a and copies it into the plugin's jniLibs.
 #
-# Requisitos: git e o Android NDK (lido de local.properties ou de -Ndk).
+# Requirements: git and the Android NDK (read from local.properties or -Ndk).
 #
 #   powershell -ExecutionPolicy Bypass -File cores\fceumm\build-core.ps1
 param(
@@ -30,7 +30,7 @@ git -C $src fetch origin $Commit
 git -C $src checkout --detach $Commit
 if ($LASTEXITCODE) { throw "checkout de $Commit falhou" }
 
-# APP_SHORT_COMMANDS: a linha do linker passa do limite do cmd.exe.
+# APP_SHORT_COMMANDS: the linker command line exceeds the cmd.exe limit.
 & (Join-Path $Ndk "ndk-build.cmd") -C (Join-Path $src "jni") `
     "NDK_PROJECT_PATH=$src" "APP_BUILD_SCRIPT=$src\jni\Android.mk" "NDK_APPLICATION_MK=$src\jni\Application.mk" `
     APP_ABI=arm64-v8a APP_PLATFORM=android-29 APP_SHORT_COMMANDS=true `
@@ -39,7 +39,7 @@ if ($LASTEXITCODE) { throw "ndk-build falhou" }
 
 $out = Join-Path $here "src\main\jniLibs\arm64-v8a"
 New-Item -ItemType Directory -Force $out | Out-Null
-# O Android só empacota libs com prefixo "lib".
+# Android only packages libs with the "lib" prefix.
 $strip = Join-Path $Ndk "toolchains\llvm\prebuilt\windows-x86_64\bin\llvm-strip.exe"
 & $strip --strip-unneeded -o (Join-Path $out "libfceumm_libretro.so") (Join-Path $build "libs\arm64-v8a\libretro.so")
 if ($LASTEXITCODE) { throw "strip falhou" }

@@ -3,7 +3,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Sem activity LAUNCHER: o core não aparece na gaveta, só no AnyConsole. -->
+    <!-- No LAUNCHER activity: the core does not show up in the app drawer, only in AnyConsole. -->
     <application android:label="AnyConsole Beetle VB">
         <service
             android:name=".VbCoreService"

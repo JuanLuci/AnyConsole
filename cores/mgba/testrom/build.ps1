@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Monta a ROM de teste (anyconsole-test.gba) com o clang do NDK.
+# Builds the test ROM (anyconsole-test.gba) with the NDK's clang.
 param([string]$Ndk)
 $ErrorActionPreference = "Stop"
 if (-not $Ndk) {
@@ -20,7 +20,7 @@ if ($LASTEXITCODE) { throw "clang falhou" }
 & "$bin\llvm-objcopy.exe" -O binary $elf $rom
 if ($LASTEXITCODE) { throw "objcopy falhou" }
 
-# Checksum do cabeçalho (0xBD): complemento da soma de 0xA0..0xBC, menos 0x19.
+# Header checksum (0xBD): complement of the sum of 0xA0..0xBC, minus 0x19.
 $bytes = [IO.File]::ReadAllBytes($rom)
 $sum = 0
 for ($i = 0xA0; $i -le 0xBC; $i++) { $sum += $bytes[$i] }

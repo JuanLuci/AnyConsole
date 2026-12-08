@@ -3,7 +3,7 @@ package com.anyconsole.core.dolphin
 
 import com.anyconsole.retro.LibretroCoreService
 
-/** GameCube pelo Dolphin (libretro). O mesmo .so do Wii; o serviço só muda o console. */
+/** GameCube through Dolphin (libretro). Same .so as the Wii; the service only changes the console. */
 class DolphinGcCoreService : LibretroCoreService() {
     override val coreLibrary = "libdolphin_libretro.so"
 
