@@ -70,7 +70,7 @@ jobs:
           - { core: xenia, os: ubuntu-latest, timeout: 240, shared: "cores/core-common.ps1" }
           - { core: vita3k, os: ubuntu-latest, timeout: 240, shared: "cores/core-common.ps1" }
           - { core: cemu, os: ubuntu-latest, timeout: 300, shared: "cores/core-common.ps1" }
-          - { core: rpcs3, os: ubuntu-latest, timeout: 355, shared: "cores/core-common.ps1" }
+          - { core: rpcs3, os: ubuntu-24.04, timeout: 355, shared: "cores/core-common.ps1" }
           - { core: xemu, os: ubuntu-latest, timeout: 240, shared: "cores/core-common.ps1" }
           # Its own build (GENie + make), without source-core.ps1.
           - { core: mame, os: ubuntu-latest, timeout: 355 }

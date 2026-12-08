@@ -5,7 +5,7 @@
 # job (.github/workflows/libretro.yml, marked experimental there): a static
 # FFmpeg 7.1 cross-built with the NDK, then the core alone
 # (-DBUILD_LIBRETRO_CORE_ONLY=ON) with LLVM built from its submodule for
-# AArch64, the long part. NDK 30, as the fork's job: with NDK 29 the C++17
+# AArch64, the long part. NDK 30 on Ubuntu 24.04, as the fork's job: with NDK 29 the C++17
 # checks of the Abseil that protobuf fetches fail and the configure stops.
 # Linux only (CI).
 #
@@ -66,7 +66,12 @@ $build = Join-Path $Deps "rpcs3-build-arm64"
     -DUSE_SYSTEM_CURL=OFF -DUSE_SYSTEM_OPENCV=OFF -DUSE_SYSTEM_SDL=OFF -DUSE_SYSTEM_ZLIB=OFF -DUSE_SYSTEM_OPENAL=OFF `
     -DUSE_SYSTEM_FFMPEG=ON "-DCMAKE_PREFIX_PATH=$ffmpeg" `
     -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH
-if ($LASTEXITCODE) { throw "cmake configure failed" }
+if ($LASTEXITCODE) {
+    # The checks' own errors are only in the configure log: show the first ones.
+    $cfg = Join-Path $build "CMakeFiles/CMakeConfigureLog.yaml"
+    if (Test-Path $cfg) { Select-String -Path $cfg -Pattern 'error' -Context 3, 3 | Select-Object -First 6 | Out-Host }
+    throw "cmake configure failed"
+}
 & cmake --build $build --target rpcs3_libretro -j $Jobs
 if ($LASTEXITCODE) { throw "cmake build failed" }
 
