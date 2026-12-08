@@ -55,6 +55,43 @@ enum class WiiRemote(val key: String, val device: Int) {
     }
 }
 
+/**
+ * The Wii Remote's pointer moved by a stick like a mouse: the stick sets the
+ * speed, and the pointer stays where it was left (Dolphin's own stick pointer
+ * is absolute: let go and it jumps back to the middle). Positions are 0 to 1
+ * across the screen, as the input channel's pointer.
+ */
+object WiiAim {
+    const val DEADZONE = 0.15f
+    /** Screens per second with the stick all the way. */
+    private const val SPEED = 1.1f
+
+    fun moving(x: Float, y: Float) = kotlin.math.abs(x) > DEADZONE || kotlin.math.abs(y) > DEADZONE
+
+    /** [pos] after [dt] seconds with the stick at ([x], [y]); a curve keeps small moves precise. */
+    fun step(pos: FloatArray, x: Float, y: Float, dt: Float) {
+        fun speed(v: Float): Float {
+            val a = ((kotlin.math.abs(v) - DEADZONE) / (1f - DEADZONE)).coerceIn(0f, 1f)
+            return kotlin.math.sign(v) * a * a * SPEED
+        }
+        pos[0] = (pos[0] + speed(x) * dt).coerceIn(0f, 1f)
+        pos[1] = (pos[1] + speed(y) * dt).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Upright, the remote's A is a thumb button and B the trigger underneath:
+     * pointing with the right stick leaves no thumb for A, so R1 also presses
+     * A and L1 also B (both unused by the upright remote).
+     */
+    fun buttons(bits: Int, remote: WiiRemote): Int {
+        if (remote != WiiRemote.UPRIGHT) return bits
+        var b = bits
+        if (b and com.anyconsole.core.ICore.BUTTON_R1 != 0) b = b or com.anyconsole.core.ICore.BUTTON_A
+        if (b and com.anyconsole.core.ICore.BUTTON_L1 != 0) b = b or com.anyconsole.core.ICore.BUTTON_B
+        return b
+    }
+}
+
 /** The remote picked for each game, and whether the phone's motion drives it. */
 class WiiRemoteStore(context: Context) {
     private val prefs = context.getSharedPreferences("wii_remote", Context.MODE_PRIVATE)

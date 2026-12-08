@@ -50,6 +50,32 @@ class WiiRemoteTest {
     }
 
     @Test
+    fun stickMovesThePointerAndLeavesItThere() {
+        val pos = floatArrayOf(0.5f, 0.5f)
+        WiiAim.step(pos, 0.1f, -0.1f, 1f)
+        assertVec(floatArrayOf(0.5f, 0.5f, 0f), floatArrayOf(pos[0], pos[1], 0f))
+        WiiAim.step(pos, 1f, 0f, 0.1f)
+        assertTrue(pos[0] > 0.6f && pos[1] == 0.5f)
+        val there = pos[0]
+        WiiAim.step(pos, 0f, 0f, 1f)
+        assertEquals("let go, it stays", there, pos[0], 0f)
+        WiiAim.step(pos, 1f, -1f, 10f)
+        assertEquals(1f, pos[0], 0f)
+        assertEquals(0f, pos[1], 0f)
+    }
+
+    @Test
+    fun shouldersPressAAndBUpright() {
+        val r1 = com.anyconsole.core.ICore.BUTTON_R1
+        val l1 = com.anyconsole.core.ICore.BUTTON_L1
+        val a = com.anyconsole.core.ICore.BUTTON_A
+        val b = com.anyconsole.core.ICore.BUTTON_B
+        assertEquals(r1 or a, WiiAim.buttons(r1, WiiRemote.UPRIGHT))
+        assertEquals(l1 or b, WiiAim.buttons(l1, WiiRemote.UPRIGHT))
+        assertEquals(r1, WiiAim.buttons(r1, WiiRemote.NUNCHUK))
+    }
+
+    @Test
     fun theHeldPoseBecomesRest() {
         val m = WiiMotion().apply { sideways = true }
         // Phone held up in front of the face: gravity pulls along the screen's y.

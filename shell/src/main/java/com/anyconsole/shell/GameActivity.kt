@@ -81,6 +81,7 @@ import com.anyconsole.shell.game.PadPorts
 import com.anyconsole.shell.game.PadState
 import com.anyconsole.shell.game.SaveStates
 import com.anyconsole.shell.game.SlotConfirm
+import com.anyconsole.shell.game.WiiAim
 import com.anyconsole.shell.game.WiiMotion
 import com.anyconsole.shell.game.WiiRemote
 import com.anyconsole.shell.game.WiiRemoteStore
@@ -1110,8 +1111,6 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             touchSettings.setPointer(console, on)
             touchControls.pointer = on
             options = options.copy(pointer = on)
-            // Dolphin aims the remote with the right stick unless told to follow the finger.
-            if (isWii) onCore { it.setOption(DOLPHIN_IR_MODE, if (on) "2" else "1") }
         }
 
         override fun cycleWiiRemote() {
@@ -1458,7 +1457,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                         wiiRemote = wiiRemotes.get(gameId, readDiscId(rom))
                         c.setOption(ICore.OPTION_DEVICE, wiiRemote.device.toString())
                         c.setOption(ICore.OPTION_MOTION, if (wiiRemotes.motion) "on" else "off")
-                        if (touchSettings.pointer("wii")) c.setOption(DOLPHIN_IR_MODE, "2")
+                        // The pointer always comes from us: the finger, or the right stick moved like a mouse.
+                        c.setOption(DOLPHIN_IR_MODE, "2")
+                        c.setOption(DOLPHIN_SIDEWAYS_HOTKEY, "Disabled")
                         wiiReady = true
                         runOnUiThread { updateLive() }
                     }
@@ -1748,26 +1749,78 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
      */
     private fun sendInput(port: Int = 0) {
         val p = ports.pad(port)
+        // Wii (but the Classic Controller): the right stick moves the remote's
+        // pointer ([WiiAim]) instead of reaching the core.
+        val aim = stickAims
+        val (sx, sy) = rightStick(port)
+        if (aim && WiiAim.moving(sx, sy)) startAimTicks()
+        val bits = if (isWii) WiiAim.buttons(p.buttons or p.axisDpad, wiiRemote) else p.buttons or p.axisDpad
         if (port != 0) {
-            input?.write(port, p.buttons or p.axisDpad, p.lx, p.ly, p.rx, p.ry, p.l2, p.r2)
+            if (aim) {
+                input?.write(port, bits, p.lx, p.ly, 0f, 0f, p.l2, p.r2, aims[port][0], aims[port][1], 0)
+            } else {
+                input?.write(port, bits, p.lx, p.ly, p.rx, p.ry, p.l2, p.r2)
+            }
             return
         }
         val t = touch
         val left = t.lx != 0f || t.ly != 0f
-        val right = t.rx != 0f || t.ry != 0f
+        if (t.pointerDown) {
+            aims[0][0] = t.px
+            aims[0][1] = t.py
+        }
         input?.write(
             0,
-            p.buttons or p.axisDpad or t.bits,
+            bits or t.bits,
             ((if (left) t.lx else p.lx) + tiltX).coerceIn(-1f, 1f),
             if (left) t.ly else p.ly,
-            ((if (right) t.rx else p.rx) + gyroX).coerceIn(-1f, 1f),
-            ((if (right) t.ry else p.ry) + gyroY).coerceIn(-1f, 1f),
+            if (aim) 0f else (sx + gyroX).coerceIn(-1f, 1f),
+            if (aim) 0f else (sy + gyroY).coerceIn(-1f, 1f),
             p.l2,
             p.r2,
-            t.px,
-            t.py,
+            if (isWii) aims[0][0] else t.px,
+            if (isWii) aims[0][1] else t.py,
             if (t.pointerDown) InputChannel.POINTER_DOWN else 0,
         )
+    }
+
+    /** The right stick of player [port]: for player 1 the on-screen one while in use. */
+    private fun rightStick(port: Int): Pair<Float, Float> {
+        val p = ports.pad(port)
+        if (port == 0 && (touch.rx != 0f || touch.ry != 0f)) return touch.rx to touch.ry
+        return p.rx to p.ry
+    }
+
+    // ---- Wii pointer on the right stick, like a mouse ----
+    private val stickAims: Boolean get() = isWii && wiiRemote != WiiRemote.CLASSIC
+    /** Each player's pointer, 0 to 1 across the screen. */
+    private val aims = Array(InputChannel.PORTS) { floatArrayOf(0.5f, 0.5f) }
+    private var aimTicking = false
+    private var aimLast = 0L
+    private val aimTick = object : Runnable {
+        override fun run() {
+            val now = SystemClock.uptimeMillis()
+            val dt = (now - aimLast).coerceIn(1L, 50L) / 1000f
+            aimLast = now
+            var moving = false
+            for (port in 0 until InputChannel.PORTS) {
+                val (x, y) = rightStick(port)
+                if (!WiiAim.moving(x, y)) continue
+                moving = true
+                WiiAim.step(aims[port], x, y, dt)
+                sendInput(port)
+            }
+            aimTicking = moving && !menuOpen && !isFinishing
+            if (aimTicking) fpsHandler.postDelayed(this, AIM_TICK_MS)
+        }
+    }
+
+    /** The stick left the dead zone: the pointer moves every frame until it comes back. */
+    private fun startAimTicks() {
+        if (aimTicking || menuOpen) return
+        aimTicking = true
+        aimLast = SystemClock.uptimeMillis()
+        fpsHandler.postDelayed(aimTick, AIM_TICK_MS)
     }
 
     private fun sendAll() {
@@ -1802,8 +1855,11 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         private const val GYRO_NOISE = 0.03f
         /** Gravity on the screen axis (m/s²) that means a fully pushed stick: ~25° of tilt. */
         private const val TILT_FULL = 4.15f
-        /** Dolphin's pointer: "1" the right stick, "2" the finger (the pointer device). */
+        /** Dolphin's pointer: "1" the right stick, "2" the pointer device (the finger, and the stick through [WiiAim]). */
         private const val DOLPHIN_IR_MODE = "dolphin_ir_mode"
+        /** Dolphin flips the remote sideways on L3 by default; the menu picks it per game instead. */
+        private const val DOLPHIN_SIDEWAYS_HOTKEY = "dolphin_hotkey_sideways_toggle"
+        private const val AIM_TICK_MS = 16L
         /** Below this (about 2°) it's the hand, not steering. */
         private const val TILT_DEADZONE = 0.08f
         private const val EXTRA_PACKAGE = "com.anyconsole.extra.CORE_PACKAGE"
