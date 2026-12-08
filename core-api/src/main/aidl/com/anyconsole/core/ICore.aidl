@@ -15,7 +15,7 @@ import android.view.Surface;
 interface ICore {
     // ---- Shared constants (generated for Java, Kotlin and C++/NDK) ----
 
-    const int API_VERSION = 7;
+    const int API_VERSION = 8;
 
     const String ACTION = "com.anyconsole.CORE";
 
@@ -219,4 +219,17 @@ interface ICore {
     //    "unlocked", "badge", "progress", "bucket"}]}
     // "{}" without an identified game.
     String getCheevos();
+
+    // ---- API_VERSION 8 ----
+
+    // GPU driver the user picked in the shell, called before loadGame. `zip` is
+    // a driver package in the libadrenotools format (a .zip with a meta.json
+    // whose "libraryName" names the Vulkan .so); null means the system driver.
+    // `id` names the package and stays the same for the same file, so the core
+    // can keep its unpacked copy between games and skip `zip`'s bytes. The
+    // driver must be unpacked inside the core's own files: Android only loads
+    // a library from the app's own storage. The core owns the descriptor and
+    // must close it. False if the core does not load custom drivers.
+    boolean setGpuDriver(String id, in ParcelFileDescriptor zip);
 }
+

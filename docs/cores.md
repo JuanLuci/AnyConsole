@@ -179,7 +179,11 @@ third-party package doesn't exist yet.
 2. `getApiVersion()`. The shell refuses a version higher than its own.
 3. `setOption(key, value)` several times: `anyconsole.rom_name`, the
    `anyconsole.*` ones for audio, scaling and filter, and the core options saved by the
-   user. An unknown key is ignored.
+   user. An unknown key is ignored. Then, from API 8, `setGpuDriver(id, zip)`:
+   the GPU driver the user picked in Settings (a libadrenotools `.zip`, or
+   `null` for the phone's own). A core that loads custom drivers unpacks it in
+   its own files, since Android only loads a library from the app's own
+   storage; any other core closes the descriptor and answers `false`.
 4. `addFile(name, fd)` for each extra file of the game.
 5. `loadGame(fd)`. The descriptor belongs to the core, which must close it.
 6. `setInputChannel(fd)`: read-only shared memory with the state

@@ -20,6 +20,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.os.RemoteException
 import android.os.SystemClock
 import android.provider.OpenableColumns
@@ -54,6 +55,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import android.util.Log
 import com.anyconsole.core.ICore
 import com.anyconsole.core.InputChannel
+import com.anyconsole.shell.library.GpuDriverVault
 import com.anyconsole.shell.game.CoreOption
 import com.anyconsole.shell.game.CoreOptionStore
 import com.anyconsole.shell.game.Cheat
@@ -1367,6 +1369,20 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                     // What the user picked in this core's options (wins over the plugin's
                     // defaults), and on top of that what changed just for this game.
                     for ((key, value) in coreOptions.saved() + gameCoreOptions.saved()) c.setOption(key, value)
+                }
+                // The GPU driver picked in Settings (null: the system one). Cores that
+                // do not load drivers answer false and go on with the system's.
+                if (version >= 8) {
+                    val vault = GpuDriverVault.get(this)
+                    val driver = vault.activeEntry()
+                    val zip = driver?.let { runCatching { ParcelFileDescriptor.open(vault.file(it.id), ParcelFileDescriptor.MODE_READ_ONLY) }.getOrNull() }
+                    try {
+                        c.setGpuDriver(if (zip != null && driver != null) driver.id else "", zip)
+                    } catch (e: RuntimeException) {
+                        Log.w(TAG, "setGpuDriver", e)
+                    } finally {
+                        zip?.close()
+                    }
                 }
                 val extras = extraFiles()
                 if (extras.isNotEmpty() && version < 3) {

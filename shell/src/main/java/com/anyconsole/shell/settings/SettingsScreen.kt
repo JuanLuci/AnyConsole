@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +46,7 @@ import com.anyconsole.shell.game.padLabel
 import com.anyconsole.shell.library.Consoles
 import com.anyconsole.shell.library.Game
 import com.anyconsole.shell.library.GameLibrary
+import com.anyconsole.shell.library.GpuDriverVault
 import com.anyconsole.shell.library.SaveBackup
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -138,6 +140,21 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
                 lastBackup = settings.lastBackup
             }
             onMessage(if (ok) strAutoOn else strBackupFailed)
+        }
+    }
+    val drivers = remember { GpuDriverVault.get(context) }
+    val driverList by drivers.entries.collectAsState()
+    val activeDriver by drivers.active.collectAsState()
+    val strDriverAdded = stringResource(R.string.gpu_added)
+    val strNotDriver = stringResource(R.string.gpu_not_driver)
+    val pickDriver = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        coverScope.launch {
+            val name = withContext(Dispatchers.IO) { runCatching { GameLibrary.get(context).displayName(uri) }.getOrDefault("driver.zip") }
+            val entry = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openInputStream(uri)?.use { drivers.add(it, name) } }.getOrNull()
+            }
+            onMessage(if (entry != null) strDriverAdded.format(entry.name) else strNotDriver.format(name))
         }
     }
     val cheevosAccount = remember { Cheevos.Account(context) }
@@ -307,6 +324,45 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
                     ) {
                         cheevosAccount.hardcore = !cheevosAccount.hardcore
                         hardcore = cheevosAccount.hardcore
+                    }
+                }
+                item(key = "gpu") { SectionTitle(stringResource(R.string.gpu_title)) }
+                item(key = "gpu-active") {
+                    // System driver first, then the added ones; a tap moves to the next.
+                    val choices = listOf<String?>(null) + driverList.map { it.id }
+                    val current = driverList.firstOrNull { it.id == activeDriver }?.name ?: stringResource(R.string.gpu_system)
+                    Setting(stringResource(R.string.gpu_active), current, detail = stringResource(R.string.gpu_hint)) {
+                        drivers.use(choices[(choices.indexOf(activeDriver) + 1) % choices.size])
+                    }
+                }
+                item(key = "gpu-buttons") {
+                    Row(Modifier.widthIn(max = 720.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AcButton(stringResource(R.string.gpu_add), onClick = {
+                            runCatching { pickDriver.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
+                        })
+                        if (activeDriver != null) {
+                            AcButton(stringResource(R.string.gpu_use_system), style = AcButtonStyle.Secondary, onClick = { drivers.use(null) })
+                        }
+                    }
+                }
+                for (d in driverList) {
+                    item(key = "gpu-${d.id}") {
+                        Row(Modifier.widthIn(max = 720.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Text(d.name, style = AcTheme.type.body, color = c.text)
+                                Text(
+                                    listOf(d.version, android.text.format.Formatter.formatShortFileSize(context, d.size)).filter { it.isNotBlank() }.joinToString(" · "),
+                                    style = AcTheme.type.label,
+                                    color = c.textSecondary,
+                                )
+                            }
+                            if (d.id == activeDriver) {
+                                Text(stringResource(R.string.gpu_in_use), style = AcTheme.type.label, color = c.textSecondary)
+                            } else {
+                                AcButton(stringResource(R.string.gpu_use), onClick = { drivers.use(d.id) })
+                            }
+                            AcButton(stringResource(R.string.gpu_remove), style = AcButtonStyle.Danger, onClick = { drivers.remove(d.id) })
+                        }
                     }
                 }
                 item(key = "image") { SectionTitle(stringResource(R.string.settings_image)) }

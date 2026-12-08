@@ -215,6 +215,13 @@ abstract class LibretroCoreService : Service() {
             return RetroNative.getCheevos()
         }
 
+        // Custom GPU drivers are not loaded for libretro cores yet.
+        override fun setGpuDriver(id: String?, zip: ParcelFileDescriptor?): Boolean {
+            caller.enforce()
+            zip?.close()
+            return false
+        }
+
         override fun saveStateTo(file: ParcelFileDescriptor?): Boolean {
             caller.enforce()
             requireNotNull(file) { "arquivo ausente" }

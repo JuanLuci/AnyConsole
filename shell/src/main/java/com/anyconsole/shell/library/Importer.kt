@@ -32,6 +32,7 @@ import java.io.InputStream
  * either case:
  * - games go into the library (the files stay where they are);
  * - BIOS files ([Bios]) go to the `system` folder of the console's cores;
+ * - a GPU driver .zip ([GpuDriverVault]) is stored and put in use;
  * - .zip and .7z ([Archives]) get their games extracted to the app's `games` folder
  *   (the core reads the uncompressed game) and their BIOS files installed. A DOS .zip
  *   goes in whole, since DOSBox opens it compressed.
@@ -43,6 +44,7 @@ class Importer private constructor(context: Context) {
 
     private val app = context.applicationContext
     private val library = GameLibrary.get(app)
+    private val drivers = GpuDriverVault.get(app)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val queue = Mutex()
 
@@ -112,6 +114,7 @@ class Importer private constructor(context: Context) {
             names[uri] = name
             val size = sizeOf(uri)
             when {
+                isDriverZip(uri, name) -> addDriver(name, batch) { app.contentResolver.openInputStream(uri) }
                 Archives.isArchive(name) && !Bios.isNamed(name) && !keepsWhole(uri, name, cores) -> runStep { addArchive(uri, name, cores, batch) }
                 Bios.isCandidate(name, size) && installIfBios(name, size, batch) { app.contentResolver.openInputStream(uri) } -> Unit
                 else -> plain += uri
@@ -135,6 +138,7 @@ class Importer private constructor(context: Context) {
             val rest = ArrayList<FolderScan.Entry<Uri>>()
             for (f in files) {
                 when {
+                    isDriverZip(f.ref, f.name) -> addDriver(f.name, batch) { resolver.openInputStream(f.ref) }
                     Archives.isArchive(f.name) && !Bios.isNamed(f.name) && !keepsWhole(f.ref, f.name, cores) -> runStep { addArchive(f.ref, f.name, cores, batch) }
                     Bios.isCandidate(f.name, f.size) && installIfBios(f.name, f.size, batch) { resolver.openInputStream(f.ref) } -> Unit
                     else -> rest += f
@@ -148,6 +152,27 @@ class Importer private constructor(context: Context) {
             )
             for (g in games) addGame(g.main.ref, g.main.name, g.extras.map { it.ref }, cores, batch)
         }
+    }
+
+    // ---- GPU drivers ----
+
+    /** A .zip laid out as an AdrenoTools driver (only the file list is read). */
+    private fun isDriverZip(uri: Uri, name: String): Boolean {
+        if (CoreMatch.extensionOf(name) != "zip") return false
+        return runCatching {
+            app.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                FileInputStream(pfd.fileDescriptor).channel.use { ch ->
+                    Archives.open(name, ch).use { r -> GpuDriverVault.looksLikeDriver(r.items.map { it.path }) }
+                }
+            }
+        }.getOrNull() == true
+    }
+
+    private fun addDriver(name: String, batch: Batch, open: () -> InputStream?) {
+        val entry = runCatching { open()?.use { drivers.add(it, name) } }
+            .onFailure { Log.w(TAG, "GPU driver $name", it) }
+            .getOrNull()
+        batch.notes += if (entry != null) app.getString(R.string.gpu_added, entry.name) else app.getString(R.string.gpu_not_driver, name)
     }
 
     // ---- .zip and .7z ----

@@ -131,6 +131,12 @@ class TestPatternService : Service() {
             caller.enforce()
             return "{}"
         }
+
+        override fun setGpuDriver(id: String?, zip: ParcelFileDescriptor?): Boolean {
+            caller.enforce()
+            zip?.close()
+            return false
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
