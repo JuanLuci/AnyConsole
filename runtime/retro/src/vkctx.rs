@@ -488,6 +488,13 @@ impl VkCtx {
                 return Err(fail(format!("nenhuma GPU Vulkan ({r})")));
             }
 
+            // Before the core's create_device: if it crashes in there, the log says how far it got.
+            log_info(&format!(
+                "Vulkan: negociação v{version} (create_instance {}, create_device2 {}, create_device {})",
+                neg.is_some_and(|n| version >= 2 && n.create_instance.is_some()),
+                neg.is_some_and(|n| version >= 2 && n.create_device2.is_some()),
+                neg.is_some_and(|n| n.create_device.is_some())
+            ));
             let mut ctx = RetroVulkanContext::default();
             let opaque = &*inst as *const InstanceFns as *mut c_void;
             let negotiated = match neg {
@@ -501,6 +508,10 @@ impl VkCtx {
                 Some(n) if n.create_device.is_some() => {
                     let create = n.create_device.unwrap_unchecked();
                     let ext: Vec<*const c_char> = DEVICE_EXTENSIONS.iter().map(|e| e.as_ptr()).collect();
+                    // RetroArch always passes a VkPhysicalDeviceFeatures (55 VkBool32,
+                    // all off), and cores read it without checking for NULL
+                    // (paraLLEl-RDP's Granite copies it straight away).
+                    let features = [0u32; 64];
                     if !create(
                         &mut ctx,
                         instance,
@@ -511,7 +522,7 @@ impl VkCtx {
                         ext.len() as u32,
                         core::ptr::null(),
                         0,
-                        core::ptr::null(),
+                        features.as_ptr().cast(),
                     ) {
                         return Err(fail("o core recusou criar o device Vulkan (create_device)".into()));
                     }
