@@ -76,6 +76,16 @@ class WiiRemoteTest {
     }
 
     @Test
+    fun sidewaysGoesTurnedBackForDolphin() {
+        val m = WiiMotion()
+        assertVec(floatArrayOf(1f, 2f, 3f), m.forCore(floatArrayOf(1f, 2f, 3f)))
+        m.sideways = true
+        val f = m.forCore(floatArrayOf(1f, 2f, 3f))
+        // Dolphin's own quarter turn for the sideways remote gives the remote's axes back.
+        assertVec(floatArrayOf(1f, 2f, 3f), floatArrayOf(-f[1], f[0], f[2]))
+    }
+
+    @Test
     fun theHeldPoseBecomesRest() {
         val m = WiiMotion().apply { sideways = true }
         // Phone held up in front of the face: gravity pulls along the screen's y.

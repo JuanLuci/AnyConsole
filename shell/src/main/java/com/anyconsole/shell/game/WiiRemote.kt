@@ -168,6 +168,14 @@ class WiiMotion {
         return true
     }
 
+    /**
+     * [accel] or [gyro] as Dolphin (libretro) takes them. For the sideways
+     * remote it turns x and y a quarter on its own (UpdateAccelerometer and
+     * UpdateGyro: x = -y, y = x), so they go turned back; otherwise the
+     * steering came out as tilting forward and back.
+     */
+    fun forCore(v: FloatArray): FloatArray = if (sideways) floatArrayOf(v[1], -v[0], v[2]) else v.copyOf()
+
     private fun remote(x: Float, y: Float, z: Float): FloatArray =
         if (sideways) floatArrayOf(-y, x, z) else floatArrayOf(-x, -y, z)
 

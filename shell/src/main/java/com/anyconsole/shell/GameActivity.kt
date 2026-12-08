@@ -307,8 +307,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 else -> false
             }
             if (!changed) return
-            val a = wiiMotion.accel
-            val g = wiiMotion.gyro
+            val a = wiiMotion.forCore(wiiMotion.accel)
+            val g = wiiMotion.forCore(wiiMotion.gyro)
             input?.writeMotion(0, a[0], a[1], a[2], g[0], g[1], g[2])
         }
 
@@ -824,6 +824,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     private fun syncPlayers() {
         rumble.pads = IntArray(InputChannel.PORTS) { ports.deviceAt(it) ?: -1 }
         if (menuOpen && menuPage == MenuPage.PAD) pad = padState(pad.capturing)
+        // A controller became player 1 (or left): the phone's motion goes off (or back on).
+        updateMotion()
     }
 
     /** Gyro and vibration: only with the game running. */
@@ -871,7 +873,14 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
      * the game running. Each start sets the pose at rest again ([WiiMotion]).
      */
     private fun updateMotion() {
-        val want = isWii && wiiReady && wiiRemotes.motion && wiiRemote.takesMotion && !menuOpen && !isFinishing && core != null
+        if (isWii && wiiReady) {
+            val on = phoneMoves
+            if (on != motionSent) {
+                motionSent = on
+                onCore { it.setOption(ICore.OPTION_MOTION, if (on) "on" else "off") }
+            }
+        }
+        val want = isWii && wiiReady && phoneMoves && wiiRemote.takesMotion && !menuOpen && !isFinishing && core != null
         if (want == motionListening) return
         if (want) {
             val accel = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
@@ -886,6 +895,15 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             motionListening = false
         }
     }
+
+    /**
+     * The phone moves the remote only while no controller plays player 1: with
+     * a gamepad in the hands the phone's own motion is noise, and the core then
+     * tilts the remote with the left stick instead.
+     */
+    private val phoneMoves: Boolean get() = wiiRemotes.motion && ports.deviceAt(0) == null
+    /** The motion option the core has (null: not sent yet). */
+    @Volatile private var motionSent: Boolean? = null
 
     /** First bytes of the disc image: the game id picks how the remote is held by default. */
     private fun readDiscId(rom: Uri): String? = runCatching {
@@ -1126,7 +1144,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             val on = !wiiRemotes.motion
             wiiRemotes.motion = on
             options = options.copy(wiiMotion = on)
-            onCore { it.setOption(ICore.OPTION_MOTION, if (on) "on" else "off") }
+            updateMotion()
         }
 
         override fun toggleRewind() {
@@ -1456,7 +1474,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                     if (isWii) {
                         wiiRemote = wiiRemotes.get(gameId, readDiscId(rom))
                         c.setOption(ICore.OPTION_DEVICE, wiiRemote.device.toString())
-                        c.setOption(ICore.OPTION_MOTION, if (wiiRemotes.motion) "on" else "off")
+                        val moves = phoneMoves
+                        motionSent = moves
+                        c.setOption(ICore.OPTION_MOTION, if (moves) "on" else "off")
                         // The pointer always comes from us: the finger, or the right stick moved like a mouse.
                         c.setOption(DOLPHIN_IR_MODE, "2")
                         c.setOption(DOLPHIN_SIDEWAYS_HOTKEY, "Disabled")
