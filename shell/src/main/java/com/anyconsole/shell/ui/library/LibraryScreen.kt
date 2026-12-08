@@ -62,10 +62,10 @@ import com.anyconsole.shell.ui.appearance.AcTextField
 import com.anyconsole.shell.ui.theme.AcMotion
 import com.anyconsole.shell.ui.theme.AcTheme
 
-/** Uma fileira da biblioteca. O mesmo jogo pode aparecer em mais de uma. */
+/** A library row. The same game can appear in more than one. */
 data class GameRow(val key: String, val title: String, val games: List<Game>)
 
-/** Tile selecionado: fileira + jogo, pra não acender o mesmo jogo em duas fileiras. */
+/** Selected tile: row + game, so the same game doesn't light up in two rows. */
 data class Selection(val rowKey: String, val gameId: String) {
     fun encode() = "$rowKey|$gameId"
 
@@ -87,11 +87,11 @@ fun buildRows(games: List<Game>, recentTitle: String, favoritesTitle: String = "
     return rows
 }
 
-/** Sem acento e em minúsculas, pra busca ("pokémon" acha "Pokemon"). */
+/** Without accents and lowercase, for search ("pokémon" finds "Pokemon"). */
 fun searchKey(s: String): String =
     java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase()
 
-/** [text] tem todas as palavras de [query] (sem acento, sem caixa); busca vazia não acha nada. */
+/** [text] has all the words of [query] (ignoring accents and case); an empty search finds nothing. */
 fun searchMatches(query: String, text: String): Boolean {
     val words = searchKey(query).split(' ').filter { it.isNotBlank() }
     if (words.isEmpty()) return false
@@ -99,7 +99,7 @@ fun searchMatches(query: String, text: String): Boolean {
     return words.all { it in key }
 }
 
-/** Os jogos cujo nome, arquivo ou console tem todas as palavras de [query]. */
+/** The games whose name, file or console has all the words of [query]. */
 fun search(games: List<Game>, query: String): List<Game> = games
     .filter { g -> searchMatches(query, g.title + " " + g.fileName + " " + Consoles.get(g.console).shortName) }
     .sortedBy { it.title.lowercase() }
@@ -115,7 +115,7 @@ fun LibraryScreen(
     onDetails: (Game) -> Unit,
     modifier: Modifier = Modifier,
     primaryFocus: FocusRequester? = null,
-    /** Texto da busca; vazio mostra as fileiras normais. */
+    /** Search text; empty shows the normal rows. */
     query: String = "",
     onQuery: (String) -> Unit = {},
 ) {
@@ -123,7 +123,7 @@ fun LibraryScreen(
     val favoritesTitle = stringResource(R.string.row_favorites)
     val resultsTitle = stringResource(R.string.row_results)
     var searching by remember { mutableStateOf(query.isNotEmpty()) }
-    // Tocou em Buscar: o campo já vem com o cursor (e o teclado), sem outro toque.
+    // Tapped Search: the field already has the cursor (and the keyboard), no extra tap.
     val searchFocus = remember { FocusRequester() }
     var focusSearch by remember { mutableStateOf(false) }
     val rows = remember(games, recentTitle, query) {
@@ -179,15 +179,15 @@ fun LibraryScreen(
             Spacer(Modifier.height(12.dp))
             val rowSpec = LocalBringIntoViewSpec.current
             val headingPx = with(LocalDensity.current) { ROW_HEADING.toPx() }
-            // Com o controle, a fileira em foco encosta no topo da lista: tile,
-            // nome e título da fileira ficam sempre inteiros à vista.
+            // With a controller, the focused row snaps to the top of the list: tile,
+            // name and row title always stay fully in view.
             CompositionLocalProvider(LocalBringIntoViewSpec provides rowTopSpec(headingPx)) {
                 LazyColumn(
                     Modifier.weight(1f),
                     contentPadding = PaddingValues(bottom = 16.dp),
                 ) {
                     items(rows.filter { it.games.isNotEmpty() }, key = { it.key }) { row ->
-                        // Dentro da fileira (horizontal), o comportamento padrão.
+                        // Within the row (horizontal), the default behavior.
                         CompositionLocalProvider(LocalBringIntoViewSpec provides rowSpec) {
                             GameRowView(
                                 modifier = Modifier,
@@ -218,7 +218,7 @@ private fun HeroArt(game: Game?, modifier: Modifier = Modifier) {
             .height(height)
             .drawWithContent {
                 drawContent()
-                // Fade da arte pro fundo: é o que dá leitura ao título sobre ela.
+                // Fade from the art to the background: it's what makes the title over it readable.
                 drawRect(Brush.horizontalGradient(0f to bg, 0.35f to bg.copy(alpha = 0.55f), 0.7f to Color.Transparent))
                 drawRect(Brush.verticalGradient(0.45f to Color.Transparent, 1f to bg))
             },
@@ -238,7 +238,7 @@ private fun HeroInfo(
     modifier: Modifier = Modifier,
 ) {
     if (game == null) {
-        // Busca sem resultado: o botão de buscar continua pra fechar.
+        // Search with no results: the search button stays, to close it.
         AcButton(stringResource(R.string.action_search), onClick = onSearch, modifier = modifier)
         return
     }
@@ -359,13 +359,13 @@ private fun GameTile(
     }
 }
 
-/** Alinha o topo do tile em foco a [headingPx] do topo da lista (espaço do título da fileira). */
+/** Aligns the top of the focused tile [headingPx] from the top of the list (room for the row title). */
 @OptIn(ExperimentalFoundationApi::class)
 private fun rowTopSpec(headingPx: Float) = object : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = offset - headingPx
 }
 
-/** Do topo da fileira ao topo do tile: padding 4 + título 20 + padding da LazyRow 12. */
+/** From the top of the row to the top of the tile: padding 4 + title 20 + LazyRow padding 12. */
 private val ROW_HEADING = 36.dp
 
 private val TILE_W = 176.dp

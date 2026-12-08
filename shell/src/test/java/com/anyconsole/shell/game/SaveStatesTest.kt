@@ -22,14 +22,14 @@ class SaveStatesTest {
         s.save(2, byteArrayOf(1, 2, 3))
         assertArrayEquals(byteArrayOf(1, 2, 3), s.load(2))
         assertTrue(!s.slots()[2].empty && s.slots()[0].empty)
-        // Gravar de novo troca o conteúdo e não deixa temporário.
+        // Writing again replaces the content and leaves no temporary file.
         s.save(2, byteArrayOf(9))
         assertArrayEquals(byteArrayOf(9), s.load(2))
         assertEquals(listOf("slot2.state"), s.dir.list()!!.toList())
         assertNull(s.load(0))
     }
 
-    /** Core de mentira da API 5 (estado pela chamada binder): devolve [state] e guarda o que carregou. */
+    /** Fake API 5 core (state through the binder call): returns [state] and keeps what it loaded. */
     private class FakeCore(var state: ByteArray) : com.anyconsole.core.ICore.Default() {
         var loaded: ByteArray? = null
         override fun saveState(): ByteArray = state
@@ -47,7 +47,7 @@ class SaveStatesTest {
         assertArrayEquals(byteArrayOf(2), s.load(0))
         s.undo(core, 5, SaveStates.Undo.Save(0))
         assertArrayEquals(byteArrayOf(1), s.load(0))
-        // Slot que estava vazio: desfazer apaga.
+        // Slot that was empty: undo deletes it.
         assertTrue(s.saveFrom(core, 5, 3))
         s.undo(core, 5, SaveStates.Undo.Save(3))
         assertNull(s.load(3))
@@ -74,7 +74,7 @@ class SaveStatesTest {
         assertTrue(s.hasAuto())
         assertTrue(s.loadAuto(core, 5))
         assertArrayEquals(byteArrayOf(4, 2), core.loaded)
-        // O automático não ocupa slot.
+        // The auto state doesn't take a slot.
         assertTrue(s.slots().all { it.empty })
         assertEquals("a/b", SaveStates.coreKey(null, "a", "b"))
         assertEquals("mgba", SaveStates.coreKey("mgba", "a", "b"))
@@ -82,7 +82,7 @@ class SaveStatesTest {
 
     @Test
     fun eachCoreHasItsOwnStates() {
-        // Estado de um core não abre em outro: chaves diferentes.
+        // One core's state doesn't open in another: different keys.
         assertNotEquals(SaveStates.key("jogo", "a"), SaveStates.key("jogo", "b"))
         assertNotEquals(SaveStates.key("jogo1", "a"), SaveStates.key("jogo2", "a"))
         assertEquals(SaveStates.key("jogo", "a"), SaveStates.key("jogo", "a"))

@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: MIT
-//! RetroAchievements no processo do core. O rc_client do rcheevos (pela cola
-//! em `csrc/cheevos.c`) roda aqui, perto da memória do jogo; a rede fica com o
-//! shell, porque o plugin não tem permissão de internet:
+//! RetroAchievements in the core process. rcheevos' rc_client (through the glue
+//! in `csrc/cheevos.c`) runs here, close to the game's memory; the network stays
+//! with the shell, because the plugin has no internet permission:
 //!
-//! - o shell passa usuário, token, modo hardcore e console por `setOption`
-//!   antes do `loadGame` (ver as chaves `OPTION_*`);
-//! - cada pedido HTTP do rcheevos entra numa fila; o shell busca a fila e os
-//!   eventos (conquista desbloqueada...) com `pollCheevos`, faz os pedidos e
-//!   devolve cada resposta com `answerCheevos`;
-//! - `getCheevos` lista as conquistas do jogo pro menu.
+//! - the shell passes user, token, hardcore mode and console through `setOption`
+//!   before `loadGame` (see the `OPTION_*` keys);
+//! - each rcheevos HTTP request goes into a queue; the shell fetches the queue
+//!   and the events (achievement unlocked...) with `pollCheevos`, makes the
+//!   requests and hands each response back with `answerCheevos`;
+//! - `getCheevos` lists the game's achievements for the menu.
 //!
-//! Locks: CLIENT segura toda chamada ao rc_client (frame, idle, respostas,
-//! lista), então as respostas que chegam pela thread do binder não cruzam com
-//! o do_frame. PENDING (fila e eventos) é pego por dentro dos callbacks.
+//! Locks: CLIENT holds every call into rc_client (frame, idle, responses,
+//! list), so responses arriving on the binder thread don't cross the
+//! do_frame. PENDING (queue and events) is taken inside the callbacks.
 
 use core::ffi::{CStr, c_char, c_int, c_uint, c_void};
 use std::ffi::CString;
@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::options::json;
 
-/// Chaves de `setOption` (vêm do shell antes do loadGame).
+/// `setOption` keys (sent by the shell before loadGame).
 pub const OPTION_USER: &str = "anyconsole.cheevos_user";
 pub const OPTION_TOKEN: &str = "anyconsole.cheevos_token";
 pub const OPTION_HARDCORE: &str = "anyconsole.cheevos_hardcore";
@@ -37,8 +37,8 @@ struct Config {
 
 static CONFIG: Mutex<Config> = Mutex::new(Config { user: String::new(), token: String::new(), hardcore: false, console: 0 });
 
-/// Pedidos HTTP esperando o shell, eventos pro shell e os callbacks do
-/// rcheevos de cada pedido (id, callback, dado), guardados como endereço.
+/// HTTP requests waiting for the shell, events for the shell and the rcheevos
+/// callbacks of each request (id, callback, data), kept as addresses.
 struct Pending {
     requests: Vec<String>,
     events: Vec<String>,
@@ -49,7 +49,7 @@ static PENDING: Mutex<Pending> = Mutex::new(Pending { requests: Vec::new(), even
 static CLIENT: Mutex<()> = Mutex::new(());
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static NEXT_ID: AtomicU32 = AtomicU32::new(1);
-/// Coletor do `acc_list` (uma conquista por chamada de `acr_cheevos_item`).
+/// Collector for `acc_list` (one achievement per `acr_cheevos_item` call).
 static ITEMS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -82,8 +82,8 @@ unsafe extern "C" {
     fn acc_deliver(callback: *mut c_void, data: *mut c_void, status: c_int, body: *const c_char, length: usize);
 }
 
-/// Opção das conquistas? Guarda e devolve true; as outras seguem pro env.
-/// O token não passa pelo log nem pelas opções do core.
+/// An achievements option? Stores it and returns true; the others go on to env.
+/// The token never goes through the log or the core options.
 pub fn set_option(key: &str, value: &str) -> bool {
     let mut c = lock(&CONFIG);
     match key {
@@ -96,25 +96,25 @@ pub fn set_option(key: &str, value: &str) -> bool {
     true
 }
 
-/// SET_MEMORY_MAPS do core (registrado no env): a cola copia o mapa.
+/// The core's SET_MEMORY_MAPS (registered in env): the glue copies the map.
 ///
 /// # Safety
-/// `map` é NULL ou um `retro_memory_map` válido durante a chamada.
+/// `map` is NULL or a `retro_memory_map` valid for the duration of the call.
 pub unsafe fn memory_map(map: *const c_void) {
     let _c = lock(&CLIENT);
-    // SAFETY: ver acima; a cola copia tudo.
+    // SAFETY: see above; the glue copies everything.
     unsafe { acc_memory_map(map) };
 }
 
-/// Jogo novo: esquece o mapa do anterior (antes do retro_set_environment).
+/// New game: forgets the previous one's map (before retro_set_environment).
 pub fn forget_map() {
-    // SAFETY: NULL limpa o mapa.
+    // SAFETY: NULL clears the map.
     unsafe { memory_map(core::ptr::null()) };
 }
 
-/// Começa as conquistas do jogo recém-carregado, se o shell mandou a conta.
-/// `path` é o caminho do jogo (ou só o nome, quando vem `data`): o hash sai
-/// dos bytes em `data` ou do arquivo, lido por [`acr_file_open`].
+/// Starts achievements for the game just loaded, if the shell sent the account.
+/// `path` is the game's path (or just its name, when `data` is given): the hash
+/// comes from the bytes in `data` or from the file, read by [`acr_file_open`].
 pub fn start(path: &CStr, data: &[u8], memory_data: MemoryData, memory_size: MemorySize) {
     let (user, token, hardcore, console) = {
         let c = lock(&CONFIG);
@@ -131,8 +131,8 @@ pub fn start(path: &CStr, data: &[u8], memory_data: MemoryData, memory_size: Mem
         p.callbacks.clear();
     }
     let _c = lock(&CLIENT);
-    // SAFETY: strings e buffer vivos durante a chamada (o rcheevos calcula o
-    // hash nela e copia o que guarda); funções do core carregado.
+    // SAFETY: strings and buffer alive during the call (rcheevos computes the
+    // hash in it and copies what it keeps); functions of the loaded core.
     let ok = unsafe {
         acc_start(
             user.as_ptr(),
@@ -149,14 +149,14 @@ pub fn start(path: &CStr, data: &[u8], memory_data: MemoryData, memory_size: Mem
     ACTIVE.store(ok != 0, Release);
 }
 
-/// Fim do jogo. Respostas que ainda cheguem são descartadas.
+/// End of the game. Responses that still arrive are dropped.
 pub fn stop() {
     if !ACTIVE.swap(false, AcqRel) {
         return;
     }
     let _c = lock(&CLIENT);
     lock(&PENDING).callbacks.clear();
-    // SAFETY: sem chamadas em andamento (lock).
+    // SAFETY: no calls in progress (lock).
     unsafe { acc_stop() };
 }
 
@@ -164,49 +164,49 @@ pub fn active() -> bool {
     ACTIVE.load(Acquire)
 }
 
-/// Modo hardcore ligado neste jogo: nada de carregar estado, trapaça, voltar
-/// no tempo nem câmera lenta (as regras do RetroAchievements).
+/// Hardcore mode on for this game: no loading states, cheats, rewind or
+/// slow motion (RetroAchievements' rules).
 pub fn hardcore() -> bool {
     active() && lock(&CONFIG).hardcore
 }
 
-/// Depois de cada frame de verdade (não no voltar no tempo).
+/// After each real frame (not while rewinding).
 pub fn frame() {
     if active() {
         let _c = lock(&CLIENT);
-        // SAFETY: entre frames, na thread de emulação.
+        // SAFETY: between frames, on the emulation thread.
         unsafe { acc_frame() };
     }
 }
 
-/// Jogo parado (pausa, menu, voltando no tempo): mantém a sessão viva.
+/// Game stopped (pause, menu, rewinding): keeps the session alive.
 pub fn idle() {
     if active() {
         let _c = lock(&CLIENT);
-        // SAFETY: idem.
+        // SAFETY: same as above.
         unsafe { acc_idle() };
     }
 }
 
-/// O jogo foi reiniciado.
+/// The game was reset.
 pub fn reset() {
     if active() {
         let _c = lock(&CLIENT);
-        // SAFETY: idem.
+        // SAFETY: same as above.
         unsafe { acc_reset() };
     }
 }
 
-/// Um estado foi carregado: as conquistas recomeçam a contar.
+/// A state was loaded: achievements start counting again.
 pub fn state_loaded() {
     if active() {
         let _c = lock(&CLIENT);
-        // SAFETY: idem.
+        // SAFETY: same as above.
         unsafe { acc_state_loaded() };
     }
 }
 
-/// Pedidos e eventos desde a última vez, em JSON (ICore.pollCheevos):
+/// Requests and events since the last time, as JSON (ICore.pollCheevos):
 /// `{"requests":[{"id","url","post","type"}],"events":[{"kind",...}]}`.
 pub fn poll_json() -> String {
     let mut p = lock(&PENDING);
@@ -215,7 +215,7 @@ pub fn poll_json() -> String {
     format!(r#"{{"active":{},"requests":[{requests}],"events":[{events}]}}"#, active())
 }
 
-/// Resposta do shell ao pedido `id`: `status` HTTP (0 ou menos: sem rede).
+/// The shell's response to request `id`: HTTP `status` (0 or less: no network).
 pub fn answer(id: u32, status: i32, body: &[u8]) {
     let entry = {
         let mut p = lock(&PENDING);
@@ -223,7 +223,7 @@ pub fn answer(id: u32, status: i32, body: &[u8]) {
         i.map(|i| p.callbacks.swap_remove(i))
     };
     let Some((_, callback, data)) = entry else { return };
-    // O rcheevos lê body_length bytes; o zero no fim é só por garantia.
+    // rcheevos reads body_length bytes; the trailing zero is just to be safe.
     let mut buf = Vec::with_capacity(body.len() + 1);
     buf.extend_from_slice(body);
     buf.push(0);
@@ -231,21 +231,21 @@ pub fn answer(id: u32, status: i32, body: &[u8]) {
     if !active() {
         return;
     }
-    // SAFETY: callback e dado vieram do rcheevos pra este pedido e ainda valem
-    // (o stop limpa a lista antes de destruir o cliente).
+    // SAFETY: callback and data came from rcheevos for this request and are
+    // still valid (stop clears the list before destroying the client).
     unsafe { acc_deliver(callback as *mut c_void, data as *mut c_void, status, buf.as_ptr().cast(), body.len()) };
 }
 
-/// As conquistas do jogo em JSON (ICore.getCheevos):
+/// The game's achievements as JSON (ICore.getCheevos):
 /// `{"hardcore":false,"items":[{"id","title","description","points","unlocked","badge","progress","bucket"}]}`,
-/// ou "{}" sem conquistas.
+/// or "{}" with no achievements.
 pub fn list_json() -> String {
     if !active() {
         return "{}".into();
     }
     let _c = lock(&CLIENT);
     lock(&ITEMS).clear();
-    // SAFETY: com o lock do cliente.
+    // SAFETY: with the client lock held.
     let (ok, hardcore) = unsafe { (acc_list(), acc_hardcore()) };
     if ok == 0 {
         return "{}".into();
@@ -255,16 +255,16 @@ pub fn list_json() -> String {
 }
 
 /// # Safety
-/// `p` é NULL ou uma string C.
+/// `p` is NULL or a C string.
 unsafe fn text(p: *const c_char) -> String {
     if p.is_null() {
         return String::new();
     }
-    // SAFETY: ver acima.
+    // SAFETY: see above.
     unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
 }
 
-// ---- Chamados pela cola em C ----
+// ---- Called by the C glue ----
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn acr_cheevos_request(
@@ -275,7 +275,7 @@ pub unsafe extern "C" fn acr_cheevos_request(
     data: *mut c_void,
 ) {
     let id = NEXT_ID.fetch_add(1, Relaxed);
-    // SAFETY: strings do rcheevos, válidas durante a chamada.
+    // SAFETY: rcheevos strings, valid during the call.
     let (url, post, kind) = unsafe { (text(url), text(post), text(content_type)) };
     let request = format!(r#"{{"id":{id},"url":{},"post":{},"type":{}}}"#, json(&url), json(&post), json(&kind));
     let mut p = lock(&PENDING);
@@ -293,7 +293,7 @@ pub unsafe extern "C" fn acr_cheevos_event(
     badge: *const c_char,
     extra: *const c_char,
 ) {
-    // SAFETY: strings do rcheevos (ou NULL), válidas durante a chamada.
+    // SAFETY: rcheevos strings (or NULL), valid during the call.
     let (title, description, badge, extra) = unsafe { (text(title), text(description), text(badge), text(extra)) };
     let event = format!(
         r#"{{"kind":{kind},"id":{id},"title":{},"description":{},"points":{points},"badge":{},"extra":{}}}"#,
@@ -303,7 +303,7 @@ pub unsafe extern "C" fn acr_cheevos_event(
         json(&extra)
     );
     let mut p = lock(&PENDING);
-    // Shell que não busca (sem tela): não deixa a fila crescer sem fim.
+    // A shell that doesn't fetch (no screen): don't let the queue grow forever.
     if p.events.len() < 256 {
         p.events.push(event);
     }
@@ -320,7 +320,7 @@ pub unsafe extern "C" fn acr_cheevos_item(
     progress: *const c_char,
     bucket: c_int,
 ) {
-    // SAFETY: strings do rcheevos, válidas durante a chamada.
+    // SAFETY: rcheevos strings, valid during the call.
     let (title, description, badge, progress) = unsafe { (text(title), text(description), text(badge), text(progress)) };
     lock(&ITEMS).push(format!(
         r#"{{"id":{id},"title":{},"description":{},"points":{points},"unlocked":{},"badge":{},"progress":{},"bucket":{bucket}}}"#,
@@ -334,12 +334,12 @@ pub unsafe extern "C" fn acr_cheevos_item(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn acr_cheevos_log(message: *const c_char) {
-    // SAFETY: string do rcheevos.
+    // SAFETY: rcheevos string.
     let message = unsafe { text(message) };
     crate::android::log(crate::android::LOG_INFO, &format!("conquistas: {message}"));
 }
 
-// ---- Leitura do jogo pro hash (filereader do rcheevos) ----
+// ---- Reading the game for the hash (rcheevos filereader) ----
 
 struct Reader {
     file: Arc<File>,
@@ -352,9 +352,9 @@ pub unsafe extern "C" fn acr_file_open(path: *const c_char) -> *mut c_void {
     if path.is_null() {
         return core::ptr::null_mut();
     }
-    // SAFETY: string do rcheevos.
+    // SAFETY: rcheevos string.
     let path = unsafe { CStr::from_ptr(path) };
-    // A ROM virtual (VFS) primeiro; senão, um arquivo de verdade (cópia).
+    // The virtual ROM (VFS) first; otherwise, a real file (copy).
     let found = crate::vfs::virtual_file(path).or_else(|| {
         use std::os::unix::ffi::OsStrExt;
         let f = File::open(std::ffi::OsStr::from_bytes(path.to_bytes())).ok()?;
@@ -369,7 +369,7 @@ pub unsafe extern "C" fn acr_file_open(path: *const c_char) -> *mut c_void {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn acr_file_seek(file: *mut c_void, offset: i64, origin: c_int) {
-    // SAFETY: handle criado em acr_file_open.
+    // SAFETY: handle created in acr_file_open.
     let r = unsafe { &mut *file.cast::<Reader>() };
     let base = match origin {
         1 => r.pos as i64,
@@ -381,14 +381,14 @@ pub unsafe extern "C" fn acr_file_seek(file: *mut c_void, offset: i64, origin: c
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn acr_file_tell(file: *mut c_void) -> i64 {
-    // SAFETY: handle criado em acr_file_open.
+    // SAFETY: handle created in acr_file_open.
     unsafe { (*file.cast::<Reader>()).pos as i64 }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn acr_file_read(file: *mut c_void, buffer: *mut c_void, bytes: usize) -> usize {
     use std::os::unix::fs::FileExt;
-    // SAFETY: handle criado em acr_file_open; buffer com `bytes` bytes.
+    // SAFETY: handle created in acr_file_open; buffer holds `bytes` bytes.
     let (r, buf) = unsafe { (&mut *file.cast::<Reader>(), core::slice::from_raw_parts_mut(buffer.cast::<u8>(), bytes)) };
     let mut done = 0;
     while done < buf.len() {
@@ -404,7 +404,7 @@ pub unsafe extern "C" fn acr_file_read(file: *mut c_void, buffer: *mut c_void, b
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn acr_file_close(file: *mut c_void) {
     if !file.is_null() {
-        // SAFETY: handle criado em acr_file_open, fechado uma vez.
+        // SAFETY: handle created in acr_file_open, closed once.
         drop(unsafe { Box::from_raw(file.cast::<Reader>()) });
     }
 }

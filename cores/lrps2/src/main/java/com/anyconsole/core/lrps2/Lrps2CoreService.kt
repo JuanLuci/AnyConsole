@@ -4,11 +4,11 @@ package com.anyconsole.core.lrps2
 import com.anyconsole.retro.LibretroCoreService
 import java.io.File
 
-/** PlayStation 2 pelo LRPS2 (fork libretro do PCSX2). Precisa da BIOS do usuário em system/pcsx2/bios. */
+/** PlayStation 2 through LRPS2 (libretro fork of PCSX2). Needs the user's BIOS in system/pcsx2/bios. */
 class Lrps2CoreService : LibretroCoreService() {
     override val coreLibrary = "libpcsx2_libretro.so"
 
-    // Sem BIOS o core só recusa o jogo, sem dizer por quê.
+    // Without the BIOS the core just rejects the game, without saying why.
     override fun prepareSystem() {
         super.prepareSystem()
         val bios = File(systemDir, "pcsx2/bios").apply { mkdirs() }

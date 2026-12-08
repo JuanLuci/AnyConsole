@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
-//! Nomes dos botões do AnyConsole (ICore.BUTTON_*), pro roteiro de input do
-//! harness.
+//! AnyConsole button names (ICore.BUTTON_*), for the harness's input
+//! script.
 //!
-//! O layout é o do Android: A embaixo, B na direita, X na esquerda, Y em
-//! cima. O adaptador libretro converte por posição física (ver
-//! `anyconsole_retro::retro::joypad_bit`), então num GBA o botão A do console
-//! (direita) é o `B` daqui, e o B do console (embaixo/esquerda) é o `A`.
+//! The layout is Android's: A at the bottom, B on the right, X on the left, Y
+//! at the top. The libretro adapter converts by physical position (see
+//! `anyconsole_retro::retro::joypad_bit`), so on a GBA the console's A button
+//! (right) is `B` here, and the console's B (bottom/left) is `A`.
 
 pub const BUTTONS: [(&str, u32); 16] = [
     ("UP", 1),
@@ -26,8 +26,8 @@ pub const BUTTONS: [(&str, u32); 16] = [
     ("SELECT", 32768),
 ];
 
-/// Bit de um botão pelo nome (sem diferenciar maiúsculas). Aceita `L1`/`R1`
-/// como sinônimos de `L`/`R`.
+/// Bit of a button by name (case-insensitive). Accepts `L1`/`R1`
+/// as synonyms for `L`/`R`.
 pub fn bit(name: &str) -> Option<u32> {
     let name = name.trim().to_ascii_uppercase();
     let name = match name.as_str() {
@@ -38,14 +38,14 @@ pub fn bit(name: &str) -> Option<u32> {
     BUTTONS.iter().find(|(n, _)| *n == name).map(|&(_, b)| b)
 }
 
-/// Máscara de uma lista tipo `A+RIGHT` ou `A RIGHT`.
+/// Mask from a list like `A+RIGHT` or `A RIGHT`.
 pub fn mask(list: &str) -> Result<u32, String> {
     list.split(['+', ' '])
         .filter(|s| !s.is_empty())
         .try_fold(0, |m, name| bit(name).map(|b| m | b).ok_or_else(|| format!("botão desconhecido: {name}")))
 }
 
-/// Nomes dos botões apertados numa máscara, pra log.
+/// Names of the buttons pressed in a mask, for logging.
 pub fn names(mask: u32) -> String {
     let v: Vec<&str> = BUTTONS.iter().filter(|(_, b)| mask & b != 0).map(|(n, _)| *n).collect();
     if v.is_empty() { "-".into() } else { v.join("+") }
@@ -69,7 +69,7 @@ mod tests {
 
     #[test]
     fn matches_the_retro_mapping() {
-        // Todo bit daqui é algum botão do RetroPad, e vice-versa.
+        // Every bit here is some RetroPad button, and vice versa.
         let all: u32 = BUTTONS.iter().map(|(_, b)| b).sum();
         let retro: u32 = (0..16).map(anyconsole_retro::retro::joypad_bit).sum();
         assert_eq!(all, retro);

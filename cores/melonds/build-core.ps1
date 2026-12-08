@@ -1,7 +1,7 @@
 ﻿# SPDX-License-Identifier: MIT
-# Compila o core libretro do melonDS pra arm64-v8a e copia pro jniLibs do plugin.
+# Builds the melonDS libretro core for arm64-v8a and copies it into the plugin's jniLibs.
 #
-# Requisitos: git e o Android NDK (lido de local.properties ou de -Ndk).
+# Requirements: git and the Android NDK (read from local.properties or -Ndk).
 #
 #   powershell -ExecutionPolicy Bypass -File cores\melonds\build-core.ps1
 param(
@@ -30,11 +30,11 @@ git -C $src fetch origin $Commit
 git -C $src checkout --detach $Commit
 if ($LASTEXITCODE) { throw "checkout de $Commit falhou" }
 
-# APP_SHORT_COMMANDS: a linha do linker passa do limite do cmd.exe.
-# APP_PLATFORM=android-21, como o buildbot: da API 23 em diante, com
-# _GNU_SOURCE, o bionic troca o strerror_r pela versão GNU (devolve char*) e
-# src/dolphin/CommonFuncs.cpp, que só reconhece a da glibc, não compila. O .so
-# roda igual no minSdk 29 do plugin.
+# APP_SHORT_COMMANDS: the linker command line exceeds the cmd.exe limit.
+# APP_PLATFORM=android-21, like the buildbot: from API 23 on, with
+# _GNU_SOURCE, bionic swaps strerror_r for the GNU version (returns char*) and
+# src/dolphin/CommonFuncs.cpp, which only recognizes the glibc one, doesn't
+# compile. The .so runs just the same on the plugin's minSdk 29.
 & (Join-Path $Ndk "ndk-build.cmd") -C (Join-Path $src "jni") `
     "NDK_PROJECT_PATH=$src" "APP_BUILD_SCRIPT=$src\jni\Android.mk" "NDK_APPLICATION_MK=$src\jni\Application.mk" `
     APP_ABI=arm64-v8a APP_PLATFORM=android-21 APP_SHORT_COMMANDS=true `
@@ -43,7 +43,7 @@ if ($LASTEXITCODE) { throw "ndk-build falhou" }
 
 $out = Join-Path $here "src\main\jniLibs\arm64-v8a"
 New-Item -ItemType Directory -Force $out | Out-Null
-# O Android só empacota libs com prefixo "lib".
+# Android only packages libs with the "lib" prefix.
 $strip = Join-Path $Ndk "toolchains\llvm\prebuilt\windows-x86_64\bin\llvm-strip.exe"
 & $strip --strip-unneeded -o (Join-Path $out "libmelonds_libretro.so") (Join-Path $build "libs\arm64-v8a\libretro.so")
 if ($LASTEXITCODE) { throw "strip falhou" }

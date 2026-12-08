@@ -3,14 +3,14 @@ package com.anyconsole.shell
 import com.anyconsole.core.ICore
 
 /**
- * Direcional a partir dos eixos do controle. Muitos controles Bluetooth
- * mandam o direcional como eixo HAT (`AXIS_HAT_X/Y`, -1, 0 ou 1) em vez de
- * tecla, e o analógico esquerdo também vira direcional (como no Windows),
- * porque os consoles antigos só têm direcional digital.
+ * D-pad from the controller axes. Many Bluetooth controllers send the
+ * d-pad as a HAT axis (`AXIS_HAT_X/Y`, -1, 0 or 1) instead of keys, and
+ * the left stick also acts as a d-pad (as on Windows), because old
+ * consoles only have a digital d-pad.
  */
 object PadAxes {
 
-    /** Mesmo limite do Windows (11500 de 32767). */
+    /** Same threshold as Windows (11500 of 32767). */
     const val STICK_THRESHOLD = 0.35f
     private const val HAT_THRESHOLD = 0.5f
 
@@ -18,7 +18,7 @@ object PadAxes {
         var bits = 0
         if (hatX < -HAT_THRESHOLD || stickX < -STICK_THRESHOLD) bits = bits or ICore.BUTTON_LEFT
         if (hatX > HAT_THRESHOLD || stickX > STICK_THRESHOLD) bits = bits or ICore.BUTTON_RIGHT
-        // No Android o eixo Y cresce pra baixo.
+        // On Android the Y axis grows downward.
         if (hatY < -HAT_THRESHOLD || stickY < -STICK_THRESHOLD) bits = bits or ICore.BUTTON_UP
         if (hatY > HAT_THRESHOLD || stickY > STICK_THRESHOLD) bits = bits or ICore.BUTTON_DOWN
         return bits

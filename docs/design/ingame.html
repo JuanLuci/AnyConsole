@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<title>AnyConsole — dentro do jogo (mockup)</title>
+<title>AnyConsole — in game (mockup)</title>
 <style>
 @font-face { font-family: Manrope; font-weight: 500; src: url(../../shell/src/main/res/font/manrope_medium.ttf); }
 @font-face { font-family: Manrope; font-weight: 700; src: url(../../shell/src/main/res/font/manrope_bold.ttf); }
@@ -12,7 +12,7 @@
 body { margin: 0; padding: 32px; background: #0a0b0d; color: var(--text); font-family: Manrope, sans-serif; }
 h2 { font-weight: 700; font-size: 15px; color: var(--text2); margin: 0 0 10px; }
 .screen { width: 914px; height: 411px; border-radius: 28px; background: #000; position: relative; overflow: hidden; margin: 0 0 36px; border: 6px solid #1a1a1a; }
-/* Quadro de jogo provisório: barras de teste */
+/* Placeholder game frame: test bars */
 .game { position: absolute; display: flex; }
 .game i { flex: 1; }
 .game i:nth-child(1){background:#c0c0c0}.game i:nth-child(2){background:#c0c000}.game i:nth-child(3){background:#00c0c0}.game i:nth-child(4){background:#00c000}
@@ -33,7 +33,7 @@ h2 { font-weight: 700; font-size: 15px; color: var(--text2); margin: 0 0 10px; }
 .slot .thumb.empty { background: var(--raised); display:flex; align-items:center; justify-content:center; color: var(--muted); font-size:12px; font-weight:700; }
 .slot .cap { font-size:12px; font-weight:700; margin-top:6px; } .slot .sub { font-size:11px; color: var(--text2); font-weight:500; }
 .slot.focus { outline:2px solid var(--accent); outline-offset:3px; }
-/* Controle na tela */
+/* On-screen controller */
 .pad { position:absolute; border:1.5px solid rgba(255,255,255,.35); background: rgba(255,255,255,.08); color: rgba(255,255,255,.85); font-weight:700; font-size:13px; display:flex; align-items:center; justify-content:center; }
 .pill { border-radius: 12px; }
 .round { border-radius: 50%; }
@@ -44,45 +44,45 @@ h2 { font-weight: 700; font-size: 15px; color: var(--text2); margin: 0 0 10px; }
 </head>
 <body>
 
-<h2>1 · Overlay de pausa, com foco em "Salvar estado"</h2>
+<h2>1 · Pause overlay, with focus on "Save state"</h2>
 <div class="screen">
   <div class="game" style="left:350px; top:40px; width:520px; height:292px; border-radius:12px; overflow:hidden"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
   <div class="dim" style="left:350px; top:40px; width:520px; height:292px; border-radius:12px"></div>
   <div class="panel">
     <div class="over">GBA · AnyConsole Test Pattern</div>
     <div class="title">Night Courier</div>
-    <div class="item">▶&nbsp; Continuar <span class="k">B</span></div>
-    <div class="item focus">⤓&nbsp; Salvar estado</div>
-    <div class="item">⤒&nbsp; Carregar estado</div>
-    <div class="item">⇄&nbsp; Trocar core</div>
-    <div class="item">✥&nbsp; Controle</div>
+    <div class="item">▶&nbsp; Resume <span class="k">B</span></div>
+    <div class="item focus">⤓&nbsp; Save state</div>
+    <div class="item">⤒&nbsp; Load state</div>
+    <div class="item">⇄&nbsp; Switch core</div>
+    <div class="item">✥&nbsp; Controller</div>
     <div class="sep"></div>
-    <div class="item danger">✕&nbsp; Sair do jogo</div>
+    <div class="item danger">✕&nbsp; Quit game</div>
   </div>
   <div class="slots">
-    <div class="slot focus"><div class="thumb"><div class="game" style="position:static;width:100%;height:100%"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><div class="cap">Slot 1</div><div class="sub">Hoje, 21:40</div></div>
-    <div class="slot"><div class="thumb"><div class="game" style="position:static;width:100%;height:100%;filter:saturate(.4)"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><div class="cap">Slot 2</div><div class="sub">Ontem, 23:12</div></div>
-    <div class="slot"><div class="thumb empty">Vazio</div><div class="cap">Slot 3</div><div class="sub">—</div></div>
-    <div class="slot"><div class="thumb empty">Vazio</div><div class="cap">Slot 4</div><div class="sub">—</div></div>
+    <div class="slot focus"><div class="thumb"><div class="game" style="position:static;width:100%;height:100%"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><div class="cap">Slot 1</div><div class="sub">Today, 21:40</div></div>
+    <div class="slot"><div class="thumb"><div class="game" style="position:static;width:100%;height:100%;filter:saturate(.4)"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><div class="cap">Slot 2</div><div class="sub">Yesterday, 23:12</div></div>
+    <div class="slot"><div class="thumb empty">Empty</div><div class="cap">Slot 3</div><div class="sub">—</div></div>
+    <div class="slot"><div class="thumb empty">Empty</div><div class="cap">Slot 4</div><div class="sub">—</div></div>
   </div>
 </div>
-<p class="note">O quadro do jogo encolhe pra ~58% e vai pra direita, escurecido; o painel entra pela esquerda (200 ms). Com foco em Salvar ou Carregar, os slots aparecem embaixo do quadro. Em slot ocupado, o primeiro A mostra "Substituir?" no próprio slot e o segundo confirma. B ou o botão de menu fecham o overlay.</p>
+<p class="note">The game frame shrinks to ~58% and moves to the right, dimmed; the panel comes in from the left (200 ms). With focus on Save or Load, the slots appear below the frame. On an occupied slot, the first A shows "Replace?" on the slot itself and the second confirms. B or the menu button closes the overlay.</p>
 
-<h2>2 · Trocar core</h2>
+<h2>2 · Switch core</h2>
 <div class="screen">
   <div class="game" style="left:350px; top:40px; width:520px; height:292px; border-radius:12px; overflow:hidden"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
   <div class="dim" style="left:350px; top:40px; width:520px; height:292px; border-radius:12px"></div>
   <div class="panel">
-    <div class="over">Trocar core</div>
-    <div class="title" style="font-size:18px">Quem abre .gba</div>
-    <div class="item" style="background:var(--raised)">mGBA <span class="k">atual · 0.10</span></div>
+    <div class="over">Switch core</div>
+    <div class="title" style="font-size:18px">Who opens .gba</div>
+    <div class="item" style="background:var(--raised)">mGBA <span class="k">current · 0.10</span></div>
     <div class="item focus">AnyConsole Test Pattern <span class="k">0.1.0</span></div>
     <div class="sep"></div>
-    <div style="font-size:12px; color:var(--text2); line-height:1.6; padding:4px 12px">O jogo reinicia no core novo. Save states não passam de um core pro outro; o save do jogo (SRAM) passa.</div>
+    <div style="font-size:12px; color:var(--text2); line-height:1.6; padding:4px 12px">The game restarts in the new core. Save states don't carry over from one core to another; the game's save (SRAM) does.</div>
   </div>
 </div>
 
-<h2>3 · Controle na tela (sobre o jogo, A pressionado)</h2>
+<h2>3 · On-screen controller (over the game, A pressed)</h2>
 <div class="screen">
   <div class="game" style="left:120px; top:0; width:674px; height:399px"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
   <div class="handle"></div>
@@ -90,14 +90,14 @@ h2 { font-weight: 700; font-size: 15px; color: var(--text2); margin: 0 0 10px; }
   <div class="pad pill" style="left:104px; top:18px; width:72px; height:40px">L1</div>
   <div class="pad pill" style="right:104px; top:18px; width:72px; height:40px">R1</div>
   <div class="pad pill" style="right:24px; top:18px; width:72px; height:40px">R2</div>
-  <!-- D-pad em cruz -->
+  <!-- Cross D-pad -->
   <div class="pad" style="left:68px; bottom:110px; width:44px; height:44px; border-radius:10px 10px 4px 4px">▲</div>
   <div class="pad" style="left:68px; bottom:22px; width:44px; height:44px; border-radius:4px 4px 10px 10px">▼</div>
   <div class="pad" style="left:24px; bottom:66px; width:44px; height:44px; border-radius:10px 4px 4px 10px">◀</div>
   <div class="pad" style="left:112px; bottom:66px; width:44px; height:44px; border-radius:4px 10px 10px 4px">▶</div>
-  <!-- Analógico flutuante: aparece onde o polegar toca -->
+  <!-- Floating analog stick: appears where the thumb touches -->
   <div class="pad round" style="left:190px; bottom:60px; width:112px; height:112px; border-style:dashed; background:rgba(255,255,255,.04)"><div class="pad round" style="position:static; width:48px; height:48px; transform:translate(14px,-10px)"></div></div>
-  <!-- Botões de face -->
+  <!-- Face buttons -->
   <div class="pad round" style="right:84px; bottom:142px; width:60px; height:60px">Y</div>
   <div class="pad round" style="right:150px; bottom:80px; width:60px; height:60px">X</div>
   <div class="pad round" style="right:18px; bottom:80px; width:60px; height:60px">B</div>
@@ -105,7 +105,7 @@ h2 { font-weight: 700; font-size: 15px; color: var(--text2); margin: 0 0 10px; }
   <div class="pad pill" style="left:390px; bottom:18px; width:56px; height:26px; font-size:11px">select</div>
   <div class="pad pill" style="left:468px; bottom:18px; width:56px; height:26px; font-size:11px">start</div>
 </div>
-<p class="note">Margem de 24 dp das bordas e fora do furo da câmera. Contorno a 35%, preenchimento a 8%; pressionado, 30% e escala 0.94, com tique háptico. O analógico nasce onde o polegar toca, na metade inferior esquerda (o círculo tracejado é só a área). Opacidade, tamanho e posição se ajustam no modo de edição, por console. Tudo some quando um controle físico é usado.</p>
+<p class="note">24 dp margin from the edges and outside the camera hole. Outline at 35%, fill at 8%; pressed, 30% and scale 0.94, with a haptic tick. The analog stick appears where the thumb touches, in the lower-left half (the dashed circle is just the area). Opacity, size and position are adjusted in edit mode, per console. Everything hides when a physical controller is used.</p>
 
 </body>
 </html>

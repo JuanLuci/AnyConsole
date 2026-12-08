@@ -18,7 +18,7 @@ class PadAxesTest {
     fun leftStickPastTheThresholdIsTheDpadToo() {
         assertEquals(ICore.BUTTON_LEFT, PadAxes.dpad(0f, 0f, -0.8f, 0.1f))
         assertEquals(ICore.BUTTON_DOWN or ICore.BUTTON_RIGHT, PadAxes.dpad(0f, 0f, 0.6f, 0.6f))
-        // Folga do centro: o analógico em repouso nunca está em zero exato.
+        // Center dead zone: a stick at rest is never at exactly zero.
         assertEquals(0, PadAxes.dpad(0f, 0f, 0.2f, -0.3f))
     }
 }

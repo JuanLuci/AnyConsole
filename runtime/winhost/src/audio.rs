@@ -1,21 +1,21 @@
 // SPDX-License-Identifier: MIT
-//! Saída de áudio por WASAPI (modo compartilhado), no processo do core.
+//! Audio output through WASAPI (shared mode), in the core process.
 //!
-//! Mesmo desenho do AAudio no Android (`runtime/retro/src/audio.rs`): uma
-//! thread de áudio, acordada pelo evento do WASAPI, tira amostras de uma fila
-//! sem lock ([`Ring`]); a emulação empurra cada frame na fila e espera quando
-//! ela passa do alvo. Essa espera é o que dá o ritmo da emulação.
+//! Same design as AAudio on Android (`runtime/retro/src/audio.rs`): an
+//! audio thread, woken by the WASAPI event, takes samples from a lock-free
+//! queue ([`Ring`]); emulation pushes each frame into the queue and waits when
+//! it goes past the target. That wait is what paces the emulation.
 //!
-//! O stream é PCM 16 bits estéreo na taxa do mix format do dispositivo, com
-//! `AUTOCONVERTPCM` (o Windows converte pro formato interno, geralmente float
-//! e às vezes com mais canais). A taxa do core vira a do dispositivo pelo
-//! [`Resampler`] daqui, como no Android.
+//! The stream is 16-bit stereo PCM at the device's mix format rate, with
+//! `AUTOCONVERTPCM` (Windows converts to the internal format, usually float
+//! and sometimes with more channels). The core's rate becomes the device's via
+//! the [`Resampler`] here, as on Android.
 //!
-//! Todos os objetos COM vivem na thread de áudio (apartamento MTA); a thread
-//! de emulação só toca na fila e em atômicos.
+//! All COM objects live on the audio thread (MTA apartment); the emulation
+//! thread only touches the queue and atomics.
 //!
-//! TODO: unificar com o Audio do Android quando a sessão libretro virar um
-//! crate comum; o que muda entre os dois é só o "dispositivo".
+//! TODO: unify with Android's Audio when the libretro session becomes a
+//! common crate; the only thing that differs between the two is the "device".
 
 use core::ffi::c_void;
 use core::ptr::null_mut;
@@ -29,21 +29,21 @@ use crate::resample::Resampler;
 use crate::ring::Ring;
 use crate::win::*;
 
-/// Buffer pedido ao WASAPI: 20 ms (em unidades de 100 ns).
+/// Buffer requested from WASAPI: 20 ms (in 100 ns units).
 const BUFFER_HNS: i64 = 200_000;
-/// Tempo máximo que a emulação espera a fila esvaziar (stream travado ou parado).
+/// Maximum time emulation waits for the queue to drain (stream stuck or stopped).
 const WAIT_LIMIT: Duration = Duration::from_millis(100);
 
-/// Estado dividido com a thread de áudio.
+/// State shared with the audio thread.
 struct Shared {
     ring: Ring,
     stop: AtomicBool,
-    /// A emulação quer som (rodando). Falso = IAudioClient::Stop.
+    /// Emulation wants sound (running). False = IAudioClient::Stop.
     playing: AtomicBool,
-    /// Taxa atual do dispositivo (pode mudar se o dispositivo trocar).
+    /// Current device rate (can change if the device changes).
     rate: AtomicU32,
     buffer_frames: AtomicU32,
-    /// Eventos que acharam a fila vazia com o stream tocando (estalo audível).
+    /// Events that found the queue empty while the stream was playing (audible pop).
     underruns: AtomicU32,
 }
 
@@ -53,21 +53,21 @@ pub struct Audio {
     core_rate: f64,
     fps: f64,
     device_rate: u32,
-    /// Só existe quando a taxa do core difere da do dispositivo.
+    /// Only exists when the core's rate differs from the device's.
     resampler: Option<Resampler>,
-    /// Quantas amostras deixar na fila antes de rodar o próximo frame.
+    /// How many samples to leave in the queue before running the next frame.
     target: usize,
 }
 
 impl Audio {
-    /// Abre o dispositivo padrão de saída. O stream só começa a tocar com
+    /// Opens the default output device. The stream only starts playing with
     /// [`Audio::set_playing`]`(true)`.
     pub fn open(core_rate: f64, fps: f64) -> Result<Audio, String> {
         if core_rate <= 0.0 {
             return Err("core sem taxa de áudio".into());
         }
         let fps = if fps > 1.0 { fps } else { 60.0 };
-        // Fila pra ~4 frames de vídeo a 192 kHz: sobra pra qualquer dispositivo.
+        // Queue for ~4 video frames at 192 kHz: plenty for any device.
         let capacity = ((192_000.0 / fps) as usize * 2).max(8192);
         let shared = Arc::new(Shared {
             ring: Ring::new(capacity),
@@ -124,12 +124,12 @@ impl Audio {
         }
     }
 
-    /// Enfileira amostras intercaladas (L, R, L, R...) e espera a fila baixar
-    /// até o alvo. Essa espera é o que segura a emulação no ritmo.
+    /// Queues interleaved samples (L, R, L, R...) and waits for the queue to drop
+    /// to the target. That wait is what keeps the emulation on pace.
     pub fn write(&mut self, samples: &[i16]) {
         let rate = self.shared.rate.load(Acquire);
         if rate == 0 {
-            return; // dispositivo sumiu e ainda não voltou
+            return; // device disappeared and hasn't come back yet
         }
         if rate != self.device_rate {
             self.configure(rate);
@@ -147,7 +147,7 @@ impl Audio {
                 return;
             }
             if Instant::now() > deadline {
-                return; // stream parado: descarta em vez de travar a emulação
+                return; // stream stopped: drop instead of stalling emulation
             }
             std::thread::sleep(Duration::from_micros(500));
         }
@@ -163,7 +163,7 @@ impl Drop for Audio {
     }
 }
 
-/// Um stream aberto no dispositivo padrão.
+/// A stream open on the default device.
 struct Device {
     client: Com<IAudioClientVtbl>,
     render: Com<IAudioRenderClientVtbl>,
@@ -178,10 +178,10 @@ fn check(hr: HRESULT, what: &str) -> Result<(), String> {
 }
 
 impl Device {
-    /// Precisa de COM inicializado na thread.
+    /// Needs COM initialized on the thread.
     fn open() -> Result<Device, String> {
-        // SAFETY: chamadas COM com ponteiros de saída válidos; cada interface
-        // vira um Com<> logo depois de criada, que solta a referência no Drop.
+        // SAFETY: COM calls with valid out pointers; each interface becomes
+        // a Com<> right after it's created, which releases the reference on Drop.
         unsafe {
             let mut p: *mut c_void = null_mut();
             check(
@@ -247,24 +247,24 @@ impl Device {
         }
     }
 
-    /// Espaço livre no buffer do WASAPI, em frames.
+    /// Free space in the WASAPI buffer, in frames.
     fn free(&self) -> Result<u32, HRESULT> {
         let mut padding = 0u32;
-        // SAFETY: cliente inicializado; ponteiro de saída válido.
+        // SAFETY: client initialized; valid out pointer.
         let hr = unsafe { (self.client.vtbl().GetCurrentPadding)(self.client.raw(), &mut padding) };
         if failed(hr) { Err(hr) } else { Ok(self.buffer_frames.saturating_sub(padding)) }
     }
 
-    /// Preenche o espaço livre com o que houver na fila (silêncio no resto).
-    /// Devolve se faltou amostra.
+    /// Fills the free space with whatever is in the queue (silence for the rest).
+    /// Returns whether samples ran short.
     fn fill(&mut self, ring: Option<&Ring>) -> Result<bool, HRESULT> {
         let free = self.free()?;
         if free == 0 {
             return Ok(false);
         }
         let mut data: *mut u8 = null_mut();
-        // SAFETY: pede `free` frames, que cabem no buffer; o WASAPI devolve
-        // `free * 4` bytes alinhados (16 bits estéreo).
+        // SAFETY: asks for `free` frames, which fit in the buffer; WASAPI returns
+        // `free * 4` aligned bytes (16-bit stereo).
         unsafe {
             let hr = (self.render.vtbl().GetBuffer)(self.render.raw(), free, &mut data);
             if failed(hr) {
@@ -286,7 +286,7 @@ impl Device {
         if on == self.started {
             return;
         }
-        // SAFETY: cliente inicializado.
+        // SAFETY: client initialized.
         unsafe {
             if on {
                 (self.client.vtbl().Start)(self.client.raw());
@@ -301,17 +301,17 @@ impl Device {
 impl Drop for Device {
     fn drop(&mut self) {
         self.set_started(false);
-        // SAFETY: evento criado em open; o cliente já parou de sinalizar.
+        // SAFETY: event created in open; the client has already stopped signaling.
         unsafe { CloseHandle(self.event) };
     }
 }
 
-/// Inicializa COM na thread atual (MTA) e desfaz no Drop.
+/// Initializes COM on the current thread (MTA) and undoes it on Drop.
 struct ComInit(bool);
 
 impl ComInit {
     fn new() -> ComInit {
-        // SAFETY: sem ponteiros.
+        // SAFETY: no pointers.
         let hr = unsafe { CoInitializeEx(null_mut(), COINIT_MULTITHREADED) };
         ComInit(!failed(hr))
     }
@@ -320,7 +320,7 @@ impl ComInit {
 impl Drop for ComInit {
     fn drop(&mut self) {
         if self.0 {
-            // SAFETY: pareado com o CoInitializeEx que deu certo.
+            // SAFETY: paired with the CoInitializeEx that succeeded.
             unsafe { CoUninitialize() };
         }
     }
@@ -328,9 +328,9 @@ impl Drop for ComInit {
 
 fn audio_thread(shared: Arc<Shared>, ready: mpsc::Sender<Result<(u32, u32), String>>) {
     let _com = ComInit::new();
-    // Prioridade de áudio do MMCSS (o mesmo que os players usam). Opcional.
+    // MMCSS audio priority (the same one media players use). Optional.
     let mut task = 0u32;
-    // SAFETY: string terminada em zero; o handle é desfeito no fim.
+    // SAFETY: null-terminated string; the handle is reverted at the end.
     let mmcss = unsafe { AvSetMmThreadCharacteristicsW(wide("Pro Audio").as_ptr(), &mut task) };
 
     let mut device = match Device::open() {
@@ -343,12 +343,12 @@ fn audio_thread(shared: Arc<Shared>, ready: mpsc::Sender<Result<(u32, u32), Stri
     shared.buffer_frames.store(device.buffer_frames, Release);
     shared.rate.store(device.rate, Release);
     let _ = ready.send(Ok((device.rate, device.buffer_frames)));
-    let _ = device.fill(None); // silêncio inicial: evita estalo no Start
+    let _ = device.fill(None); // initial silence: avoids a pop on Start
 
     let mut current = Some(device);
     while !shared.stop.load(Acquire) {
         let Some(dev) = current.as_mut() else {
-            // Dispositivo sumiu (fone desplugado, troca de saída): tenta de novo.
+            // Device disappeared (headphones unplugged, output switched): try again.
             std::thread::sleep(Duration::from_millis(250));
             if let Ok(mut d) = Device::open() {
                 eprintln!("[corehost] áudio reaberto: {} Hz", d.rate);
@@ -365,7 +365,7 @@ fn audio_thread(shared: Arc<Shared>, ready: mpsc::Sender<Result<(u32, u32), Stri
             std::thread::sleep(Duration::from_millis(10));
             continue;
         }
-        // SAFETY: evento válido enquanto o Device existir.
+        // SAFETY: event valid as long as the Device exists.
         unsafe { WaitForSingleObject(dev.event, 100) };
         match dev.fill(Some(&shared.ring)) {
             Ok(true) => {
@@ -385,14 +385,14 @@ fn audio_thread(shared: Arc<Shared>, ready: mpsc::Sender<Result<(u32, u32), Stri
     }
     drop(current);
     if mmcss != 0 {
-        // SAFETY: handle devolvido por AvSetMmThreadCharacteristicsW.
+        // SAFETY: handle returned by AvSetMmThreadCharacteristicsW.
         unsafe { AvRevertMmThreadCharacteristics(mmcss) };
     }
 }
 
-/// Abre o dispositivo padrão e configura o stream como na sessão real, mas
-/// **sem** `Start`: nada toca. Grava silêncio no buffer pra exercitar
-/// GetBuffer/ReleaseBuffer. Serve pra testar o WASAPI sem fazer barulho.
+/// Opens the default device and sets up the stream as in the real session, but
+/// **without** `Start`: nothing plays. Writes silence into the buffer to exercise
+/// GetBuffer/ReleaseBuffer. Useful for testing WASAPI without making noise.
 pub fn probe() -> Result<String, String> {
     let _com = ComInit::new();
     let mut device = Device::open()?;

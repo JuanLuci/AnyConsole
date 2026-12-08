@@ -3,18 +3,18 @@ name = "anyconsole-ipc"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Canal de input por shared memory entre o shell do AnyConsole e os cores"
+description = "Shared-memory input channel between the AnyConsole shell and the cores"
 publish = false
 
 [lib]
 name = "anyconsole_ipc"
 crate-type = ["cdylib", "rlib"]
 
-# Sem dependências de propósito: vai dentro de todo core (inclusive GPL).
+# No dependencies on purpose: it goes inside every core (GPL ones included).
 [dependencies]
 
 [features]
 default = ["exports"]
-# Funções JNI (InputNative) e C ABI (aci_*). Quem usa a crate como biblioteca
-# Rust (ex.: anyconsole-retro) desliga, pra não exportar símbolos repetidos.
+# JNI functions (InputNative) and C ABI (aci_*). Whoever uses the crate as a
+# Rust library (e.g. anyconsole-retro) turns it off, so symbols aren't exported twice.
 exports = []

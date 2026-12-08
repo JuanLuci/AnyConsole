@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! Conversão dos formatos de pixel do libretro pro formato da shared memory
-//! de frames: XRGB8888 (`u32` LE `0xFFRRGGBB`, bytes B, G, R, 0xFF).
+//! Conversion from libretro pixel formats to the frame shared memory
+//! format: XRGB8888 (LE `u32` `0xFFRRGGBB`, bytes B, G, R, 0xFF).
 
 use anyconsole_retro::retro::{PIXEL_FORMAT_0RGB1555, PIXEL_FORMAT_RGB565, PIXEL_FORMAT_XRGB8888};
 
@@ -26,12 +26,12 @@ pub fn rgb1555_to_xrgb(p: u16) -> u32 {
     0xFF00_0000 | expand5((p >> 10) & 0x1F) << 16 | expand5((p >> 5) & 0x1F) << 8 | expand5(p & 0x1F)
 }
 
-/// Copia um frame do core (`src`, `pitch` bytes por linha, no formato
-/// libretro `format`) pra `dst` em XRGB8888 com pitch `dst_pitch`.
+/// Copies a frame from the core (`src`, `pitch` bytes per row, in libretro
+/// format `format`) to `dst` as XRGB8888 with pitch `dst_pitch`.
 ///
 /// # Safety
-/// `src` aponta pra `height` linhas de `pitch` bytes, cada uma com pelo menos
-/// `width` pixels do formato dado.
+/// `src` points to `height` rows of `pitch` bytes, each with at least
+/// `width` pixels of the given format.
 pub unsafe fn convert(
     src: *const u8,
     width: usize,
@@ -43,10 +43,10 @@ pub unsafe fn convert(
 ) {
     for y in 0..height {
         let line = &mut dst[y * dst_pitch..y * dst_pitch + width * 4];
-        // SAFETY: linha `y` do frame do core, garantida pelo chamador.
+        // SAFETY: row `y` of the core's frame, guaranteed by the caller.
         let s = unsafe { src.add(y * pitch) };
         for (x, out) in line.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            // SAFETY: idem; leituras desalinhadas porque o pitch é livre.
+            // SAFETY: same as above; unaligned reads because the pitch is arbitrary.
             let px = unsafe {
                 match format {
                     PIXEL_FORMAT_XRGB8888 => (s as *const u32).add(x).read_unaligned() | 0xFF00_0000,
@@ -60,7 +60,7 @@ pub unsafe fn convert(
     }
 }
 
-/// XRGB8888 (bytes B, G, R, X) pra RGB de 8 bits, pro PNG.
+/// XRGB8888 (bytes B, G, R, X) to 8-bit RGB, for the PNG.
 pub fn xrgb_to_rgb(data: &[u8], width: usize, height: usize, pitch: usize) -> Vec<u8> {
     let mut out = Vec::with_capacity(width * height * 3);
     for y in 0..height {
@@ -71,11 +71,11 @@ pub fn xrgb_to_rgb(data: &[u8], width: usize, height: usize, pitch: usize) -> Ve
     out
 }
 
-/// Copia o frame lido do FBO de um core com renderização por hardware
-/// (`glReadPixels` em BGRA: `width * 4` bytes por linha, sem folga) pra
-/// XRGB8888 em `dst`. Com `flip` (bottom_left_origin, o padrão do GL) a
-/// primeira linha lida é a de baixo da imagem. O alfa vira 0xFF: o do core é
-/// qualquer coisa.
+/// Copies the frame read from a hardware-rendered core's FBO
+/// (`glReadPixels` in BGRA: `width * 4` bytes per row, no padding) to
+/// XRGB8888 in `dst`. With `flip` (bottom_left_origin, the GL default) the
+/// first row read is the bottom of the image. Alpha becomes 0xFF: the core's
+/// is anything.
 pub fn copy_bgra(src: &[u8], width: usize, height: usize, flip: bool, dst: &mut [u8], dst_pitch: usize) {
     let row = width * 4;
     for y in 0..height {
@@ -104,7 +104,7 @@ mod tests {
 
     #[test]
     fn convert_respects_pitches_and_formats() {
-        // 2x2 em RGB565 com pitch de 6 bytes (um pixel de sobra por linha).
+        // 2x2 in RGB565 with a 6-byte pitch (one spare pixel per row).
         let src: [u16; 6] = [0xF800, 0x07E0, 0xAAAA, 0x001F, 0xFFFF, 0xAAAA];
         let mut dst = vec![0u8; 2 * 12];
         unsafe { convert(src.as_ptr().cast(), 2, 2, 6, PIXEL_FORMAT_RGB565, &mut dst, 12) };
@@ -120,7 +120,7 @@ mod tests {
 
     #[test]
     fn copy_bgra_flips_and_forces_alpha() {
-        // 1x2: linha 0 do FBO (embaixo) azul, linha 1 (em cima) vermelha, alfa 0.
+        // 1x2: FBO row 0 (bottom) blue, row 1 (top) red, alpha 0.
         let src = [255u8, 0, 0, 0, 0, 0, 255, 0];
         let mut dst = vec![0u8; 2 * 8];
         copy_bgra(&src, 1, 2, true, &mut dst, 8);

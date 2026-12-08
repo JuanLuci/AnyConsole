@@ -37,7 +37,7 @@ dependencies {
     implementation(project(":libretro-host"))
 }
 
-// O libgearsystem_libretro.so não é versionado: sai do build-core.ps1.
+// libgearsystem_libretro.so is not checked in: it comes from build-core.ps1.
 val coreSo = file("src/main/jniLibs/arm64-v8a/libgearsystem_libretro.so")
 tasks.named("preBuild") {
     doFirst {

@@ -19,15 +19,15 @@ class TouchTrackerTest {
     fun stickIsFloatingAndFollowsTheFinger() {
         val t = tracker("psp")
         val s = t.controls.first { it.kind == TouchLayout.Kind.STICK }
-        // Encosta fora do centro: o centro passa a ser ali, então o valor começa em zero.
+        // Touches down off-center: the center becomes that spot, so the value starts at zero.
         val x0 = s.cx + s.r * 0.6f
         val y0 = s.cy
         t.down(1, x0, y0)
         assertEquals(TouchTracker.Output(), t.output())
-        // Metade do curso pra direita.
+        // Half the travel to the right.
         t.move(1, x0 + s.r * 0.4f, y0)
         assertEquals(0.5f, t.output().lx, 0.001f)
-        // Passou do curso: fica no círculo de raio 1.
+        // Past the travel: stays on the unit circle.
         t.move(1, x0 + s.r * 3, y0 + s.r * 3)
         val o = t.output()
         assertEquals(1f, kotlin.math.hypot(o.lx, o.ly), 0.001f)
@@ -57,7 +57,7 @@ class TouchTrackerTest {
         val d = TouchLayout.dpadOf(t.controls)!!
         t.down(1, d.cx + d.r * 0.8f, d.cy)
         assertEquals(ICore.BUTTON_RIGHT, t.output().bits)
-        // Escorregou pra longe: continua no direcional.
+        // Slid far away: stays on the D-pad.
         t.move(1, d.cx + d.r * 3, d.cy)
         assertEquals(ICore.BUTTON_RIGHT, t.output().bits)
 
@@ -65,7 +65,7 @@ class TouchTrackerTest {
         val a = t.control("A")
         t.down(2, b.cx, b.cy)
         assertEquals(ICore.BUTTON_RIGHT or ICore.BUTTON_A, t.output().bits)
-        // Desliza do B pro A.
+        // Slides from B to A.
         t.move(2, a.cx, a.cy)
         assertEquals(ICore.BUTTON_RIGHT or ICore.BUTTON_B, t.output().bits)
         t.clear()
@@ -80,7 +80,7 @@ class TouchTrackerTest {
         assertEquals(-1f, t.output().ry, 0.001f)
         assertEquals(0, t.output().bits)
         assertTrue(up in t.pressedControls())
-        // Entre C▲ e C▶: os dois, na diagonal (o vetor fica no círculo).
+        // Between C▲ and C▶: both, diagonally (the vector stays on the circle).
         val right = t.control("C▶")
         t.move(1, (up.cx + right.cx) / 2, (up.cy + right.cy) / 2)
         val o = t.output()
@@ -97,14 +97,14 @@ class TouchTrackerTest {
         assertEquals(0f, t.output().lx, 0f)
     }
 
-    // ---- Mira, analógico em qualquer lugar e modos por botão ----
+    // ---- Aim, stick anywhere and per-button modes ----
 
     private fun fps(modes: Map<String, ControlMode> = emptyMap(), aim: AimPrefs = AimPrefs()) = tracker("ps2").apply {
         width = w
         config = aim.config(dp, modes)
     }
 
-    /** Um ponto livre na metade direita, longe dos botões e do analógico. */
+    /** A free spot in the right half, far from the buttons and the stick. */
     private val freeRight get() = w * 0.62f to h * 0.4f
 
     @Test
@@ -114,7 +114,7 @@ class TouchTrackerTest {
         assertEquals(emptyList<TouchLayout.Control>(), TouchLayout.buttonsAt(t.controls, x, y))
         t.down(1, x, y, 0)
         assertEquals(TouchTracker.Output(), t.output(0))
-        // 0,5 dp/ms pra direita por vários eventos: o analógico chega perto de 0,5.
+        // 0.5 dp/ms to the right over several events: the stick gets close to 0.5.
         var px = x
         for (k in 1..10) {
             px += 0.5f * dp * 4
@@ -124,7 +124,7 @@ class TouchTrackerTest {
         assertEquals(0.5f, o.rx, 0.01f)
         assertEquals(0f, o.ry, 0.001f)
         assertTrue(t.needsTick())
-        // Dedo parado: depois de LOOK_IDLE_MS o analógico volta ao centro.
+        // Finger still: after LOOK_IDLE_MS the stick returns to center.
         assertEquals(0f, t.output(40 + TouchTracker.LOOK_IDLE_MS + 1).rx, 0.001f)
         t.up(1)
         assertEquals(TouchTracker.Output(), t.output(100))
@@ -142,18 +142,18 @@ class TouchTrackerTest {
         assertTrue(o.pointerDown)
         assertEquals(0.62f, o.px, 0.001f)
         assertEquals(0.4f, o.py, 0.001f)
-        // Não mira: a área livre aponta.
+        // Doesn't aim: the free area points.
         assertEquals(0f, o.rx, 0.001f)
         t.move(1, w * 0.1f, h * 0.9f, 8)
         o = t.output(8)
         assertEquals(0.1f, o.px, 0.001f)
         assertEquals(0.9f, o.py, 0.001f)
-        // Soltou: o ponto fica onde o dedo saiu.
+        // Released: the point stays where the finger lifted.
         t.up(1)
         o = t.output(16)
         assertTrue(!o.pointerDown)
         assertEquals(0.1f, o.px, 0.001f)
-        // Botão continua botão.
+        // A button is still a button.
         val cross = t.control("✕")
         t.down(2, cross.cx, cross.cy, 20)
         assertTrue(!t.output(20).pointerDown)
@@ -169,7 +169,7 @@ class TouchTrackerTest {
             py += 0.05f * dp * 4
             t.move(1, x, py, k * 4L)
         }
-        // Devagar pra baixo (0,05): passa a zona morta (0,2 + 0,8 × 0,05) e, invertido, vira pra cima.
+        // Slowly down (0.05): gets past the dead zone (0.2 + 0.8 × 0.05) and, inverted, becomes up.
         assertEquals(-0.24f, t.output(40).ry, 0.01f)
     }
 
@@ -180,7 +180,7 @@ class TouchTrackerTest {
         off.down(1, x, y, 0)
         off.move(1, x + 100, y, 10)
         assertEquals(TouchTracker.Output(), off.output(10))
-        // O SNES não tem analógico direito: a área livre não faz nada.
+        // The SNES has no right stick: the free area does nothing.
         val snes = tracker("snes").apply { width = w }
         snes.down(1, x, y, 0)
         snes.move(1, x + 100, y, 10)
@@ -190,7 +190,7 @@ class TouchTrackerTest {
     @Test
     fun analogicoEsquerdoEmQualquerLugarDaMetadeEsquerda() {
         val t = fps()
-        // Alto da metade esquerda, longe do analógico, do direcional e dos ombros.
+        // Top of the left half, far from the stick, the D-pad and the shoulders.
         val x = w * 0.3f
         val y = h * 0.45f
         assertEquals(emptyList<TouchLayout.Control>(), TouchLayout.buttonsAt(t.controls, x, y))
@@ -199,7 +199,7 @@ class TouchTrackerTest {
         t.move(1, x, y - l.r * 0.8f)
         assertEquals(-1f, t.output().ly, 0.001f)
         assertEquals(x, t.activeSticks().single().ax, 0.001f)
-        // Desligado: nada.
+        // Off: nothing.
         val off = fps(aim = AimPrefs(leftAnywhere = false))
         off.down(1, x, y)
         off.move(1, x, y - l.r * 0.8f)
@@ -225,13 +225,13 @@ class TouchTrackerTest {
         t.down(1, l2.cx, l2.cy)
         t.up(1)
         assertEquals(ICore.BUTTON_L2, t.output().bits)
-        // Continua travado sem dedo nenhum, e solta no próximo toque.
+        // Stays locked with no finger at all, and releases on the next tap.
         t.clear()
         assertEquals(ICore.BUTTON_L2, t.output().bits)
         t.down(1, l2.cx, l2.cy)
         t.up(1)
         assertEquals(0, t.output().bits)
-        // release() da View destrava.
+        // The View's release() unlocks.
         t.down(1, l2.cx, l2.cy)
         t.unlatch()
         assertEquals(0, t.output().bits)
@@ -247,7 +247,7 @@ class TouchTrackerTest {
             px -= 0.5f * dp * 4
             t.move(1, px, r1.cy, k * 4L)
         }
-        // Saiu de cima do botão arrastando: continua apertado e mira pra esquerda.
+        // Dragged off the button: stays pressed and aims to the left.
         val o = t.output(40)
         assertEquals(ICore.BUTTON_R1, o.bits)
         assertEquals(-0.5f, o.rx, 0.01f)

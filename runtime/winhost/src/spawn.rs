@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: MIT
-//! Sobe o processo do core (`anyconsole-corehost.exe`) do jeito que o shell
-//! precisa, coisa que o `std::process::Command` não faz:
+//! Starts the core process (`anyconsole-corehost.exe`) the way the shell
+//! needs, which `std::process::Command` doesn't do:
 //!
-//! - **Job Object com `KILL_ON_JOB_CLOSE`**: o core (e o que ele criar) morre
-//!   quando o shell fecha o job, inclusive se o shell cair. Nenhum core fica
-//!   órfão rodando no fundo.
-//! - **Herança só dos handles pedidos** (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`):
-//!   o `Command` herda todo handle herdável aberto no processo naquele
-//!   instante (de outra thread, de outro core). Aqui o filho recebe só a
-//!   região de input, a de frames, o evento e os três pipes.
-//! - Sem janela de console (`CREATE_NO_WINDOW`).
+//! - **Job Object with `KILL_ON_JOB_CLOSE`**: the core (and whatever it creates)
+//!   dies when the shell closes the job, even if the shell crashes. No core is
+//!   left orphaned running in the background.
+//! - **Inheritance of the requested handles only** (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`):
+//!   `Command` inherits every inheritable handle open in the process at that
+//!   moment (from another thread, from another core). Here the child gets only
+//!   the input region, the frame region, the event and the three pipes.
+//! - No console window (`CREATE_NO_WINDOW`).
 //!
-//! O processo nasce suspenso, entra no job e só então roda, então não existe
-//! janela de tempo em que ele está fora do job.
+//! The process is created suspended, joins the job and only then runs, so there
+//! is no window of time in which it is outside the job.
 
 #![allow(non_snake_case, non_camel_case_types)]
 
@@ -148,7 +148,7 @@ unsafe extern "system" {
     fn CloseHandle(handle: HANDLE) -> i32;
 }
 
-/// Handle que se fecha sozinho (pra não vazar nos caminhos de erro).
+/// A handle that closes itself (so it doesn't leak on error paths).
 struct Owned(HANDLE);
 
 impl Owned {
@@ -160,7 +160,7 @@ impl Owned {
 impl Drop for Owned {
     fn drop(&mut self) {
         if self.0 != 0 {
-            // SAFETY: handle nosso, ainda aberto.
+            // SAFETY: our handle, still open.
             unsafe { CloseHandle(self.0) };
         }
     }
@@ -170,8 +170,8 @@ fn last_error<T>() -> io::Result<T> {
     Err(io::Error::last_os_error())
 }
 
-/// Pipe com a ponta do filho herdável e a nossa não. `child_reads`: o filho
-/// lê (stdin) ou escreve (stdout/stderr).
+/// Pipe with the child's end inheritable and ours not. `child_reads`: the child
+/// reads (stdin) or writes (stdout/stderr).
 fn pipe(child_reads: bool) -> io::Result<(Owned, Owned)> {
     let attrs = SECURITY_ATTRIBUTES {
         nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
@@ -179,21 +179,21 @@ fn pipe(child_reads: bool) -> io::Result<(Owned, Owned)> {
         bInheritHandle: 1,
     };
     let (mut r, mut w) = (0, 0);
-    // SAFETY: ponteiros válidos; os handles viram Owned na hora.
+    // SAFETY: valid pointers; the handles become Owned right away.
     if unsafe { CreatePipe(&mut r, &mut w, &attrs, 0) } == 0 {
         return last_error();
     }
     let (r, w) = (Owned(r), Owned(w));
     let (child, ours) = if child_reads { (r, w) } else { (w, r) };
-    // SAFETY: handle nosso.
+    // SAFETY: our handle.
     if unsafe { SetHandleInformation(ours.0, HANDLE_FLAG_INHERIT, 0) } == 0 {
         return last_error();
     }
     Ok((child, ours))
 }
 
-/// Põe um argumento na linha de comando do jeito que o CRT (e o
-/// `CommandLineToArgvW`) separa de volta.
+/// Puts an argument on the command line the way the CRT (and
+/// `CommandLineToArgvW`) splits it back.
 pub fn quote_arg(arg: &OsStr, out: &mut Vec<u16>) {
     let wide: Vec<u16> = arg.encode_wide().collect();
     let needs = wide.is_empty() || wide.iter().any(|&c| c == b' ' as u16 || c == b'\t' as u16 || c == b'"' as u16);
@@ -209,7 +209,7 @@ pub fn quote_arg(arg: &OsStr, out: &mut Vec<u16>) {
             continue;
         }
         if c == b'"' as u16 {
-            // Barras antes de aspas dobram, e a aspa ganha uma barra.
+            // Backslashes before quotes are doubled, and the quote gets a backslash.
             out.extend(std::iter::repeat_n(b'\\' as u16, backslashes * 2 + 1));
         } else {
             out.extend(std::iter::repeat_n(b'\\' as u16, backslashes));
@@ -217,34 +217,34 @@ pub fn quote_arg(arg: &OsStr, out: &mut Vec<u16>) {
         backslashes = 0;
         out.push(c);
     }
-    // Barras no fim, antes da aspa que fecha, também dobram.
+    // Backslashes at the end, before the closing quote, are doubled too.
     out.extend(std::iter::repeat_n(b'\\' as u16, backslashes * 2));
     out.push(b'"' as u16);
 }
 
-/// O processo do core. Fechar (Drop) fecha o job, o que mata o core se ele
-/// ainda estiver vivo: quem quer um fim limpo manda `quit` e chama [`wait`](Self::wait) antes.
+/// The core process. Closing it (Drop) closes the job, which kills the core if it
+/// is still alive: whoever wants a clean exit sends `quit` and calls [`wait`](Self::wait) first.
 pub struct CoreProcess {
     process: HANDLE,
     job: HANDLE,
     pub pid: u32,
-    /// Ponta nossa do stdin do core (comandos).
+    /// Our end of the core's stdin (commands).
     pub stdin: Option<File>,
-    /// Ponta nossa do stdout do core (respostas). Leia numa thread.
+    /// Our end of the core's stdout (replies). Read it on a thread.
     pub stdout: Option<File>,
-    /// Ponta nossa do stderr do core (log). Tem que ser lida (ou o core
-    /// trava quando o pipe enche).
+    /// Our end of the core's stderr (log). It has to be read (or the core
+    /// blocks when the pipe fills up).
     pub stderr: Option<File>,
 }
 
-// SAFETY: handles de processo e de job podem ser usados de qualquer thread.
+// SAFETY: process and job handles can be used from any thread.
 unsafe impl Send for CoreProcess {}
 unsafe impl Sync for CoreProcess {}
 
 impl CoreProcess {
-    /// Sobe `exe args...`. `inherit` são os handles que o filho deve herdar
-    /// (já herdáveis, ex.: `SharedFrames::share(true)`); o chamador fecha as
-    /// cópias dele depois.
+    /// Starts `exe args...`. `inherit` are the handles the child should inherit
+    /// (already inheritable, e.g. `SharedFrames::share(true)`); the caller closes
+    /// its copies afterwards.
     pub fn spawn(exe: &Path, args: &[&OsStr], inherit: &[HANDLE]) -> io::Result<CoreProcess> {
         let (stdin_child, stdin_ours) = pipe(true)?;
         let (stdout_child, stdout_ours) = pipe(false)?;
@@ -253,9 +253,9 @@ impl CoreProcess {
         let mut handles: Vec<HANDLE> = inherit.to_vec();
         handles.extend([stdin_child.0, stdout_child.0, stderr_child.0]);
 
-        // SAFETY: sequência documentada de InitializeProcThreadAttributeList
-        // (pergunta o tamanho, aloca, inicializa); `handles` vive até o
-        // CreateProcessW, e a lista é apagada no fim.
+        // SAFETY: documented InitializeProcThreadAttributeList sequence
+        // (query the size, allocate, initialize); `handles` lives until
+        // CreateProcessW, and the list is deleted at the end.
         unsafe {
             let mut size = 0usize;
             InitializeProcThreadAttributeList(ptr::null_mut(), 1, 0, &mut size);
@@ -267,7 +267,7 @@ impl CoreProcess {
             struct ListGuard(*mut c_void);
             impl Drop for ListGuard {
                 fn drop(&mut self) {
-                    // SAFETY: lista inicializada acima.
+                    // SAFETY: list initialized above.
                     unsafe { DeleteProcThreadAttributeList(self.0) };
                 }
             }
@@ -324,7 +324,7 @@ impl CoreProcess {
                 cmdline.as_mut_ptr(),
                 ptr::null(),
                 ptr::null(),
-                1, // herda, mas só a lista acima
+                1, // inherit, but only the list above
                 CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT | crate::win::CREATE_NO_WINDOW,
                 ptr::null(),
                 ptr::null(),
@@ -343,8 +343,8 @@ impl CoreProcess {
             }
             ResumeThread(thread.0);
             drop(thread);
-            // As pontas do filho fecham aqui (Drop): só o filho as tem agora,
-            // e o EOF chega quando ele sair.
+            // The child's ends close here (Drop): only the child has them now,
+            // and EOF arrives when it exits.
             drop((stdin_child, stdout_child, stderr_child));
 
             Ok(CoreProcess {
@@ -358,30 +358,30 @@ impl CoreProcess {
         }
     }
 
-    /// Código de saída, se já saiu.
+    /// Exit code, if it has already exited.
     pub fn try_wait(&self) -> io::Result<Option<u32>> {
         let mut code = 0u32;
-        // SAFETY: handle nosso.
+        // SAFETY: our handle.
         if unsafe { GetExitCodeProcess(self.process, &mut code) } == 0 {
             return last_error();
         }
-        // STILL_ACTIVE também pode ser um código de saída de verdade: confere o handle.
-        // SAFETY: idem.
+        // STILL_ACTIVE can also be a real exit code: check the handle.
+        // SAFETY: same as above.
         if code == STILL_ACTIVE && unsafe { WaitForSingleObject(self.process, 0) } != 0 {
             return Ok(None);
         }
         Ok(Some(code))
     }
 
-    /// Espera sair e devolve o código de saída.
+    /// Waits for it to exit and returns the exit code.
     pub fn wait(&self) -> io::Result<u32> {
-        // SAFETY: handle nosso.
+        // SAFETY: our handle.
         unsafe { WaitForSingleObject(self.process, INFINITE) };
         self.try_wait().map(|c| c.unwrap_or(STILL_ACTIVE))
     }
 
     pub fn kill(&self) {
-        // SAFETY: handle nosso; matar um processo que já saiu só falha.
+        // SAFETY: our handle; killing a process that already exited just fails.
         unsafe { TerminateProcess(self.process, 1) };
     }
 
@@ -392,7 +392,7 @@ impl CoreProcess {
 
 impl Drop for CoreProcess {
     fn drop(&mut self) {
-        // SAFETY: handles nossos. Fechar o job mata o que ainda estiver vivo nele.
+        // SAFETY: our handles. Closing the job kills whatever is still alive in it.
         unsafe {
             CloseHandle(self.job);
             CloseHandle(self.process);
@@ -437,17 +437,17 @@ mod tests {
 
     #[test]
     fn closing_the_job_kills_the_core() {
-        // `more` fica esperando o stdin, que nunca fecha.
+        // `more` keeps waiting on stdin, which never closes.
         let mut p = CoreProcess::spawn(&cmd(), &[OsStr::new("/c"), OsStr::new("more")], &[]).unwrap();
         p.stdin.as_mut().unwrap().write_all(b"x\r\n").unwrap();
         assert_eq!(p.try_wait().unwrap(), None, "ainda vivo");
-        // Cópia do handle do processo pra ver ele morrer depois do Drop.
+        // Copy of the process handle to watch it die after the Drop.
         let me = unsafe { anyconsole_ipc_current_process() };
         let mut dup: HANDLE = 0;
-        // SAFETY: duplicando um handle nosso.
+        // SAFETY: duplicating one of our handles.
         assert_ne!(unsafe { DuplicateHandle(me, p.process_handle(), me, &mut dup, 0, 0, 2) }, 0);
         drop(p);
-        // SAFETY: `dup` é nosso.
+        // SAFETY: `dup` is ours.
         assert_eq!(unsafe { WaitForSingleObject(dup, 5000) }, 0, "o job fechado matou o core");
         unsafe { CloseHandle(dup) };
     }

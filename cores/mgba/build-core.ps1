@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
-# Compila o core libretro do mGBA pra arm64-v8a e copia pro jniLibs do plugin.
+# Builds the mGBA libretro core for arm64-v8a and copies it into the plugin's jniLibs.
 #
-# Requisitos: git, CMake 3.20+ e Ninja no PATH (ou passe -CMake/-Ninja),
-# Android NDK (lido de local.properties ou de -Ndk).
+# Requirements: git, CMake 3.20+ and Ninja on the PATH (or pass -CMake/-Ninja),
+# Android NDK (read from local.properties or -Ndk).
 #
 #   pwsh cores/mgba/build-core.ps1
 param(
@@ -48,7 +48,7 @@ if ($LASTEXITCODE) { throw "cmake build falhou" }
 
 $out = Join-Path $PSScriptRoot "src\main\jniLibs\arm64-v8a"
 New-Item -ItemType Directory -Force $out | Out-Null
-# O Android só empacota libs com prefixo "lib".
+# Android only packages libs with the "lib" prefix.
 $strip = Join-Path $Ndk "toolchains\llvm\prebuilt\windows-x86_64\bin\llvm-strip.exe"
 & $strip --strip-unneeded -o (Join-Path $out "libmgba_libretro.so") (Join-Path $build "mgba_libretro.so")
 if ($LASTEXITCODE) { throw "strip falhou" }

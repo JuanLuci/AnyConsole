@@ -1,25 +1,25 @@
 // SPDX-License-Identifier: MIT
-//! Renderização por hardware em Vulkan no Android (libretro_vulkan.h).
+//! Vulkan hardware rendering on Android (libretro_vulkan.h).
 //!
-//! O core pede Vulkan com SET_HW_RENDER e, em geral, manda junto a
-//! interface de negociação (SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE): é
-//! ele quem cria o device, com as extensões e recursos que quer, e o
-//! adaptador só acrescenta a VK_KHR_swapchain. A instância, a superfície da
-//! janela e a swapchain são do adaptador. Tudo vive na thread de emulação,
-//! como o contexto EGL do `hw.rs`.
+//! The core asks for Vulkan with SET_HW_RENDER and usually sends the
+//! negotiation interface along (SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE):
+//! the core creates the device, with the extensions and features it wants, and
+//! the adapter only adds VK_KHR_swapchain. The instance, the window surface
+//! and the swapchain belong to the adapter. Everything lives on the emulation
+//! thread, like the EGL context in `hw.rs`.
 //!
-//! Por frame, o core desenha numa imagem dele, passa ela com `set_image` e
-//! chama o video_refresh com RETRO_HW_FRAME_BUFFER_VALID. Depois do
-//! retro_run, o adaptador copia a imagem pra swapchain com vkCmdBlitImage
-//! (tarjas pretas na proporção, como no GLES; sem shader), na mesma fila do
-//! core, e apresenta. A fila é uma só e o core também envia nela, de outras
-//! threads inclusive: todo vkQueueSubmit/vkQueuePresentKHR passa pela trava
-//! que a interface entrega ao core (`lock_queue`).
+//! Each frame, the core draws into one of its images, passes it with
+//! `set_image` and calls video_refresh with RETRO_HW_FRAME_BUFFER_VALID. After
+//! retro_run, the adapter copies the image to the swapchain with
+//! vkCmdBlitImage (black bars for the aspect ratio, as in GLES; no shader), on
+//! the core's queue, and presents. There is a single queue and the core submits
+//! to it too, even from other threads: every vkQueueSubmit/vkQueuePresentKHR
+//! goes through the lock the interface hands to the core (`lock_queue`).
 //!
-//! Sincronização: SYNC frames em voo, cada um com uma fence. O índice do
-//! frame atual é o `get_sync_index` do core; o `wait_sync_index` espera a
-//! fence dele, que é a do envio de SYNC frames atrás. É isso que diz ao core
-//! quando ele pode reusar a imagem que passou naquele índice.
+//! Synchronization: SYNC frames in flight, each with a fence. The current
+//! frame index is the core's `get_sync_index`; `wait_sync_index` waits on its
+//! fence, which is the one from the submit SYNC frames back. That is what tells
+//! the core when it may reuse the image it passed at that index.
 
 use core::ffi::{CStr, c_char, c_void};
 use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering::*};
@@ -30,22 +30,22 @@ use crate::retro::HwRenderCallback;
 use crate::video::Window;
 use crate::vk::*;
 
-/// Frames em voo (bits do get_sync_index_mask). Dois: o core guarda uma
-/// imagem por índice, e mais frames só aumentariam o atraso.
+/// Frames in flight (bits of get_sync_index_mask). Two: the core keeps one
+/// image per index, and more frames would only add latency.
 const SYNC: usize = 2;
 
-/// Negociação que o core mandou no retro_load_game (ponteiro estático dele).
+/// Negotiation the core sent in retro_load_game (its static pointer).
 static NEGOTIATION: AtomicPtr<RetroNegotiationVulkan> = AtomicPtr::new(core::ptr::null_mut());
-/// Interface entregue ao core no GET_HW_RENDER_INTERFACE; nulo sem sessão Vulkan.
+/// Interface handed to the core in GET_HW_RENDER_INTERFACE; null with no Vulkan session.
 static INTERFACE: AtomicPtr<RetroHwRenderInterfaceVulkan> = AtomicPtr::new(core::ptr::null_mut());
-/// Erros do Vulkan já logados (limite, pro log não afogar o do core).
+/// Vulkan errors already logged (capped, so the log doesn't drown the core's).
 static ERRORS: AtomicU32 = AtomicU32::new(0);
 
-/// Espera máxima por uma fence ou imagem da swapchain. Passou disso, algo
-/// travou (GPU perdida, janela abandonada): loga e segue em vez de congelar.
+/// Longest wait for a fence or swapchain image. Past that, something is stuck
+/// (lost GPU, abandoned window): log and move on instead of freezing.
 const TIMEOUT_NS: u64 = 2_000_000_000;
 
-/// Loga um resultado ruim do Vulkan, até 30 vezes por processo.
+/// Logs a bad Vulkan result, up to 30 times per process.
 fn vk_error(what: &str, r: VkResult) {
     if ERRORS.fetch_add(1, Relaxed) < 30 {
         log(LOG_ERROR, &format!("Vulkan: {what} devolveu {r}"));
@@ -56,13 +56,13 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE: guarda a do core, se for de Vulkan.
+/// SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE: keeps the core's, if it is a Vulkan one.
 ///
 /// # Safety
-/// `data` é NULL ou uma interface de negociação que vive até o fim da sessão.
+/// `data` is NULL or a negotiation interface that lives until the end of the session.
 pub unsafe fn set_negotiation(data: *const c_void) -> bool {
     let neg = data as *mut RetroNegotiationVulkan;
-    // SAFETY: ver acima; os dois primeiros campos existem em todo tipo de negociação.
+    // SAFETY: see above; the first two fields exist in every negotiation type.
     if neg.is_null() || unsafe { (*neg).interface_type } != NEGOTIATION_INTERFACE_VULKAN {
         return false;
     }
@@ -70,7 +70,7 @@ pub unsafe fn set_negotiation(data: *const c_void) -> bool {
     true
 }
 
-/// Esquece a negociação (início de outro load).
+/// Forgets the negotiation (start of another load).
 pub fn reset_negotiation() {
     NEGOTIATION.store(core::ptr::null_mut(), Release);
 }
@@ -78,10 +78,10 @@ pub fn reset_negotiation() {
 /// GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT.
 ///
 /// # Safety
-/// `data` aponta pra uma `retro_hw_render_context_negotiation_interface`.
+/// `data` points to a `retro_hw_render_context_negotiation_interface`.
 pub unsafe fn negotiation_support(data: *mut c_void) -> bool {
     let probe = data as *mut RetroNegotiationProbe;
-    // SAFETY: ver acima.
+    // SAFETY: see above.
     unsafe {
         (*probe).interface_version =
             if (*probe).interface_type == NEGOTIATION_INTERFACE_VULKAN { NEGOTIATION_INTERFACE_VULKAN_VERSION } else { 0 };
@@ -89,16 +89,16 @@ pub unsafe fn negotiation_support(data: *mut c_void) -> bool {
     true
 }
 
-/// GET_HW_RENDER_INTERFACE: a interface da sessão Vulkan, se houver.
+/// GET_HW_RENDER_INTERFACE: the Vulkan session's interface, if there is one.
 pub fn interface() -> *const c_void {
     INTERFACE.load(Acquire) as *const c_void
 }
 
-/// vkGetInstanceProcAddr da libvulkan.so (aberta uma vez por processo).
+/// vkGetInstanceProcAddr from libvulkan.so (opened once per process).
 fn loader() -> Result<PFN_vkGetInstanceProcAddr, String> {
     static GIPA: OnceLock<usize> = OnceLock::new();
     let p = *GIPA.get_or_init(|| {
-        // SAFETY: nomes terminados em zero; a biblioteca fica aberta pra sempre.
+        // SAFETY: zero-terminated names; the library stays open forever.
         unsafe {
             let lib = dlopen(c"libvulkan.so".as_ptr(), RTLD_NOW);
             if lib.is_null() { 0 } else { dlsym(lib, c"vkGetInstanceProcAddr".as_ptr()) as usize }
@@ -107,21 +107,21 @@ fn loader() -> Result<PFN_vkGetInstanceProcAddr, String> {
     if p == 0 {
         return Err("libvulkan.so sem vkGetInstanceProcAddr".into());
     }
-    // SAFETY: símbolo do loader do Vulkan, com essa assinatura.
+    // SAFETY: symbol from the Vulkan loader, with this signature.
     Ok(unsafe { core::mem::transmute::<usize, PFN_vkGetInstanceProcAddr>(p) })
 }
 
-/// Extensões de instância do adaptador: superfície do Android.
+/// The adapter's instance extensions: Android surface.
 const INSTANCE_EXTENSIONS: [&CStr; 2] = [c"VK_KHR_surface", c"VK_KHR_android_surface"];
 const DEVICE_EXTENSIONS: [&CStr; 1] = [c"VK_KHR_swapchain"];
 
-/// As extensões pedidas mais as nossas, sem repetir.
+/// The requested extensions plus ours, without duplicates.
 ///
 /// # Safety
-/// `list` com `count` strings terminadas em zero (ou NULL com 0).
+/// `list` with `count` zero-terminated strings (or NULL with 0).
 unsafe fn merge_names(list: *const *const c_char, count: u32, ours: &[&'static CStr]) -> Vec<*const c_char> {
     let mut out: Vec<*const c_char> = Vec::new();
-    // SAFETY: ver acima.
+    // SAFETY: see above.
     unsafe {
         if !list.is_null() {
             out.extend((0..count as usize).map(|i| *list.add(i)));
@@ -135,10 +135,10 @@ unsafe fn merge_names(list: *const *const c_char, count: u32, ours: &[&'static C
     out
 }
 
-/// O vkCreateInstance que o core chama pelo create_instance da negociação.
+/// The vkCreateInstance the core calls through the negotiation's create_instance.
 unsafe extern "C" fn create_instance_wrapper(_opaque: *mut c_void, info: *const VkInstanceCreateInfo) -> VkInstance {
     let Ok(gipa) = loader() else { return core::ptr::null_mut() };
-    // SAFETY: `info` válido durante a chamada (do core); a função é do loader.
+    // SAFETY: `info` valid during the call (from the core); the function is the loader's.
     unsafe {
         let Some(create) = gipa(core::ptr::null_mut(), c"vkCreateInstance".as_ptr()) else {
             return core::ptr::null_mut();
@@ -157,14 +157,14 @@ unsafe extern "C" fn create_instance_wrapper(_opaque: *mut c_void, info: *const 
     }
 }
 
-/// O vkCreateDevice que o core chama pelo create_device2: acrescenta a swapchain.
-/// `opaque` é a tabela de funções da instância.
+/// The vkCreateDevice the core calls through create_device2: adds the swapchain.
+/// `opaque` is the instance function table.
 unsafe extern "C" fn create_device_wrapper(
     gpu: VkPhysicalDevice,
     opaque: *mut c_void,
     info: *const VkDeviceCreateInfo,
 ) -> VkDevice {
-    // SAFETY: `opaque` é o &InstanceFns passado ao create_device2; `info` do core.
+    // SAFETY: `opaque` is the &InstanceFns passed to create_device2; `info` from the core.
     unsafe {
         let f = &*(opaque as *const InstanceFns);
         let names = merge_names((*info).extensions, (*info).extension_count, &DEVICE_EXTENSIONS);
@@ -179,8 +179,8 @@ unsafe extern "C" fn create_device_wrapper(
     }
 }
 
-/// Imagem que o core passou no set_image (copiada: o ponteiro dele só vale
-/// até o video_refresh).
+/// Image the core passed in set_image (copied: its pointer is only valid
+/// until video_refresh).
 #[derive(Clone, Copy)]
 struct Image {
     image: VkImage,
@@ -189,31 +189,31 @@ struct Image {
     src_family: u32,
 }
 
-/// O que o core deixou pro próximo envio.
+/// What the core left for the next submit.
 #[derive(Default)]
 struct Pending {
-    /// A última imagem do set_image (NULL = tela preta). Fica pra frames repetidos.
+    /// The last image from set_image (NULL = black screen). Kept for repeated frames.
     image: Option<Image>,
-    /// Semáforos do set_image, esperados uma vez só.
+    /// Semaphores from set_image, waited on only once.
     semaphores: Vec<VkSemaphore>,
-    /// set_command_buffers: enviados antes dos nossos, uma vez só.
+    /// set_command_buffers: submitted before ours, only once.
     commands: Vec<VkCommandBuffer>,
-    /// set_signal_semaphore: sinalizado no próximo envio.
+    /// set_signal_semaphore: signaled on the next submit.
     signal: Option<VkSemaphore>,
 }
 
-/// O que os callbacks da interface usam (o `handle` aponta pra cá).
+/// What the interface callbacks use (the `handle` points here).
 struct Shared {
     dev: DeviceFns,
     device: VkDevice,
     queue: VkQueue,
     fences: [VkFence; SYNC],
     index: AtomicU32,
-    /// Segura o reset de uma fence até o envio que vai sinalizá-la: quem
-    /// espera (o wait_sync_index do core, de qualquer thread) nunca pega a
-    /// fence zerada e sem envio, que não sinalizaria nunca.
+    /// Holds a fence's reset until the submit that will signal it: whoever
+    /// waits (the core's wait_sync_index, from any thread) never gets the
+    /// fence reset with no submit, which would never signal.
     fence_guard: Mutex<()>,
-    /// Trava da fila: true = alguém está usando.
+    /// Queue lock: true = someone is using it.
     queue_busy: Mutex<bool>,
     queue_free: Condvar,
     pending: Mutex<Pending>,
@@ -233,29 +233,29 @@ impl Shared {
         self.queue_free.notify_one();
     }
 
-    /// Espera a GPU terminar o envio do índice `i` (no máximo [TIMEOUT_NS]).
+    /// Waits for the GPU to finish the submit at index `i` (at most [TIMEOUT_NS]).
     fn wait_index(&self, i: usize) {
         let _guard = lock(&self.fence_guard);
-        // SAFETY: fence deste device.
+        // SAFETY: fence of this device.
         let r = unsafe { (self.dev.wait_for_fences)(self.device, 1, &self.fences[i], 1, TIMEOUT_NS) };
         if r != VK_SUCCESS {
             vk_error(&format!("espera da fence {i}"), r);
         }
     }
 
-    /// Fila e device parados (com a fila travada).
+    /// Queue and device idle (with the queue locked).
     fn idle(&self) {
         self.lock_queue();
-        // SAFETY: device vivo; a trava impede envios no meio.
+        // SAFETY: device alive; the lock keeps submits out in between.
         unsafe { (self.dev.device_wait_idle)(self.device) };
         self.unlock_queue();
     }
 }
 
 /// # Safety
-/// `h` é o `handle` da interface: um `Shared` vivo.
+/// `h` is the interface's `handle`: a live `Shared`.
 unsafe fn shared<'a>(h: *mut c_void) -> &'a Shared {
-    // SAFETY: ver acima.
+    // SAFETY: see above.
     unsafe { &*(h as *const Shared) }
 }
 
@@ -266,7 +266,7 @@ unsafe extern "C" fn cb_set_image(
     semaphores: *const VkSemaphore,
     src_queue_family: u32,
 ) {
-    // SAFETY: handle nosso; ponteiros do core válidos durante a chamada.
+    // SAFETY: our handle; the core's pointers valid during the call.
     unsafe {
         let s = shared(h);
         let mut p = lock(&s.pending);
@@ -284,7 +284,7 @@ unsafe extern "C" fn cb_set_image(
 }
 
 unsafe extern "C" fn cb_get_sync_index(h: *mut c_void) -> u32 {
-    // SAFETY: handle nosso.
+    // SAFETY: our handle.
     unsafe { shared(h) }.index.load(Acquire)
 }
 
@@ -293,7 +293,7 @@ unsafe extern "C" fn cb_get_sync_index_mask(_h: *mut c_void) -> u32 {
 }
 
 unsafe extern "C" fn cb_set_command_buffers(h: *mut c_void, num: u32, cmd: *const VkCommandBuffer) {
-    // SAFETY: handle nosso; `cmd` com `num` itens.
+    // SAFETY: our handle; `cmd` with `num` items.
     unsafe {
         if !cmd.is_null() {
             lock(&shared(h).pending).commands.extend_from_slice(std::slice::from_raw_parts(cmd, num as usize));
@@ -302,45 +302,45 @@ unsafe extern "C" fn cb_set_command_buffers(h: *mut c_void, num: u32, cmd: *cons
 }
 
 unsafe extern "C" fn cb_wait_sync_index(h: *mut c_void) {
-    // SAFETY: handle nosso.
+    // SAFETY: our handle.
     let s = unsafe { shared(h) };
     s.wait_index(s.index.load(Acquire) as usize);
 }
 
 unsafe extern "C" fn cb_lock_queue(h: *mut c_void) {
-    // SAFETY: handle nosso.
+    // SAFETY: our handle.
     unsafe { shared(h) }.lock_queue();
 }
 
 unsafe extern "C" fn cb_unlock_queue(h: *mut c_void) {
-    // SAFETY: handle nosso.
+    // SAFETY: our handle.
     unsafe { shared(h) }.unlock_queue();
 }
 
 unsafe extern "C" fn cb_set_signal_semaphore(h: *mut c_void, semaphore: VkSemaphore) {
-    // SAFETY: handle nosso.
+    // SAFETY: our handle.
     lock(&unsafe { shared(h) }.pending).signal = (semaphore != NULL_HANDLE).then_some(semaphore);
 }
 
-/// Superfície e swapchain da janela atual.
+/// Surface and swapchain of the current window.
 struct Swap {
     native: *mut ANativeWindow,
     surface: VkSurfaceKHR,
     swapchain: VkSwapchainKHR,
     images: Vec<VkImage>,
-    /// Um semáforo de "pronto pra apresentar" por imagem da swapchain.
+    /// One "ready to present" semaphore per swapchain image.
     done: Vec<VkSemaphore>,
     extent: VkExtent2D,
-    /// O tamanho pedido (da janela ou do frame), antes do limite da superfície.
+    /// The requested size (of the window or the frame), before the surface's limits.
     wanted: VkExtent2D,
     capture: bool,
-    /// A swapchain não serve mais (OUT_OF_DATE): recriar. SUBOPTIMAL não
-    /// conta: no Android ele vem em todo frame quando a tela está girada e a
-    /// imagem não (pre_transform IDENTITY), e quem gira é o compositor.
+    /// The swapchain is no longer usable (OUT_OF_DATE): recreate. SUBOPTIMAL
+    /// doesn't count: on Android it comes every frame when the screen is rotated
+    /// and the image isn't (pre_transform IDENTITY), and the compositor rotates.
     stale: bool,
 }
 
-/// Sessão Vulkan. Vive na thread de emulação.
+/// Vulkan session. Lives on the emulation thread.
 pub struct VkHw {
     cb: HwRenderCallback,
     negotiation: *const RetroNegotiationVulkan,
@@ -357,13 +357,13 @@ pub struct VkHw {
 }
 
 impl VkHw {
-    /// Cria instância e device (pela negociação do core, se houver), entrega
-    /// a interface e chama o context_reset do core.
+    /// Creates instance and device (through the core's negotiation, if any),
+    /// hands over the interface and calls the core's context_reset.
     pub fn new(cb: HwRenderCallback) -> Result<VkHw, String> {
         let gipa = loader()?;
         let negotiation = NEGOTIATION.load(Acquire) as *const RetroNegotiationVulkan;
-        // SAFETY: interface de negociação do core (estática dele) ou NULL;
-        // chamadas na ordem do libretro_vulkan.h.
+        // SAFETY: the core's negotiation interface (its static) or NULL;
+        // calls in libretro_vulkan.h order.
         unsafe {
             let neg = negotiation.as_ref();
             let version = neg.map_or(0, |n| n.interface_version);
@@ -461,7 +461,7 @@ impl VkHw {
             let dev = match DeviceFns::load(|name| (inst.get_device_proc_addr)(device, name.as_ptr())) {
                 Ok(d) => d,
                 Err(e) => {
-                    // Sem as funções não há como destruir pelo device: só a instância.
+                    // Without the functions the device can't be destroyed: only the instance.
                     return Err(fail(e));
                 }
             };
@@ -557,11 +557,11 @@ impl VkHw {
         }
     }
 
-    /// Larga a swapchain e a superfície (Surface sumiu ou trocou).
+    /// Drops the swapchain and the surface (Surface went away or changed).
     pub fn drop_window(&mut self) {
         let Some(sw) = self.swap.take() else { return };
         self.shared.idle();
-        // SAFETY: objetos criados em `ensure_swapchain`, sem uso na GPU (idle).
+        // SAFETY: objects created in `ensure_swapchain`, not in use on the GPU (idle).
         unsafe {
             let (dev, device) = (&self.shared.dev, self.shared.device);
             for &s in &sw.done {
@@ -572,17 +572,17 @@ impl VkHw {
         }
     }
 
-    /// Swapchain da janela `win`, do tamanho dela (ou do frame, na captura).
+    /// Swapchain for window `win`, at its size (or the frame's, when capturing).
     fn ensure_swapchain(&mut self, win: &Window, w: u32, h: u32) -> bool {
         let native = win.native();
         let capture = win.capture();
         if let Some(sw) = &self.swap {
-            // Tamanho que a swapchain devia ter agora: o do frame na captura,
-            // o da janela na tela.
+            // Size the swapchain should have now: the frame's when capturing,
+            // the window's on screen.
             let want = if capture {
                 VkExtent2D { width: w, height: h }
             } else {
-                // SAFETY: janela viva (lock dela com o chamador).
+                // SAFETY: live window (the caller holds its lock).
                 unsafe {
                     VkExtent2D {
                         width: ANativeWindow_getWidth(native).max(1) as u32,
@@ -610,7 +610,7 @@ impl VkHw {
 
     fn create_swapchain(&mut self, native: *mut ANativeWindow, capture: bool, w: u32, h: u32) -> Result<(), String> {
         let (inst, dev, device) = (&self.inst, &self.shared.dev, self.shared.device);
-        // SAFETY: janela viva (o chamador segura o lock dela); objetos do nosso device.
+        // SAFETY: live window (the caller holds its lock); objects of our device.
         unsafe {
             let surface = match &self.swap {
                 Some(sw) => sw.surface,
@@ -652,14 +652,14 @@ impl VkHw {
             let mut modes = vec![0u32; n as usize];
             (inst.get_surface_present_modes)(self.gpu, surface, &mut n, modes.as_mut_ptr());
             modes.truncate(n as usize);
-            // Na tela, MAILBOX: apresentar não espera a tela (como o intervalo
-            // 0 do EGL); o ritmo é do áudio. Na captura, FIFO: o ImageReader
-            // conta uma imagem por frame.
+            // On screen, MAILBOX: presenting doesn't wait for the display (like
+            // EGL's interval 0); the audio sets the pace. When capturing, FIFO:
+            // the ImageReader counts one image per frame.
             let present_mode =
                 if !capture && modes.contains(&PRESENT_MODE_MAILBOX) { PRESENT_MODE_MAILBOX } else { PRESENT_MODE_FIFO };
 
-            // Tamanho da janela na orientação atual, como a superfície EGL; o
-            // compositor gira se precisar (pre_transform IDENTITY).
+            // Window size in the current orientation, like the EGL surface; the
+            // compositor rotates if needed (pre_transform IDENTITY).
             let extent = if capture {
                 VkExtent2D { width: w, height: h }
             } else {
@@ -712,7 +712,7 @@ impl VkHw {
             };
             let mut swapchain = NULL_HANDLE;
             let r = (dev.create_swapchain)(device, &info, core::ptr::null(), &mut swapchain);
-            // A antiga (se havia) sai de cena de qualquer jeito.
+            // The old one (if any) goes away either way.
             if let Some(sw) = self.swap.take() {
                 self.shared.idle();
                 for &s in &sw.done {
@@ -755,8 +755,8 @@ impl VkHw {
         Ok(())
     }
 
-    /// Depois do retro_run, com frame novo de `w` x `h`: copia a imagem do
-    /// core pra janela e apresenta. Sem janela, só envia o que o core deixou.
+    /// After retro_run, with a new `w` x `h` frame: copies the core's image to
+    /// the window and presents. With no window, only submits what the core left.
     pub fn present(&mut self, frame: (u32, u32), window: Option<&Window>, view: crate::options::View) {
         let (w, h) = frame;
         let shown = match window {
@@ -768,13 +768,13 @@ impl VkHw {
         }
     }
 
-    /// Grava, envia e apresenta. false se não apresentou (nada foi enviado).
+    /// Records, submits and presents. false if it didn't present (nothing was submitted).
     fn draw(&mut self, w: u32, h: u32, capture: bool, view: crate::options::View) -> bool {
         let s = &*self.shared;
         let (dev, device) = (&s.dev, s.device);
         let i = s.index.load(Acquire) as usize;
         let Some(sw) = self.swap.as_mut() else { return false };
-        // SAFETY: objetos do nosso device; a fila só é usada com a trava.
+        // SAFETY: objects of our device; the queue is only used with the lock.
         unsafe {
             s.wait_index(i);
             let mut img = 0u32;
@@ -834,7 +834,7 @@ impl VkHw {
                 )
             };
 
-            // Fundo preto (as tarjas) na imagem da swapchain.
+            // Black background (the bars) on the swapchain image.
             pipeline(
                 STAGE_TRANSFER,
                 STAGE_TRANSFER,
@@ -844,8 +844,8 @@ impl VkHw {
             (dev.cmd_clear_color_image)(cmd, target, IMAGE_LAYOUT_TRANSFER_DST, &black, 1, &color);
 
             if let Some(src) = p.image {
-                // A imagem do core sai do layout dele pra cópia e volta depois.
-                // GENERAL serve pra cópia direto (e o core pode estar lendo).
+                // The core's image leaves its layout for the copy and goes back after.
+                // GENERAL works for the copy as is (and the core may be reading it).
                 let general = src.layout == IMAGE_LAYOUT_GENERAL;
                 let src_layout = if general { IMAGE_LAYOUT_GENERAL } else { IMAGE_LAYOUT_TRANSFER_SRC };
                 let foreign = src.src_family != QUEUE_FAMILY_IGNORED && src.src_family != self.family;
@@ -906,7 +906,7 @@ impl VkHw {
             );
             (dev.end_command_buffer)(cmd);
 
-            // Envio: comandos do core primeiro (set_command_buffers), depois o nosso.
+            // Submit: the core's commands first (set_command_buffers), then ours.
             let mut waits = vec![self.acquired[i]];
             if p.commands.is_empty() {
                 waits.append(&mut p.semaphores);
@@ -960,8 +960,8 @@ impl VkHw {
         true
     }
 
-    /// Sem tela: envia só os comandos e semáforos que o core deixou, com a
-    /// fence do índice, e avança o índice como num frame normal.
+    /// No screen: submits only the commands and semaphores the core left, with
+    /// the index's fence, and advances the index as in a normal frame.
     fn submit_core_only(&mut self) {
         let s = &*self.shared;
         let mut p = lock(&s.pending);
@@ -974,7 +974,7 @@ impl VkHw {
         let signals: Vec<VkSemaphore> = p.signal.take().into_iter().collect();
         p.semaphores.clear();
         drop(p);
-        // SAFETY: objetos do nosso device; fila travada no envio.
+        // SAFETY: objects of our device; queue locked for the submit.
         unsafe {
             s.wait_index(i);
             let _guard = lock(&s.fence_guard);
@@ -1000,21 +1000,21 @@ impl VkHw {
         s.index.store(((i + 1) % SYNC) as u32, Release);
     }
 
-    /// Chama o context_destroy do core. Antes do retro_unload_game.
+    /// Calls the core's context_destroy. Before retro_unload_game.
     pub fn context_destroy(&self) {
         if let Some(destroy) = self.cb.context_destroy {
-            // SAFETY: callback do core, com o device vivo.
+            // SAFETY: the core's callback, with the device alive.
             unsafe { destroy() };
         }
     }
 
-    /// Fim da sessão: apaga tudo, inclusive o device que o core criou.
+    /// End of the session: destroys everything, including the device the core created.
     pub fn destroy(mut self) {
         self.drop_window();
         self.shared.idle();
         INTERFACE.store(core::ptr::null_mut(), Release);
         let (dev, device) = (&self.shared.dev, self.shared.device);
-        // SAFETY: GPU parada; objetos criados em `new`.
+        // SAFETY: GPU idle; objects created in `new`.
         unsafe {
             (dev.destroy_command_pool)(device, self.pool, core::ptr::null());
             for i in 0..SYNC {
@@ -1031,12 +1031,12 @@ impl VkHw {
     }
 }
 
-/// Device sem negociação: a primeira família com gráficos, uma fila, a swapchain.
+/// Device without negotiation: the first family with graphics, one queue, the swapchain.
 ///
 /// # Safety
-/// `gpu` da instância de `inst`.
+/// `gpu` from the instance of `inst`.
 unsafe fn create_plain_device(inst: &InstanceFns, gpu: VkPhysicalDevice) -> Result<RetroVulkanContext, String> {
-    // SAFETY: consultas e criação na ordem da especificação.
+    // SAFETY: queries and creation in spec order.
     unsafe {
         let mut n = 0u32;
         (inst.get_queue_family_properties)(gpu, &mut n, core::ptr::null_mut());
@@ -1077,12 +1077,12 @@ unsafe fn create_plain_device(inst: &InstanceFns, gpu: VkPhysicalDevice) -> Resu
     }
 }
 
-/// vkDestroyInstance sem a tabela (quando ela não carregou).
+/// vkDestroyInstance without the table (when it didn't load).
 ///
 /// # Safety
-/// `instance` criada por este loader.
+/// `instance` created by this loader.
 unsafe fn destroy_instance_raw(gipa: PFN_vkGetInstanceProcAddr, instance: VkInstance) {
-    // SAFETY: ver acima.
+    // SAFETY: see above.
     unsafe {
         if let Some(f) = gipa(instance, c"vkDestroyInstance".as_ptr()) {
             let f: unsafe extern "system" fn(VkInstance, *const c_void) = core::mem::transmute(f);

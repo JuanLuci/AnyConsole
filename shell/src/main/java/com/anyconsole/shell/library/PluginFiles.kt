@@ -8,12 +8,12 @@ import com.anyconsole.core.CoreFilesBridge
 import java.io.FileNotFoundException
 
 /**
- * Os arquivos de um plugin de core (`system`, `saves`), pelo [CoreFilesBridge]
- * dele. Caminhos relativos à pasta do plugin ("saves/jogo.srm").
+ * The files of a core plugin (`system`, `saves`), through its
+ * [CoreFilesBridge]. Paths relative to the plugin's folder ("saves/game.srm").
  */
 object PluginFiles {
 
-    /** Um arquivo: caminho relativo e tamanho. */
+    /** A file: relative path and size. */
     data class Entry(val path: String, val size: Long)
 
     private fun uri(pkg: String, id: String, children: Boolean = false): Uri =
@@ -22,7 +22,7 @@ object PluginFiles {
 
     private fun id(path: String) = if (path.isEmpty()) AppFilesProvider.ROOT_ID else "${AppFilesProvider.ROOT_ID}/$path"
 
-    /** Os arquivos dentro de [dir], em todas as subpastas. Vazio se o plugin não responde. */
+    /** The files inside [dir], in all subfolders. Empty if the plugin doesn't respond. */
     fun list(context: Context, pkg: String, dir: String): List<Entry> {
         val out = ArrayList<Entry>()
         fun walk(path: String) {
@@ -44,7 +44,7 @@ object PluginFiles {
         context.contentResolver.openInputStream(uri(pkg, id(path)))?.use { it.readBytes() }
     }.getOrNull()
 
-    /** Grava [bytes] em [path], criando as pastas que faltam. */
+    /** Writes [bytes] to [path], creating any missing folders. */
     fun write(context: Context, pkg: String, path: String, bytes: ByteArray) {
         val resolver = context.contentResolver
         var dir = AppFilesProvider.ROOT_ID
@@ -66,7 +66,7 @@ object PluginFiles {
             }
         }
         val file = "$dir/${path.substringAfterLast('/')}"
-        // "wt": o ParcelFileDescriptor do bridge cria o arquivo e zera o que havia.
+        // "wt": the bridge's ParcelFileDescriptor creates the file and truncates what was there.
         resolver.openOutputStream(uri(pkg, file), "wt")?.use { it.write(bytes) }
             ?: throw FileNotFoundException("não deu pra gravar $file")
     }

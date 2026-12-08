@@ -1,24 +1,24 @@
 # libretro-host
 
-Biblioteca Android (MIT) que transforma qualquer core [libretro](https://www.libretro.com)
-num plugin do AnyConsole. O trabalho fica no adaptador nativo
-[`runtime/retro`](../runtime/retro) (Rust); aqui só há a ponte JNI e o
-`LibretroCoreService`, que implementa o `ICore`.
+Android library (MIT) that turns any [libretro](https://www.libretro.com) core
+into an AnyConsole plugin. The work lives in the native adapter
+[`runtime/retro`](../runtime/retro) (Rust); here there is only the JNI bridge and
+`LibretroCoreService`, which implements `ICore`.
 
-Um plugin libretro é:
+A libretro plugin is:
 
-1. um módulo de app que depende de `:libretro-host`;
-2. o `.so` do core em `src/main/jniLibs/arm64-v8a/` (com prefixo `lib`);
-3. uma subclasse de `LibretroCoreService` dizendo o nome do `.so`;
-4. o serviço declarado no manifesto com a action `com.anyconsole.CORE`.
+1. an app module that depends on `:libretro-host`;
+2. the core's `.so` in `src/main/jniLibs/arm64-v8a/` (with the `lib` prefix);
+3. a subclass of `LibretroCoreService` giving the name of the `.so`;
+4. the service declared in the manifest with the action `com.anyconsole.CORE`.
 
-Exemplo completo: [`cores/mgba`](../cores/mgba).
+Full example: [`cores/mgba`](../cores/mgba).
 
-O que o adaptador cobre hoje: vídeo por software (0RGB1555, RGB565, XRGB8888)
-direto na Surface do shell, áudio por AAudio no processo do core (a escrita
-bloqueante dita o ritmo da emulação), input pela shared memory do
-`anyconsole-ipc` (RetroPad e analógicos), save de bateria em
-`files/saves/<core>-<id da ROM>.srm` e save states pelo `ICore`.
+What the adapter covers today: software video (0RGB1555, RGB565, XRGB8888)
+straight to the shell's Surface, audio through AAudio in the core's process (the
+blocking write sets the emulation pace), input through the `anyconsole-ipc`
+shared memory (RetroPad and analog sticks), battery saves in
+`files/saves/<core>-<ROM id>.srm` and save states through `ICore`.
 
-Ainda não: opções de core, renderização por hardware (OpenGL/Vulkan), cheats,
-mais de um jogo por processo.
+Not yet: core options, hardware rendering (OpenGL/Vulkan), cheats,
+more than one game per process.

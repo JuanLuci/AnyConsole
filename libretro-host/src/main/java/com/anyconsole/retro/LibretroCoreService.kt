@@ -18,8 +18,8 @@ import com.anyconsole.core.ICore
 import java.io.File
 
 /**
- * Base de um plugin que roda um core libretro. O plugin só precisa dizer qual
- * .so carregar e declarar o serviço no manifesto (ver cores/mgba):
+ * Base for a plugin that runs a libretro core. The plugin only has to say which
+ * .so to load and declare the service in the manifest (see cores/mgba):
  *
  * ```
  * class MgbaCoreService : LibretroCoreService() {
@@ -27,70 +27,70 @@ import java.io.File
  * }
  * ```
  *
- * O resto vem do `<meta-data>` do serviço: opções com valor nosso
- * ([ICore.META_OPTIONS]) e variáveis de ambiente ([ICore.META_ENV]). O mesmo
- * manifesto vira o `core.json` do pacote baixado pela versão GitHub
- * (tools/package-cores.ps1), então os dois caminhos rodam o core igual.
+ * The rest comes from the service's `<meta-data>`: options with our own value
+ * ([ICore.META_OPTIONS]) and environment variables ([ICore.META_ENV]). The same
+ * manifest becomes the `core.json` of the package downloaded by the GitHub build
+ * (tools/package-cores.ps1), so both paths run the core the same way.
  *
- * Vídeo, áudio, input e saves ficam no adaptador nativo (runtime/retro). Cada
- * plugin roda no próprio processo, que é encerrado no fim da sessão: cores
- * libretro não são confiáveis pra reiniciar dentro do mesmo processo.
+ * Video, audio, input and saves live in the native adapter (runtime/retro). Each
+ * plugin runs in its own process, which is killed at the end of the session:
+ * libretro cores cannot be trusted to restart inside the same process.
  */
 abstract class LibretroCoreService : Service() {
 
-    /** O core: nome do .so dentro do APK (ex.: "libmgba_libretro.so") ou caminho absoluto. */
+    /** The core: name of the .so inside the APK (e.g. "libmgba_libretro.so") or an absolute path. */
     protected abstract val coreLibrary: String
 
-    /** BIOS e arquivos de sistema que o usuário fornecer. */
+    /** BIOS and system files the user provides. */
     protected open val systemDir: File get() = File(filesDir, "system")
 
-    /** Saves de bateria (.srm). */
+    /** Battery saves (.srm). */
     protected open val saveDir: File get() = File(filesDir, "saves")
 
     /**
-     * Opções libretro com valor nosso, aplicadas antes do load quando o
-     * shell não mandou outro valor pra mesma chave. Ex.: o Nestopia liga o
-     * filtro NTSC por padrão, que borra a imagem e pesa no celular. Por
-     * padrão vêm do [ICore.META_OPTIONS] do serviço.
+     * libretro options with our own value, applied before the load when the
+     * shell did not send another value for the same key. E.g. Nestopia turns on
+     * the NTSC filter by default, which blurs the image and is heavy on the phone. By
+     * default they come from the service's [ICore.META_OPTIONS].
      */
     protected open val defaultOptions: Map<String, String> get() = parsePairs(serviceMeta?.getString(ICore.META_OPTIONS))
 
-    /** Variáveis de ambiente antes do load; por padrão do [ICore.META_ENV] do serviço. */
+    /** Environment variables before the load; by default from the service's [ICore.META_ENV]. */
     protected open val environment: Map<String, String> get() = parsePairs(serviceMeta?.getString(ICore.META_ENV))
 
     /**
-     * Arquivos de sistema que vêm no APK (não são BIOS: fontes, shaders,
-     * tabelas do próprio emulador), em `assets/system/`. Copiados pra
-     * [systemDir] antes do primeiro jogo e de novo quando o APK muda. Ex.: o
-     * Dolphin lê `dolphin-emu/Sys` e o PPSSPP lê `PPSSPP/` da pasta de sistema.
+     * System files that ship in the APK (not BIOS: fonts, shaders,
+     * the emulator's own tables), in `assets/system/`. Copied to
+     * [systemDir] before the first game and again when the APK changes. E.g.
+     * Dolphin reads `dolphin-emu/Sys` and PPSSPP reads `PPSSPP/` from the system folder.
      */
     protected open val hasSystemAssets: Boolean get() = false
 
     /**
-     * Chave `anyconsole.*` que o adaptador não conhece. Devolve true se tratou
-     * (aí ela não vai pro core). Ex.: o serviço do shell escolhe o core por aqui.
+     * An `anyconsole.*` key the adapter does not know. Returns true if handled
+     * (then it does not go to the core). E.g. the shell's service picks the core through here.
      */
     protected open fun onShellOption(key: String, value: String): Boolean = false
 
-    /** Prepara a pasta de sistema antes do load. */
+    /** Prepares the system folder before the load. */
     protected open fun prepareSystem() {
         if (hasSystemAssets) copySystemAssets()
     }
 
-    /** Chaves que o shell já definiu nesta sessão (ganham dos padrões). */
+    /** Keys the shell already set in this session (they win over the defaults). */
     private val shellOptions = java.util.Collections.synchronizedSet(HashSet<String>())
 
     /**
-     * Só em build debuggable: caminho de outro core .so (nos arquivos deste
-     * app) pra carregar no lugar de [coreLibrary]. Serve pra testar um core
-     * novo sem instalar outro APK. Ver tools/headless/README.md.
+     * Debuggable builds only: path to another core .so (in this app's
+     * files) to load instead of [coreLibrary]. Used to test a new core
+     * without installing another APK. See tools/headless/README.md.
      */
     @Volatile private var debugCore: String? = null
 
     private val debuggable: Boolean
         get() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
 
-    /** O `<meta-data>` deste serviço no manifesto. */
+    /** This service's `<meta-data>` in the manifest. */
     private val serviceMeta: Bundle? by lazy {
         val component = ComponentName(this, javaClass)
         runCatching {
@@ -103,7 +103,7 @@ abstract class LibretroCoreService : Service() {
         }.getOrNull()?.metaData
     }
 
-    /** Só o shell do AnyConsole pode chamar (o Service é exportado). */
+    /** Only the AnyConsole shell may call (the Service is exported). */
     private val caller by lazy { CallerCheck(this) }
 
     private val binder = object : ICore.Stub() {
@@ -195,7 +195,7 @@ abstract class LibretroCoreService : Service() {
 
         override fun setCheats(codes: Array<out String?>?): Boolean {
             caller.enforce()
-            // Uma por linha: um código com quebra de linha viraria dois.
+            // One per line: a code with a line break would turn into two.
             val lines = codes.orEmpty().filterNotNull().map { it.replace('\n', '+').replace('\r', ' ') }
             return RetroNative.setCheats(lines.joinToString("\n"))
         }
@@ -241,14 +241,14 @@ abstract class LibretroCoreService : Service() {
         }
     }
 
-    /** A Surface que o nativo está usando (cópia deste processo, vinda pelo binder). */
+    /** The Surface the native side is using (this process's copy, received through the binder). */
     private var currentSurface: Surface? = null
 
     /**
-     * Troca a Surface e solta a anterior na hora. Cada setSurface chega como
-     * um objeto novo; o anterior continua conectado à fila de buffers até o
-     * GC finalizá-lo, e enquanto isso o lock da CPU na nova falha ("already
-     * connected"): a imagem congelava uns 20 s depois de pausar pelo menu.
+     * Swaps the Surface and releases the previous one right away. Each setSurface arrives as
+     * a new object; the previous one stays connected to the buffer queue until the
+     * GC finalizes it, and meanwhile the CPU lock on the new one fails ("already
+     * connected"): the image froze about 20 s after pausing from the menu.
      */
     @Synchronized
     private fun replaceSurface(surface: Surface?) {
@@ -258,7 +258,7 @@ abstract class LibretroCoreService : Service() {
         if (old !== surface) old?.release()
     }
 
-    /** Copia `assets/system/` pra [systemDir] se o APK mudou desde a última cópia. */
+    /** Copies `assets/system/` to [systemDir] if the APK changed since the last copy. */
     private fun copySystemAssets() {
         val stamp = File(systemDir, ".anyconsole-assets")
         @Suppress("DEPRECATION")
@@ -267,7 +267,7 @@ abstract class LibretroCoreService : Service() {
         fun copy(asset: String, to: File) {
             val children = assets.list(asset).orEmpty()
             if (children.isEmpty()) {
-                // Pasta vazia ou arquivo: list() não diferencia; abrir resolve.
+                // Empty folder or file: list() can't tell them apart; opening settles it.
                 runCatching {
                     assets.open(asset).use { input ->
                         to.parentFile?.mkdirs()
@@ -299,7 +299,7 @@ abstract class LibretroCoreService : Service() {
     companion object {
         private const val OPTION_DEBUG_CORE = "anyconsole.debug.core"
 
-        /** "a=1;b=2" -> {a: 1, b: 2}. O valor pode ter "=". */
+        /** "a=1;b=2" -> {a: 1, b: 2}. The value may contain "=". */
         fun parsePairs(text: String?): Map<String, String> = text.orEmpty()
             .split(';')
             .map { it.trim() }

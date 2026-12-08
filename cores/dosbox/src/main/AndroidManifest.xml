@@ -3,7 +3,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Sem activity LAUNCHER: o core não aparece na gaveta, só no AnyConsole. -->
+    <!-- No LAUNCHER activity: the core does not show up in the app drawer, only in AnyConsole. -->
     <application android:label="AnyConsole DOSBox Pure">
         <service
             android:name=".DosboxPureCoreService"
@@ -18,7 +18,7 @@
             <meta-data
                 android:name="com.anyconsole.core.EXTENSIONS"
                 android:value="zip,dosz,exe,com,bat,conf" />
-            <!-- O DOSBox Pure monta a pasta do jogo como drive C: pelo sistema de arquivos normal, sem a VFS: a ROM (e os extras) vão copiados. -->
+            <!-- DOSBox Pure mounts the game folder as drive C: through the normal file system, without the VFS: the ROM (and the extras) are copied. -->
             <meta-data
                 android:name="com.anyconsole.core.OPTIONS"
                 android:value="anyconsole.copy_rom=on" />

@@ -61,9 +61,9 @@ import kotlin.math.roundToInt
 private enum class SettingsTab { GENERAL, CONTROLS, GAMES }
 
 /**
- * Opções do app, no menu inicial, em abas: Geral (tema, imagem, som),
- * Controles (na tela e físico) e Jogos (o que cada jogo muda por cima). O
- * que depende do core (opções dele, posição dos botões) fica no menu do jogo.
+ * App settings, in the start menu, in tabs: General (theme, video, audio),
+ * Controls (on-screen and physical) and Games (what each game changes on top).
+ * What depends on the core (its options, button positions) is in the game menu.
  */
 @Composable
 fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus: FocusRequester?) {
@@ -176,7 +176,7 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
         Modifier
             .fillMaxSize()
             .onPreviewKeyEvent { e ->
-                // Remapeando: a próxima tecla vai pro botão escolhido.
+                // Remapping: the next key goes to the chosen button.
                 val bit = capturing ?: return@onPreviewKeyEvent false
                 val code = e.nativeKeyEvent.keyCode
                 if (PadMapping.reserved(code)) return@onPreviewKeyEvent false
@@ -437,7 +437,7 @@ private fun LazyListScope.gameItems(games: List<Game>, settings: AppSettings, on
         return
     }
     item(key = "games/own") {
-        // Lido uma vez por visita à aba: a página do jogo volta pra cá recriando a lista.
+        // Read once per visit to the tab: the game page comes back here recreating the list.
         val context = LocalContext.current
         val own = remember { settings.gamesWithOverrides() + CoreOptionStore.gamesWithOptions(context) }
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -452,7 +452,7 @@ private fun LazyListScope.gameItems(games: List<Game>, settings: AppSettings, on
     }
 }
 
-/** O que um jogo muda: cada campo passa por Padrão e pelos valores. */
+/** What a game changes: each field cycles through Default and the values. */
 @Composable
 private fun GamePage(game: Game, onBack: () -> Unit, onMessage: (String) -> Unit, primaryFocus: FocusRequester?) {
     val context = LocalContext.current
@@ -539,12 +539,12 @@ private fun GamePage(game: Game, onBack: () -> Unit, onMessage: (String) -> Unit
     }
 }
 
-/** O valor do jogo, ou "Padrão (valor geral)". */
+/** The game's value, or "Default (general value)". */
 @Composable
 private fun <T : Any> value(v: T?, default: T, label: @Composable (T) -> String): String =
     if (v == null) stringResource(R.string.game_default_value, label(default)) else label(v)
 
-/** null (padrão) -> primeiro valor -> ... -> último -> null. */
+/** null (default) -> first value -> ... -> last -> null. */
 internal fun <T : Any> cycle(current: T?, values: List<T>): T? = when (current) {
     null -> values.first()
     values.last() -> null
@@ -601,7 +601,7 @@ private fun Hint(text: String) {
     Text(text, style = AcTheme.type.label, color = AcTheme.colors.textMuted, modifier = Modifier.widthIn(max = 720.dp))
 }
 
-/** Nome à esquerda; o valor é um botão (passa pro próximo, ou começa a captura). */
+/** Name on the left; the value is a button (cycles to the next one, or starts capture). */
 @Composable
 private fun Setting(label: String, value: String, detail: String? = null, onClick: () -> Unit) {
     Row(Modifier.widthIn(max = 720.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

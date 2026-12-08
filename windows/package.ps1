@@ -1,25 +1,25 @@
-﻿# Monta a pasta do AnyConsole pra Windows, pronta pra rodar ou zipar:
+﻿# Assembles the AnyConsole folder for Windows, ready to run or zip:
 #
 #   windows/shell/target/dist/AnyConsole/
-#     anyconsole.exe             o shell (iced)
-#     anyconsole-corehost.exe    o processo de core (um por jogo aberto)
-#     cores/*_libretro.dll       os cores achados nesta máquina
+#     anyconsole.exe             the shell (iced)
+#     anyconsole-corehost.exe    the core process (one per open game)
+#     cores/*_libretro.dll       the cores found on this machine
 #     LEIAME.txt
 #
-# e, se não passar -NoZip, windows/shell/target/dist/AnyConsole-windows-x64.zip.
+# and, unless -NoZip is passed, windows/shell/target/dist/AnyConsole-windows-x64.zip.
 #
-# Os cores vêm de windows/cores/mgba/bin (mGBA compilado aqui) e de
-# ../AnyConsole-deps/downloads/buildbot-win64 (buildbot do libretro). Nenhum
-# BIOS, chave ou ROM entra no pacote. Cores com licença não comercial
-# (snes9x, Genesis Plus GX, PicoDrive, FBNeo) ficam de fora mesmo se
-# estiverem nessas pastas.
+# The cores come from windows/cores/mgba/bin (mGBA built here) and from
+# ../AnyConsole-deps/downloads/buildbot-win64 (libretro buildbot). No
+# BIOS, key or ROM goes into the package. Cores with a non-commercial license
+# (snes9x, Genesis Plus GX, PicoDrive, FBNeo) are left out even if they're
+# in those folders.
 #
-# Uso:
+# Usage:
 #   powershell -ExecutionPolicy Bypass -File windows\package.ps1
-#   ... -Jobs 2        mais threads no cargo (padrão 1: a máquina tem pouca RAM)
-#   ... -NoBuild       só monta a pasta com o que já está compilado
-#   ... -NoCores       pacote sem DLLs de core
-#   ... -NoZip         não gera o .zip
+#   ... -Jobs 2        more cargo threads (default 1: the machine has little RAM)
+#   ... -NoBuild       only assemble the folder from what's already built
+#   ... -NoCores       package without core DLLs
+#   ... -NoZip         don't create the .zip
 
 param(
     [int]$Jobs = 1,
@@ -125,7 +125,7 @@ maioria GPL). O código-fonte está no repositório de cada um, em
 https://github.com/libretro e no site do emulador.
 "@
 Set-Content -Path (Join-Path $dist 'LEIAME.txt') -Value $readme -Encoding utf8
-# Sem um arquivo, a pasta vazia não entra no zip.
+# Without a file, the empty folder doesn't go into the zip.
 Set-Content -Path (Join-Path $dist 'emulators\LEIAME.txt') -Encoding utf8 -Value 'Ponha aqui a pasta de cada emulador externo (Cemu, RPCS3, shadPS4, Vita3K, xemu, Xenia Canary). Veja o LEIAME.txt do AnyConsole.'
 
 Write-Host "== pasta: $dist"

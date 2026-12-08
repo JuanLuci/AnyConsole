@@ -17,7 +17,7 @@ class PadMappingTest {
 
     @Test
     fun assignMovesTheKeyAndFreesTheOldOne() {
-        // Trocar A e B: X do controle vai pro A; o BUTTON_A antigo do A fica solto.
+        // Swapping A and B: the controller's X goes to A; A's old BUTTON_A is left unbound.
         val m = PadMapping.assigned(PadMapping.DEFAULT, ICore.BUTTON_A, KeyEvent.KEYCODE_BUTTON_X)
         assertEquals(ICore.BUTTON_A, m[KeyEvent.KEYCODE_BUTTON_X])
         assertNull(m[KeyEvent.KEYCODE_BUTTON_A])
@@ -31,7 +31,7 @@ class PadMappingTest {
         assertEquals(m, PadMapping.decode(PadMapping.encode(m)))
         assertNull(PadMapping.decode(null))
         assertEquals(emptyMap<Int, Int>(), PadMapping.decode(""))
-        // Lixo e bit que não é botão somem.
+        // Garbage and bits that aren't buttons are dropped.
         assertEquals(mapOf(66 to ICore.BUTTON_A), PadMapping.decode("66:16,x:1,7:3,9"))
     }
 
@@ -48,7 +48,7 @@ class PadMappingTest {
         assertTrue(!PadMapping.reserved(KeyEvent.KEYCODE_BUTTON_A))
     }
 
-    /** SharedPreferences em memória (só o que o [PadMapping] usa). */
+    /** In-memory SharedPreferences (only what [PadMapping] uses). */
     private class Prefs : android.content.SharedPreferences {
         val data = HashMap<String, String>()
         override fun getAll(): Map<String, *> = data
@@ -84,10 +84,10 @@ class PadMappingTest {
         m.assign(PadMapping.Scope.CONSOLE, ICore.BUTTON_A, KeyEvent.KEYCODE_SPACE)
         assertEquals(PadMapping.Scope.CONSOLE, m.scope())
         assertEquals(ICore.BUTTON_A, m.map()[KeyEvent.KEYCODE_SPACE])
-        // O geral não muda, e outro console não vê.
+        // The general one doesn't change, and another console doesn't see it.
         assertEquals(PadMapping.DEFAULT, m.map(PadMapping.Scope.ALL))
         assertEquals(PadMapping.DEFAULT, PadMapping(prefs, "nes", "outro").map())
-        // O jogo parte do console.
+        // The game starts from the console's.
         m.assign(PadMapping.Scope.GAME, ICore.BUTTON_B, KeyEvent.KEYCODE_ENTER)
         assertEquals(ICore.BUTTON_A, m.map()[KeyEvent.KEYCODE_SPACE])
         assertEquals(ICore.BUTTON_B, m.map()[KeyEvent.KEYCODE_ENTER])
@@ -95,7 +95,7 @@ class PadMappingTest {
         m.reset(PadMapping.Scope.GAME)
         assertEquals(PadMapping.Scope.CONSOLE, m.scope())
         assertNull(m.map()[KeyEvent.KEYCODE_ENTER])
-        // Sem console nem jogo, só o geral.
+        // With no console or game, only the general one.
         assertEquals(listOf(PadMapping.Scope.ALL), PadMapping(prefs).scopes())
     }
 }

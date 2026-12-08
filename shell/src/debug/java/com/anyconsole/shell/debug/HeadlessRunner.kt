@@ -31,36 +31,36 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Roda um jogo sem tela e sem som, pra testes automáticos (só em debug).
+ * Runs a game with no screen and no sound, for automated tests (debug only).
  *
- * Faz o papel do shell: acha o core, conecta, entrega a ROM e o canal de
- * input, e põe um ImageReader no lugar da Surface da tela. Conta os frames
- * que chegam, aplica um roteiro de botões e salva os frames pedidos em PNG.
- * Nada aparece na tela do aparelho e o core roda com áudio desligado, então
- * dá pra testar com o celular bloqueado no bolso.
+ * Plays the shell's role: finds the core, connects, hands over the ROM and the
+ * input channel, and puts an ImageReader in place of the screen's Surface. Counts
+ * the frames that arrive, applies a button script and saves the requested frames
+ * as PNG. Nothing shows on the device screen and the core runs with audio off, so
+ * you can test with the phone locked in your pocket.
  *
  *     adb shell am instrument -w -r \
  *       -e rom headless/roms/teste.gba -e frames 300 \
  *       -e input "60:+B,120:-B" -e dump "59,119,299" -e out teste \
  *       com.anyconsole/com.anyconsole.shell.debug.HeadlessRunner
  *
- * Argumentos (todos opcionais menos rom):
- * - rom: caminho relativo a files/ (ou absoluto, se o app puder ler);
- * - core: "pacote/serviço" ou "runtime/<id>/<console>" pra core baixado (padrão: escolhido pela extensão, como na biblioteca);
- * - install: pacote de core (versão GitHub) pra instalar antes: .zip nos arquivos do app ou endereço do catalog.json;
- * - frames: quantos frames rodar (padrão 300);
- * - input: "frame:+BOTÃO" / "frame:-BOTÃO" separados por vírgula; botões como
- *   em ICore (A, B, X, Y, UP, DOWN, LEFT, RIGHT, L1, R1, L2, R2, L3, R3,
+ * Arguments (all optional except rom):
+ * - rom: path relative to files/ (or absolute, if the app can read it);
+ * - core: "package/service" or "runtime/<id>/<console>" for a downloaded core (default: picked by extension, as in the library);
+ * - install: core package (GitHub build) to install first: a .zip in the app's files or the address of a catalog.json;
+ * - frames: how many frames to run (default 300);
+ * - input: "frame:+BUTTON" / "frame:-BUTTON" separated by commas; buttons as
+ *   in ICore (A, B, X, Y, UP, DOWN, LEFT, RIGHT, L1, R1, L2, R2, L3, R3,
  *   START, SELECT);
- * - dump: frames a salvar, separados por vírgula (o último sempre é salvo);
- * - out: subpasta de files/headless/ pros PNGs (padrão "run");
- * - ref: PNG de referência (relativo a files/) comparado ao último frame;
- * - tolerance: diferença aceita por canal na comparação (padrão 8);
- * - throttle: "on" roda em velocidade real (padrão "off", o mais rápido possível);
- * - options: opções do core, "chave=valor|chave=valor".
+ * - dump: frames to save, separated by commas (the last one is always saved);
+ * - out: subfolder of files/headless/ for the PNGs (default "run");
+ * - ref: reference PNG (relative to files/) compared to the last frame;
+ * - tolerance: accepted difference per channel in the comparison (default 8);
+ * - throttle: "on" runs at real speed (default "off", as fast as possible);
+ * - options: core options, "key=value|key=value".
  *
- * O resultado sai no bundle final do am instrument (chaves "summary",
- * "frames", "mismatch") e em files/headless/<out>/summary.txt.
+ * The result comes out in the am instrument final bundle (keys "summary",
+ * "frames", "mismatch") and in files/headless/<out>/summary.txt.
  */
 class HeadlessRunner : Instrumentation() {
 
@@ -100,14 +100,14 @@ class HeadlessRunner : Instrumentation() {
             mkdirs()
         }
 
-        // Pacote de core (versão GitHub) pra instalar antes: um .zip nos arquivos
-        // do app ou o endereço de um catálogo (instala todos os cores dele).
+        // Core package (GitHub build) to install first: a .zip in the app's
+        // files or the address of a catalog (installs all of its cores).
         args.getString("install")?.let { install(context, it) }
 
         val core = pickCore(context, rom.name)
         log("core ${core.id} pra ${rom.name}, $totalFrames frames")
 
-        // Conecta no core.
+        // Connects to the core.
         val connected = CountDownLatch(1)
         var binder: ICore? = null
         val connection = object : ServiceConnection {
@@ -138,7 +138,7 @@ class HeadlessRunner : Instrumentation() {
 
             val input = checkNotNull(InputChannel.create()) { "não consegui criar o canal de input" }
             input.fileDescriptor().use { c.setInputChannel(it) }
-            // -e extra "a.bin,b.bin": outros arquivos do jogo, na mesma pasta da ROM.
+            // -e extra "a.bin,b.bin": other game files, in the same folder as the ROM.
             val extras = args.getString("extra").orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
             if (extras.isNotEmpty()) check(version >= 3) { "core com API $version não aceita arquivos extras (precisa de 3)" }
             for (name in extras) {
@@ -148,7 +148,7 @@ class HeadlessRunner : Instrumentation() {
             }
             ParcelFileDescriptor.open(rom, ParcelFileDescriptor.MODE_READ_ONLY).use { c.loadGame(it) }
 
-            // -e state "120:save,300:load": save state como o menu do jogo faz.
+            // -e state "120:save,300:load": save state the way the game menu does.
             val stateSteps = args.getString("state").orEmpty().split(',').map { it.trim() }.filter { ':' in it }
                 .associate { it.substringBefore(':').toInt() to it.substringAfter(':') }
             val stateThread = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -157,12 +157,12 @@ class HeadlessRunner : Instrumentation() {
 
             val frames = AtomicInteger(0)
             val done = CountDownLatch(1)
-            // Quando cada frame chegou, pra achar travadas (intervalos longos).
+            // When each frame arrived, to find stalls (long intervals).
             val arrivals = LongArray(totalFrames + 1)
             var buttons = 0
             var last: Bitmap? = null
             val thread = HandlerThread("headless-frames").apply { start() }
-            // Tamanho nominal: em modo captura o core ajusta o buffer ao frame.
+            // Nominal size: in capture mode the core fits the buffer to the frame.
             val reader = ImageReader.newInstance(256, 256, PixelFormat.RGBX_8888, 4)
             reader.setOnImageAvailableListener({ r ->
                 val image = r.acquireNextImage() ?: return@setOnImageAvailableListener
@@ -170,13 +170,13 @@ class HeadlessRunner : Instrumentation() {
                     val n = frames.getAndIncrement()
                     if (n <= totalFrames) arrivals[n] = SystemClock.elapsedRealtime()
                     stateSteps[n]?.let { step ->
-                        // Noutra thread: o core espera esta fila andar pra soltar a Surface.
+                        // On another thread: the core waits for this queue to move to release the Surface.
                         stateThread.execute {
                             val t0 = SystemClock.elapsedRealtime()
                             c.setSurface(null)
                             log("setSurface(null) no frame $n: ${SystemClock.elapsedRealtime() - t0} ms")
                             when (step) {
-                                // Fica num arquivo, pra outra corrida carregar (como reabrir o app).
+                                // Kept in a file, so another run can load it (like reopening the app).
                                 "save" -> {
                                     val ok = SaveStates.writeState(c, version, stateFile)
                                     log("estado salvo no frame $n: ${if (ok) stateFile.length() else "falhou"} bytes")
@@ -229,11 +229,11 @@ class HeadlessRunner : Instrumentation() {
                 result.putInt("mismatch", diff)
             }
             if (!ok) summary.append("TIMEOUT: só chegaram $count frames\n")
-            // Os maiores intervalos entre frames (travadas).
+            // The longest intervals between frames (stalls).
             (1 until minOf(count, totalFrames)).map { it to arrivals[it] - arrivals[it - 1] }
                 .sortedByDescending { it.second }.take(6)
                 .forEach { (n, ms) -> summary.append("intervalo antes do frame $n: $ms ms\n") }
-            // Opções que o core declarou (API 5), pra conferir o menu de opções sem tela.
+            // Options the core declared (API 5), to check the options menu without a screen.
             if (version >= 5) File(outDir, "options.json").writeText(c.options)
             File(outDir, "summary.txt").writeText(summary.toString())
             result.putInt("frames", count)
@@ -292,8 +292,8 @@ class HeadlessRunner : Instrumentation() {
     }
 
     /**
-     * Pixels que diferem mais que [tolerance] em algum canal. A tolerância
-     * cobre a conversão de cor do core (ex.: 15 bits -> RGB565 -> 8 bits).
+     * Pixels that differ by more than [tolerance] in some channel. The tolerance
+     * covers the core's color conversion (e.g. 15 bits -> RGB565 -> 8 bits).
      */
     private fun countDiff(a: Bitmap, b: Bitmap, tolerance: Int): Int {
         if (a.width != b.width || a.height != b.height) return a.width * a.height

@@ -1,21 +1,21 @@
 // SPDX-License-Identifier: MIT
-//! Callback `environment` do libretro, comum às sessões do Android (`host.rs`)
-//! e do Windows (`anyconsole-winhost`, `session.rs`), e o estado que ele
-//! consulta.
+//! The libretro `environment` callback, shared by the Android (`host.rs`) and
+//! Windows (`anyconsole-winhost`, `session.rs`) sessions, and the state it
+//! looks up.
 //!
-//! Aqui fica só o que não depende de plataforma: opções do core
-//! (SET_VARIABLES / GET_VARIABLE, ver `options.rs`), log do core
-//! (GET_LOG_INTERFACE, pelo shim em `csrc/log.c`), pastas de sistema e de
-//! saves, a interface de arquivos (GET_VFS_INTERFACE, ver `vfs.rs`) e os
-//! comandos informativos. O que é da plataforma entra por fora:
-//! o formato de pixel fica no estado da sessão, que passa o atômico dela pra
-//! [`environment`], o log vai pra função registrada com [`set_logger`] e a
-//! renderização por hardware (SET_HW_RENDER / GET_PREFERRED_HW_RENDER) vai
-//! pro [`HwHook`] registrado com [`set_hw_hook`]: o contexto (WGL no Windows,
-//! EGL no Android) é de cada plataforma.
+//! Only what is platform independent lives here: core options
+//! (SET_VARIABLES / GET_VARIABLE, see `options.rs`), core log
+//! (GET_LOG_INTERFACE, through the shim in `csrc/log.c`), system and saves
+//! folders, the file interface (GET_VFS_INTERFACE, see `vfs.rs`) and the
+//! informational commands. Platform-specific parts come in from outside:
+//! the pixel format lives in the session state, which passes its atomic to
+//! [`environment`], the log goes to the function registered with [`set_logger`]
+//! and hardware rendering (SET_HW_RENDER / GET_PREFERRED_HW_RENDER) goes to the
+//! [`HwHook`] registered with [`set_hw_hook`]: the context (WGL on Windows,
+//! EGL on Android) belongs to each platform.
 //!
-//! Callbacks libretro não recebem ponteiro de contexto, então o estado vive em
-//! estáticos. Nas duas plataformas um processo roda um core por vez.
+//! libretro callbacks get no context pointer, so the state lives in statics.
+//! On both platforms a process runs one core at a time.
 
 use core::ffi::{CStr, c_char, c_int, c_uint, c_void};
 use std::ffi::CString;
@@ -26,35 +26,35 @@ use crate::options::Options;
 use crate::retro::*;
 use crate::vfs;
 
-/// Opções do shell e variáveis do core. Ver `options.rs`.
+/// Shell options and core variables. See `options.rs`.
 static OPTIONS: Mutex<Option<Options>> = Mutex::new(None);
-/// (pasta de sistema/BIOS, pasta de saves). Ponteiros entregues ao core
-/// precisam viver pra sempre.
+/// (system/BIOS folder, saves folder). Pointers handed to the core
+/// must live forever.
 static DIRS: OnceLock<(CString, CString)> = OnceLock::new();
 static LOGGER: OnceLock<fn(Level, &str)> = OnceLock::new();
 static HW_HOOK: Mutex<Option<HwHook>> = Mutex::new(None);
-/// Frame que roda sem aparecer (run-ahead): o vídeo dele é descartado.
+/// Frame that runs without being shown (run-ahead): its video is dropped.
 pub static FRAME_HIDDEN: AtomicBool = AtomicBool::new(false);
-/// Frame sem som (acelerado, câmera lenta, voltando no tempo, run-ahead).
+/// Frame without sound (fast forward, slow motion, rewinding, run-ahead).
 pub static FRAME_QUIET: AtomicBool = AtomicBool::new(false);
 
-/// Troca de disco do core (SET_DISK_CONTROL_(EXT_)INTERFACE).
+/// The core's disk swapping (SET_DISK_CONTROL_(EXT_)INTERFACE).
 static DISK: Mutex<Option<DiskControl>> = Mutex::new(None);
 
-/// A interface de troca de disco que o core entregou.
+/// The disk swapping interface the core handed over.
 pub fn disk_control() -> Option<DiskControl> {
     *DISK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Vibração pedida pelo core, por porta: (forte << 16) | fraca.
+/// Rumble requested by the core, per port: (strong << 16) | weak.
 static RUMBLE: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
-/// O core pediu a interface de vibração (GET_RUMBLE_INTERFACE).
+/// The core asked for the rumble interface (GET_RUMBLE_INTERFACE).
 static RUMBLE_USED: AtomicBool = AtomicBool::new(false);
 
 unsafe extern "C" fn set_rumble_state(port: c_uint, effect: c_uint, strength: u16) -> bool {
     let Some(slot) = RUMBLE.get(port as usize) else { return false };
     let (shift, keep) = if effect == 0 { (16, 0x0000_FFFF) } else { (0, 0xFFFF_0000) };
-    // Laço de troca em vez de fetch_update: o nome dele muda entre versões do Rust.
+    // Exchange loop instead of fetch_update: its name changes between Rust versions.
     let mut v = slot.load(Relaxed);
     while let Err(now) = slot.compare_exchange_weak(v, (v & keep) | (u32::from(strength) << shift), Relaxed, Relaxed) {
         v = now;
@@ -62,7 +62,7 @@ unsafe extern "C" fn set_rumble_state(port: c_uint, effect: c_uint, strength: u1
     true
 }
 
-/// Vibração da porta agora, (forte << 16) | fraca; None se o core não vibra.
+/// The port's rumble right now, (strong << 16) | weak; None if the core doesn't rumble.
 pub fn rumble(port: usize) -> Option<u32> {
     if !RUMBLE_USED.load(Relaxed) {
         return None;
@@ -70,7 +70,7 @@ pub fn rumble(port: usize) -> Option<u32> {
     RUMBLE.get(port).map(|r| r.load(Relaxed))
 }
 
-/// Jogo novo: o core entrega as interfaces (vibração, discos) de novo se quiser.
+/// New game: the core hands over the interfaces (rumble, disks) again if it wants.
 pub fn reset_session_interfaces() {
     *DISK.lock().unwrap_or_else(|e| e.into_inner()) = None;
     RUMBLE_USED.store(false, Relaxed);
@@ -79,38 +79,38 @@ pub fn reset_session_interfaces() {
     }
 }
 
-/// Quem atende a renderização por hardware na plataforma.
+/// Whoever handles hardware rendering on the platform.
 #[derive(Clone, Copy, Debug)]
 pub struct HwHook {
-    /// Resposta do GET_PREFERRED_HW_RENDER (um `HW_CONTEXT_*`).
+    /// Answer to GET_PREFERRED_HW_RENDER (an `HW_CONTEXT_*`).
     pub preferred: u32,
-    /// SET_HW_RENDER: aceita ou recusa o pedido do core. Se aceitar, preenche
-    /// `get_current_framebuffer` e `get_proc_address` e guarda uma cópia; o
-    /// contexto é criado depois do retro_load_game, como libretro.h pede.
+    /// SET_HW_RENDER: accepts or refuses the core's request. If it accepts, fills
+    /// in `get_current_framebuffer` and `get_proc_address` and keeps a copy; the
+    /// context is created after retro_load_game, as libretro.h asks.
     pub request: fn(&mut HwRenderCallback) -> bool,
-    /// Vulkan (libretro_vulkan.h), na plataforma que tem.
+    /// Vulkan (libretro_vulkan.h), on the platform that has it.
     pub vulkan: Option<VulkanHook>,
 }
 
-/// Os comandos do environment que só o Vulkan usa.
+/// The environment commands only Vulkan uses.
 #[derive(Clone, Copy, Debug)]
 pub struct VulkanHook {
-    /// GET_HW_RENDER_INTERFACE: a interface da sessão atual (NULL sem sessão).
+    /// GET_HW_RENDER_INTERFACE: the current session's interface (NULL with no session).
     pub interface: fn() -> *const c_void,
-    /// SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE: guarda a do core.
+    /// SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE: keeps the core's.
     pub negotiation: unsafe fn(*const c_void) -> bool,
-    /// GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT: preenche a versão.
+    /// GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT: fills in the version.
     pub negotiation_support: unsafe fn(*mut c_void) -> bool,
 }
 
-/// Registra (ou tira, com None) quem atende a renderização por hardware. Sem
-/// registro, o core ouve "não" e fica no software.
+/// Registers (or removes, with None) whoever handles hardware rendering. With
+/// nothing registered, the core hears "no" and stays on software.
 pub fn set_hw_hook(hook: Option<HwHook>) {
     *HW_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = hook;
 }
 
-/// Quem guarda o mapa de memória do core (SET_MEMORY_MAPS); recebe o
-/// ponteiro do `retro_memory_map` (ou NULL) e copia o que precisar.
+/// Whoever keeps the core's memory map (SET_MEMORY_MAPS); gets the
+/// `retro_memory_map` pointer (or NULL) and copies what it needs.
 static MEMORY_MAP_HOOK: Mutex<Option<unsafe fn(*const c_void)>> = Mutex::new(None);
 
 pub fn set_memory_map_hook(hook: Option<unsafe fn(*const c_void)>) {
@@ -121,7 +121,7 @@ fn hw_hook() -> Option<HwHook> {
     *HW_HOOK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Nível de uma mensagem de log do core (RETRO_LOG_DEBUG é descartado).
+/// Level of a core log message (RETRO_LOG_DEBUG is dropped).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
     Info,
@@ -133,13 +133,13 @@ pub fn with_options<R>(f: impl FnOnce(&mut Options) -> R) -> R {
     f(OPTIONS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Options::default))
 }
 
-/// Opção vinda do shell (`anyconsole.*` ou variável do core).
+/// Option coming from the shell (`anyconsole.*` or a core variable).
 pub fn set_option(key: &str, value: &str) {
     with_options(|o| o.set(key, value));
 }
 
-/// Define as pastas de sistema/BIOS e de saves. Só a primeira chamada vale:
-/// o core pode ter guardado os ponteiros entregues antes.
+/// Sets the system/BIOS and saves folders. Only the first call counts:
+/// the core may have kept the pointers handed out earlier.
 pub fn init_dirs(system: &CStr, save: &CStr) -> &'static (CString, CString) {
     DIRS.get_or_init(|| (system.to_owned(), save.to_owned()))
 }
@@ -148,8 +148,8 @@ pub fn dirs() -> Option<&'static (CString, CString)> {
     DIRS.get()
 }
 
-/// Pra onde vão as mensagens do core. Só a primeira chamada vale; sem
-/// nenhuma, vão pro stderr.
+/// Where the core's messages go. Only the first call counts; with none,
+/// they go to stderr.
 pub fn set_logger(f: fn(Level, &str)) {
     let _ = LOGGER.set(f);
 }
@@ -161,13 +161,14 @@ pub(crate) fn log(level: Level, msg: &str) {
     }
 }
 
-/// Atende um comando do `environment`. A sessão registra no core uma função
-/// `extern "C"` que chama esta com o atômico onde guarda o formato de pixel.
+/// Handles an `environment` command. The session registers in the core an
+/// `extern "C"` function that calls this one with the atomic holding the pixel
+/// format.
 ///
 /// # Safety
-/// `data` tem que ser o que libretro.h define pra `cmd` (é o core quem chama).
+/// `data` must be what libretro.h defines for `cmd` (the core is the caller).
 pub unsafe fn environment(cmd: c_uint, data: *mut c_void, pixel_format: &AtomicU32) -> bool {
-    // SAFETY: o tipo de `data` é definido por `cmd` em libretro.h.
+    // SAFETY: the type of `data` is defined by `cmd` in libretro.h.
     unsafe {
         match cmd {
             ENV_GET_CAN_DUPE if !data.is_null() => {
@@ -195,8 +196,8 @@ pub unsafe fn environment(cmd: c_uint, data: *mut c_void, pixel_format: &AtomicU
                 *(data as *mut bool) = with_options(Options::take_updated);
                 true
             }
-            // Sem GET_CORE_OPTIONS_VERSION, o core declara as opções com
-            // SET_VARIABLES, que é o que implementamos.
+            // Without GET_CORE_OPTIONS_VERSION, the core declares its options
+            // with SET_VARIABLES, which is what we implement.
             ENV_GET_CORE_OPTIONS_VERSION => false,
             ENV_SET_VARIABLES if !data.is_null() => {
                 let mut var = data as *const RetroVariable;
@@ -217,7 +218,7 @@ pub unsafe fn environment(cmd: c_uint, data: *mut c_void, pixel_format: &AtomicU
                     return false;
                 }
                 let key = CStr::from_ptr((*var).key).to_string_lossy();
-                // O ponteiro aponta pra uma CString guardada nas opções.
+                // The pointer points to a CString kept in the options.
                 let value = with_options(|o| o.get(&key).map(|v| v.as_ptr()));
                 (*var).value = value.unwrap_or(core::ptr::null());
                 value.is_some()
@@ -234,7 +235,7 @@ pub unsafe fn environment(cmd: c_uint, data: *mut c_void, pixel_format: &AtomicU
                 None => false,
             },
             ENV_GET_LANGUAGE if !data.is_null() => {
-                *(data as *mut c_uint) = 0; // inglês
+                *(data as *mut c_uint) = 0; // English
                 true
             }
             ENV_GET_INPUT_BITMASKS => true,
@@ -244,7 +245,7 @@ pub unsafe fn environment(cmd: c_uint, data: *mut c_void, pixel_format: &AtomicU
             }
             ENV_SET_DISK_CONTROL_INTERFACE if !data.is_null() => {
                 let mut d = DiskControl::default();
-                // Só os campos da interface antiga existem do lado do core.
+                // Only the old interface's fields exist on the core's side.
                 core::ptr::copy_nonoverlapping(
                     data as *const u8,
                     (&raw mut d).cast::<u8>(),
@@ -262,28 +263,28 @@ pub unsafe fn environment(cmd: c_uint, data: *mut c_void, pixel_format: &AtomicU
                 RUMBLE_USED.store(true, Relaxed);
                 true
             }
-            // Arquivos pela nossa VFS: no Android, a ROM sai do fd sem cópia (vfs.rs).
+            // Files through our VFS: on Android, the ROM comes from the fd with no copy (vfs.rs).
             ENV_GET_VFS_INTERFACE if !data.is_null() => vfs::get_interface(data.cast()),
             ENV_GET_AUDIO_VIDEO_ENABLE if !data.is_null() => {
-                // O core pode pular o trabalho do que não vai aparecer nem tocar.
+                // The core can skip the work for what won't be shown or played.
                 let video = !FRAME_HIDDEN.load(Relaxed);
                 let audio = with_options(|o| o.audio) && !FRAME_QUIET.load(Relaxed);
                 *(data as *mut c_int) = i32::from(video) | if audio { 2 } else { 0 };
                 true
             }
-            // Aceitas sem fazer nada: informativas pro frontend.
+            // Accepted without doing anything: informational for the frontend.
             ENV_SET_PERFORMANCE_LEVEL
             | ENV_SET_INPUT_DESCRIPTORS
             | ENV_SET_SUPPORT_NO_GAME
             | ENV_SET_CONTROLLER_INFO => true,
-            // O mapa de memória serve às conquistas (cheevos.rs), onde houver.
+            // The memory map serves achievements (cheevos.rs), where available.
             ENV_SET_MEMORY_MAPS => {
                 if let Some(hook) = *MEMORY_MAP_HOOK.lock().unwrap_or_else(|e| e.into_inner()) {
                     hook(data.cast_const());
                 }
                 true
             }
-            // A proporção vale na hora; o resto do av_info fica com o do load.
+            // The aspect ratio applies right away; the rest of av_info stays as at load.
             ENV_SET_GEOMETRY if !data.is_null() => {
                 crate::video::set_core_aspect((*(data as *const GameGeometry)).aspect_ratio);
                 true
@@ -293,7 +294,7 @@ pub unsafe fn environment(cmd: c_uint, data: *mut c_void, pixel_format: &AtomicU
                 true
             }
             ENV_SET_GEOMETRY | ENV_SET_SYSTEM_AV_INFO | ENV_SHUTDOWN => true,
-            // O hook é copiado pra fora do lock: o `request` pode logar etc.
+            // The hook is copied out of the lock: `request` may log etc.
             ENV_SET_HW_RENDER if !data.is_null() => match hw_hook() {
                 Some(hook) => (hook.request)(&mut *(data as *mut HwRenderCallback)),
                 None => false,
@@ -325,23 +326,23 @@ pub unsafe fn environment(cmd: c_uint, data: *mut c_void, pixel_format: &AtomicU
                     None => false,
                 }
             }
-            // Rumble, câmera etc.: ainda não.
+            // Rumble, camera etc.: not yet.
             _ => false,
         }
     }
 }
 
 unsafe extern "C" {
-    /// csrc/log.c: formata a mensagem (printf) e chama o sink abaixo.
+    /// csrc/log.c: formats the message (printf) and calls the sink below.
     fn anyconsole_retro_log(level: c_int, fmt: *const c_char, ...);
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn anyconsole_retro_log_sink(level: c_int, message: *const c_char) {
     if message.is_null() || level < 1 {
-        return; // RETRO_LOG_DEBUG fica de fora: cores são verborrágicos
+        return; // RETRO_LOG_DEBUG is left out: cores are verbose
     }
-    // SAFETY: string terminada em zero montada pelo shim.
+    // SAFETY: zero-terminated string built by the shim.
     let text = unsafe { CStr::from_ptr(message) }.to_string_lossy();
     let level = match level {
         1 => Level::Info,
@@ -351,17 +352,17 @@ extern "C" fn anyconsole_retro_log_sink(level: c_int, message: *const c_char) {
     log(level, &format!("[core] {}", text.trim_end()));
 }
 
-// ---- Utilidades das sessões ----
+// ---- Session utilities ----
 
-/// String C do core, ou `fallback` se for NULL.
+/// C string from the core, or `fallback` if it is NULL.
 ///
 /// # Safety
-/// `p` é NULL ou uma string terminada em zero válida durante a chamada.
+/// `p` is NULL or a zero-terminated string valid during the call.
 pub unsafe fn cstr_or(p: *const c_char, fallback: &str) -> String {
     if p.is_null() {
         fallback.into()
     } else {
-        // SAFETY: ver acima.
+        // SAFETY: see above.
         unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
     }
 }
@@ -374,13 +375,13 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf29ce484222325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100000001b3))
 }
 
-/// Identidade de uma ROM: hash do primeiro MiB (`head` pode ter mais, o resto
-/// é ignorado) com o tamanho total.
+/// Identity of a ROM: hash of the first MiB (`head` may have more, the rest is
+/// ignored) combined with the total size.
 pub fn rom_id(head: &[u8], size: usize) -> u64 {
     fnv1a(&head[..head.len().min(1 << 20)]) ^ size as u64
 }
 
-/// Nome do arquivo de SRAM. Igual nas duas plataformas: o save de uma vale na outra.
+/// SRAM file name. Same on both platforms: a save from one works on the other.
 pub fn sram_name(core_name: &str, rom_id: u64) -> String {
     format!("{}-{rom_id:016x}.srm", sanitize(core_name))
 }
@@ -390,7 +391,7 @@ mod tests {
     use super::*;
     use core::mem::MaybeUninit;
 
-    /// As opções são globais: os testes que mexem nelas rodam um de cada vez.
+    /// The options are global: tests that touch them run one at a time.
     static SERIAL: Mutex<()> = Mutex::new(());
     static LOGGED: Mutex<Vec<(Level, String)>> = Mutex::new(Vec::new());
 
@@ -400,7 +401,7 @@ mod tests {
 
     fn env(cmd: c_uint, data: *mut c_void) -> bool {
         static FORMAT: AtomicU32 = AtomicU32::new(PIXEL_FORMAT_0RGB1555);
-        // SAFETY: cada teste passa o tipo certo pra `cmd`.
+        // SAFETY: each test passes the right type for `cmd`.
         unsafe { environment(cmd, data, &FORMAT) }
     }
 
@@ -408,7 +409,7 @@ mod tests {
         let mut var = RetroVariable { key: key.as_ptr(), value: core::ptr::null() };
         let found = env(ENV_GET_VARIABLE, (&raw mut var).cast());
         assert_eq!(found, !var.value.is_null());
-        // SAFETY: CString guardada nas opções.
+        // SAFETY: CString kept in the options.
         found.then(|| unsafe { CStr::from_ptr(var.value) }.to_string_lossy().into_owned())
     }
 
@@ -434,7 +435,7 @@ mod tests {
         assert!(env(ENV_GET_VARIABLE_UPDATE, (&raw mut updated).cast()));
         assert!(updated);
         assert_eq!(get_variable(c"teste_bios").as_deref(), Some("ON"));
-        set_option("teste_bios", "talvez"); // fora da lista: volta ao padrão
+        set_option("teste_bios", "talvez"); // not in the list: back to the default
         assert_eq!(get_variable(c"teste_bios").as_deref(), Some("OFF"));
         set_option("teste_bios", "OFF");
     }
@@ -443,7 +444,7 @@ mod tests {
     fn pixel_format_goes_to_the_session_atomic() {
         let format = AtomicU32::new(PIXEL_FORMAT_0RGB1555);
         let mut f = PIXEL_FORMAT_RGB565;
-        // SAFETY: SET_PIXEL_FORMAT recebe *const u32.
+        // SAFETY: SET_PIXEL_FORMAT takes *const u32.
         unsafe {
             assert!(environment(ENV_SET_PIXEL_FORMAT, (&raw mut f).cast(), &format));
             assert_eq!(format.load(Relaxed), PIXEL_FORMAT_RGB565);
@@ -461,7 +462,7 @@ mod tests {
         let mut iface = RumbleInterface { set_rumble_state: None };
         assert!(env(ENV_GET_RUMBLE_INTERFACE, (&raw mut iface).cast()));
         let set = iface.set_rumble_state.expect("interface preenchida");
-        // SAFETY: a função que o environment entregou.
+        // SAFETY: the function the environment handed over.
         unsafe {
             assert!(set(0, 0, 0xFFFF));
             assert!(set(0, 1, 0x1234));
@@ -470,7 +471,7 @@ mod tests {
         }
         assert_eq!(rumble(0), Some(0xFFFF_1234));
         assert_eq!(rumble(1), Some(7));
-        // SAFETY: idem.
+        // SAFETY: same as above.
         unsafe { assert!(set(0, 0, 0)) };
         assert_eq!(rumble(0), Some(0x1234));
         reset_session_interfaces();
@@ -489,7 +490,7 @@ mod tests {
         basic[4] = three as usize; // get_num_images
         assert!(env(ENV_SET_DISK_CONTROL_INTERFACE, basic.as_mut_ptr().cast()));
         let d = disk_control().expect("interface guardada");
-        // SAFETY: a função do teste.
+        // SAFETY: the test's function.
         assert_eq!(unsafe { d.get_num_images.unwrap()() }, 3);
         assert!(d.get_image_label.is_none() && d.get_image_path.is_none());
         let mut version: c_uint = 0;
@@ -561,7 +562,7 @@ mod tests {
         assert!(env(ENV_GET_PREFERRED_HW_RENDER, (&raw mut preferred).cast()));
         assert_eq!(preferred, HW_CONTEXT_OPENGL_CORE);
         assert!(env(ENV_SET_HW_RENDER, (&raw mut cb).cast()));
-        // SAFETY: preenchido pelo hook acima.
+        // SAFETY: filled in by the hook above.
         assert_eq!(unsafe { cb.get_current_framebuffer.unwrap()() }, 7);
         cb.context_type = HW_CONTEXT_VULKAN;
         assert!(!env(ENV_SET_HW_RENDER, (&raw mut cb).cast()), "o hook recusa o que não sabe criar");
@@ -597,7 +598,7 @@ mod tests {
         set_logger(|level, msg| LOGGED.lock().unwrap().push((level, msg.to_owned())));
         let mut cb = MaybeUninit::<RetroLogCallback>::uninit();
         assert!(env(ENV_GET_LOG_INTERFACE, cb.as_mut_ptr().cast()));
-        // SAFETY: preenchido acima; formato printf com os argumentos certos.
+        // SAFETY: filled in above; printf format with the right arguments.
         unsafe {
             let log = (*cb.as_ptr()).log;
             log(0, c"debug %d\n".as_ptr(), 1 as c_int);

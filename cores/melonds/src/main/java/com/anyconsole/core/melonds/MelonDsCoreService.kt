@@ -3,7 +3,7 @@ package com.anyconsole.core.melonds
 
 import com.anyconsole.retro.LibretroCoreService
 
-/** Nintendo DS pelo melonDS (libretro). */
+/** Nintendo DS through melonDS (libretro). */
 class MelonDsCoreService : LibretroCoreService() {
     override val coreLibrary = "libmelonds_libretro.so"
 }

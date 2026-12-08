@@ -1,36 +1,36 @@
 ﻿# SPDX-License-Identifier: MIT
-# Compila um core libretro pra arm64-v8a a partir do código-fonte, num commit
-# fixo, do jeito que o buildbot do libretro faz (CMake ou ndk-build), e copia o
-# .so pro jniLibs do plugin. Roda no Windows e no Linux (PowerShell 7); os
-# cores grandes (PPSSPP, Dolphin...) compilam no CI do GitHub
-# (.github/workflows/android.yml), não no PC.
+# Builds a libretro core for arm64-v8a from source, at a pinned commit, the
+# way the libretro buildbot does it (CMake or ndk-build), and copies the
+# .so into the plugin's jniLibs. Runs on Windows and Linux (PowerShell 7); the
+# big cores (PPSSPP, Dolphin...) build on GitHub CI
+# (.github/workflows/android.yml), not on the PC.
 #
-# Chamado pelo build-core.ps1 de cada plugin, ex.:
+# Called by each plugin's build-core.ps1, e.g.:
 #   & (Join-Path $here "..\source-core.ps1") -Name ppsspp -Repo https://github.com/hrydgard/ppsspp.git `
 #       -Commit ... -Module $here -Library libppsspp_libretro.so -Submodules `
 #       -CMakeArgs "-DLIBRETRO=ON" -Target ppsspp_libretro -Output ppsspp_libretro_android.so
 param(
-    # Pasta do checkout em AnyConsole-deps.
+    # Checkout folder in AnyConsole-deps.
     [Parameter(Mandatory)][string]$Name,
     [Parameter(Mandatory)][string]$Repo,
     [Parameter(Mandatory)][string]$Commit,
     [Parameter(Mandatory)][string]$Module,
-    # Nome no APK (o Android só empacota libs com prefixo "lib").
+    # Name in the APK (Android only packages libs with the "lib" prefix).
     [Parameter(Mandatory)][string]$Library,
-    # O .so que sai do build: relativo à pasta de build (CMake) ou ao checkout (ndk-build).
+    # The .so the build produces: relative to the build folder (CMake) or the checkout (ndk-build).
     [Parameter(Mandatory)][string]$Output,
-    # CMake: argumentos extras e o alvo.
+    # CMake: extra arguments and the target.
     [string[]]$CMakeArgs = @(),
     [string]$Target = "",
-    # ndk-build: a pasta jni (relativa ao checkout), argumentos e variáveis de ambiente.
+    # ndk-build: the jni folder (relative to the checkout), arguments and environment variables.
     [string]$JniDir = "",
     [string[]]$NdkBuildArgs = @(),
     [hashtable]$BuildEnv = @{},
     [switch]$Submodules,
-    # Submódulos que não interessam ao Android (ex.: o Qt do Dolphin).
+    # Submodules Android doesn't need (e.g. Dolphin's Qt).
     [string[]]$SkipSubmodules = @(),
     [string]$Platform = "android-21",
-    # Versão do NDK (a do projeto, salvo core que só compila com outra).
+    # NDK version (the project's, unless the core only builds with another one).
     [string]$NdkVersion = "28.2.13676358",
     [int]$Jobs = 1,
     [string]$Deps = "",
@@ -68,7 +68,7 @@ if ($Submodules) {
     $skip = @($SkipSubmodules | ForEach-Object { "-c"; "submodule.$_.update=none" })
     git -C $src @skip submodule update --init --recursive --depth 1
     if ($LASTEXITCODE) {
-        # Nem todo servidor entrega um commit fora da ponta com --depth.
+        # Not every server serves a commit that isn't at the tip with --depth.
         git -C $src @skip submodule update --init --recursive
         if ($LASTEXITCODE) { throw "submódulos falharam" }
     }

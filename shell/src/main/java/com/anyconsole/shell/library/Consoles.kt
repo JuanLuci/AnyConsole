@@ -1,6 +1,6 @@
 package com.anyconsole.shell.library
 
-/** Nome de exibição de um console, a partir do id que o core declara em META_CONSOLE. */
+/** Display name of a console, from the id the core declares in META_CONSOLE. */
 data class ConsoleInfo(val id: String, val shortName: String, val fullName: String)
 
 object Consoles {

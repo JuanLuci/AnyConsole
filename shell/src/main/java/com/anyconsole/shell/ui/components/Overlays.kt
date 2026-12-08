@@ -28,7 +28,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.anyconsole.shell.ui.theme.AcTheme
 import kotlinx.coroutines.delay
 
-/** Diálogo com a cara do AnyConsole (o do Material fica com cara de Material). */
+/** Dialog with AnyConsole's look (the Material one looks like Material). */
 @Composable
 fun AcDialog(
     title: String,
@@ -75,7 +75,7 @@ class ToastState {
 @Composable
 fun rememberToastState() = remember { ToastState() }
 
-/** Aviso curto que sobe de baixo, centralizado, e some sozinho. */
+/** Short notice that slides up from the bottom, centered, and goes away on its own. */
 @Composable
 fun AcToast(state: ToastState, modifier: Modifier = Modifier) {
     state.AutoDismiss()

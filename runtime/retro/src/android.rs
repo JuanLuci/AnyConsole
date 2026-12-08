@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Declarações mínimas do bionic e do NDK (libdl, libandroid, libaaudio, liblog, libEGL).
+//! Minimal bionic and NDK declarations (libdl, libandroid, libaaudio, liblog, libEGL).
 
 #![allow(non_camel_case_types, dead_code)]
 
@@ -95,7 +95,7 @@ unsafe extern "C" {
     pub fn AAudioStream_getSampleRate(stream: *mut AAudioStream) -> i32;
 }
 
-// ---- EGL (renderização por hardware, ver hw.rs) ----
+// ---- EGL (hardware rendering, see hw.rs) ----
 
 pub type EGLDisplay = *mut c_void;
 pub type EGLConfig = *mut c_void;
@@ -152,9 +152,9 @@ unsafe extern "C" {
     pub fn eglReleaseThread() -> EGLBoolean;
 }
 
-/// Log no logcat com a tag "AnyConsoleRetro".
+/// Logs to logcat with the tag "AnyConsoleRetro".
 pub fn log(prio: c_int, msg: &str) {
     let text = std::ffi::CString::new(msg.replace('\0', " ")).unwrap_or_default();
-    // SAFETY: strings válidas terminadas em zero.
+    // SAFETY: valid zero-terminated strings.
     unsafe { __android_log_write(prio, c"AnyConsoleRetro".as_ptr(), text.as_ptr()) };
 }

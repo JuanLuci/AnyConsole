@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! JNI de `com.anyconsole.retro.RetroNative` (módulo libretro-host).
+//! JNI for `com.anyconsole.retro.RetroNative` (module libretro-host).
 
 use core::ffi::CStr;
 use std::ffi::CString;
@@ -14,7 +14,7 @@ unsafe fn to_cstring(env: *mut JNIEnv, s: jstring) -> Option<CString> {
     if s.is_null() {
         return None;
     }
-    // SAFETY: env válido durante a chamada JNI; string liberada em seguida.
+    // SAFETY: env valid during the JNI call; string released right after.
     unsafe {
         let get = (**env).GetStringUTFChars?;
         let release = (**env).ReleaseStringUTFChars?;
@@ -38,13 +38,13 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_load(
     cache_dir: jstring,
     rom_fd: jint,
 ) -> jboolean {
-    // SAFETY: argumentos da chamada JNI.
+    // SAFETY: arguments of the JNI call.
     let args = unsafe {
         (to_cstring(env, lib_name), to_cstring(env, system_dir), to_cstring(env, save_dir), to_cstring(env, cache_dir))
     };
     let (Some(lib), Some(system), Some(save), Some(cache)) = args else { return 0 };
     let mut vm: *mut jni_sys::JavaVM = core::ptr::null_mut();
-    // SAFETY: env válido durante a chamada JNI.
+    // SAFETY: env valid during the JNI call.
     unsafe {
         if let Some(get_vm) = (**env).GetJavaVM {
             get_vm(env, &mut vm);
@@ -63,7 +63,7 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_load(
     }
 }
 
-/// Motivo do último `load` que falhou, pro shell mostrar.
+/// Reason for the last `load` that failed, for the shell to show.
 static LAST_ERROR: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
 #[unsafe(no_mangle)]
@@ -72,7 +72,7 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_lastError(en
     if text.is_empty() {
         return core::ptr::null_mut();
     }
-    // SAFETY: env válido durante a chamada; o buffer vive até o fim dela.
+    // SAFETY: env valid during the call; the buffer lives until it ends.
     unsafe {
         let Some(new) = (**env).NewString else { return core::ptr::null_mut() };
         new(env, text.as_ptr(), text.len() as i32)
@@ -86,7 +86,7 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_addFile(
     name: jstring,
     fd: jint,
 ) -> jboolean {
-    // SAFETY: argumento da chamada JNI.
+    // SAFETY: argument of the JNI call.
     let Some(name) = (unsafe { to_cstring(env, name) }) else { return 0 };
     match host::add_file(&name.to_string_lossy(), fd) {
         Ok(()) => 1,
@@ -103,7 +103,7 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_setSurface(
     _: jclass,
     surface: jobject,
 ) {
-    // SAFETY: surface é um android.view.Surface (ou null) vindo do Kotlin.
+    // SAFETY: surface is an android.view.Surface (or null) coming from Kotlin.
     let window = if surface.is_null() { None } else { unsafe { Window::from_surface(env, surface, host::capture()) } };
     host::set_window(window);
 }
@@ -126,7 +126,7 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_saveState(
     _: jclass,
 ) -> jbyteArray {
     let Some(state) = host::save_state() else { return core::ptr::null_mut() };
-    // SAFETY: env válido; array criado com o tamanho exato do estado.
+    // SAFETY: env valid; array created with the state's exact size.
     unsafe {
         let (Some(new), Some(set)) = ((**env).NewByteArray, (**env).SetByteArrayRegion) else {
             return core::ptr::null_mut();
@@ -148,7 +148,7 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_loadState(
     if state.is_null() {
         return 0;
     }
-    // SAFETY: env válido; cópia do array Java pra um Vec do mesmo tamanho.
+    // SAFETY: env valid; copy of the Java array into a Vec of the same size.
     let bytes = unsafe {
         let (Some(len), Some(get)) = ((**env).GetArrayLength, (**env).GetByteArrayRegion) else { return 0 };
         let n = len(env, state);
@@ -166,7 +166,7 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_setOption(
     key: jstring,
     value: jstring,
 ) {
-    // SAFETY: argumentos da chamada JNI.
+    // SAFETY: arguments of the JNI call.
     let (Some(key), Some(value)) = (unsafe { to_cstring(env, key) }, unsafe { to_cstring(env, value) }) else {
         return;
     };
@@ -180,10 +180,10 @@ pub extern "system" fn Java_com_anyconsole_retro_RetroNative_reset(_: *mut JNIEn
 
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_getOptions(env: *mut JNIEnv, _: jclass) -> jstring {
-    // UTF-16 (NewString) e não NewStringUTF: o "UTF-8 modificado" do JNI erra
-    // caracteres fora do BMP que algum core ponha na descrição.
+    // UTF-16 (NewString) and not NewStringUTF: JNI's "modified UTF-8" mangles
+    // characters outside the BMP that some core may put in a description.
     let text: Vec<u16> = host::options_json().encode_utf16().collect();
-    // SAFETY: env válido durante a chamada; o buffer vive até o fim dela.
+    // SAFETY: env valid during the call; the buffer lives until it ends.
     unsafe {
         let Some(new) = (**env).NewString else { return core::ptr::null_mut() };
         new(env, text.as_ptr(), text.len() as i32)
@@ -193,7 +193,7 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_getOptions(e
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_getStats(env: *mut JNIEnv, _: jclass) -> jstring {
     let text: Vec<u16> = host::stats_json().encode_utf16().collect();
-    // SAFETY: env válido durante a chamada; o buffer vive até o fim dela.
+    // SAFETY: env valid during the call; the buffer lives until it ends.
     unsafe {
         let Some(new) = (**env).NewString else { return core::ptr::null_mut() };
         new(env, text.as_ptr(), text.len() as i32)
@@ -203,7 +203,7 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_getStats(env
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_getDiscs(env: *mut JNIEnv, _: jclass) -> jstring {
     let text: Vec<u16> = host::discs_json().encode_utf16().collect();
-    // SAFETY: env válido durante a chamada; o buffer vive até o fim dela.
+    // SAFETY: env valid during the call; the buffer lives until it ends.
     unsafe {
         let Some(new) = (**env).NewString else { return core::ptr::null_mut() };
         new(env, text.as_ptr(), text.len() as i32)
@@ -221,7 +221,7 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_setCheats(
     _: jclass,
     codes: jstring,
 ) -> jboolean {
-    // SAFETY: argumento da chamada JNI.
+    // SAFETY: argument of the JNI call.
     let Some(codes) = (unsafe { to_cstring(env, codes) }) else { return 0 };
     host::set_cheats(&codes.to_string_lossy()) as jboolean
 }
@@ -231,10 +231,10 @@ pub extern "system" fn Java_com_anyconsole_retro_RetroNative_getRumble(_: *mut J
     if port < 0 { -1 } else { host::rumble(port as usize) }
 }
 
-/// String Rust -> Java (UTF-16, ver getOptions).
+/// Rust string -> Java (UTF-16, see getOptions).
 unsafe fn to_jstring(env: *mut JNIEnv, s: &str) -> jstring {
     let text: Vec<u16> = s.encode_utf16().collect();
-    // SAFETY: env válido durante a chamada; o buffer vive até o fim dela.
+    // SAFETY: env valid during the call; the buffer lives until it ends.
     unsafe {
         let Some(new) = (**env).NewString else { return core::ptr::null_mut() };
         new(env, text.as_ptr(), text.len() as i32)
@@ -243,13 +243,13 @@ unsafe fn to_jstring(env: *mut JNIEnv, s: &str) -> jstring {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_pollCheevos(env: *mut JNIEnv, _: jclass) -> jstring {
-    // SAFETY: env da chamada JNI.
+    // SAFETY: env of the JNI call.
     unsafe { to_jstring(env, &crate::cheevos::poll_json()) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_getCheevos(env: *mut JNIEnv, _: jclass) -> jstring {
-    // SAFETY: env da chamada JNI.
+    // SAFETY: env of the JNI call.
     unsafe { to_jstring(env, &crate::cheevos::list_json()) }
 }
 
@@ -261,7 +261,7 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_answerCheevo
     status: jint,
     body: jbyteArray,
 ) {
-    // SAFETY: env válido; cópia do array Java (o corpo da resposta, UTF-8).
+    // SAFETY: env valid; copy of the Java array (the response body, UTF-8).
     let bytes = unsafe {
         if body.is_null() {
             Vec::new()

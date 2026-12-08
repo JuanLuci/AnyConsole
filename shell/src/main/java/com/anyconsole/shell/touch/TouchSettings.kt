@@ -5,36 +5,36 @@ import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Preferências do controle na tela, valem pra todos os jogos. */
+/** On-screen controller preferences, apply to all games. */
 class TouchSettings(private val prefs: SharedPreferences) {
 
     constructor(context: Context) : this(context.getSharedPreferences("touch", Context.MODE_PRIVATE))
 
-    /** Opacidade do controle, um de [OPACITIES]. */
+    /** Controller opacity, one of [OPACITIES]. */
     var opacity: Float
         get() = prefs.getFloat("opacity", 1f).let { o -> OPACITIES.minBy { kotlin.math.abs(it - o) } }
         set(value) = prefs.edit().putFloat("opacity", value).apply()
 
-    /** Vibrar ao apertar um botão. */
+    /** Vibrate when pressing a button. */
     var haptics: Boolean
         get() = prefs.getBoolean("haptics", true)
         set(value) = prefs.edit().putBoolean("haptics", value).apply()
 
-    /** Tamanho de todo o controle, um de [SIZES]. */
+    /** Size of the whole controller, one of [SIZES]. */
     var size: Float
         get() = prefs.getFloat("size", 1f).let { s -> SIZES.minBy { kotlin.math.abs(it - s) } }
         set(value) = prefs.edit().putFloat("size", value).apply()
 
     fun nextSize(): Float = SIZES[(SIZES.indexOf(size) + 1) % SIZES.size]
 
-    /** O controle some quando ninguém toca nele (continua funcionando; volta ao tocar). */
+    /** The controller fades out when nobody touches it (still works; comes back on touch). */
     var fade: Boolean
         get() = prefs.getBoolean("fade", false)
         set(value) = prefs.edit().putBoolean("fade", value).apply()
 
     /**
-     * Layout editado de um console numa orientação (vazio: o padrão). Com
-     * [game] que tem layout próprio ([ownLayout]), o do jogo.
+     * Edited layout of a console in one orientation (empty: the default). With a
+     * [game] that has its own layout ([ownLayout]), the game's.
      */
     fun edits(console: String, portrait: Boolean, game: String? = null): Map<String, ControlEdit> =
         TouchEdits.decode(prefs.getString(layoutKey(console, portrait, game), null))
@@ -45,10 +45,10 @@ class TouchSettings(private val prefs: SharedPreferences) {
         prefs.edit().apply { if (text == "{}") remove(key) else putString(key, text) }.apply()
     }
 
-    /** O jogo tem layout só dele (senão usa o do console). */
+    /** The game has its own layout (otherwise it uses the console's). */
     fun ownLayout(game: String): Boolean = prefs.getBoolean("own.$game", false)
 
-    /** Liga: o jogo começa com uma cópia do layout do console. Desliga: volta pro do console. */
+    /** On: the game starts with a copy of the console's layout. Off: goes back to the console's. */
     fun setOwnLayout(console: String, game: String, on: Boolean) {
         val e = prefs.edit()
         for (portrait in listOf(true, false)) {
@@ -63,7 +63,7 @@ class TouchSettings(private val prefs: SharedPreferences) {
         e.apply()
     }
 
-    /** Botões combinados de um console: os bits do ICore que cada um aperta. */
+    /** Combo buttons of a console: the ICore bits each one presses. */
     fun extras(console: String): List<Int> =
         prefs.getString("extras.$console", null)?.split(',')?.mapNotNull { it.toIntOrNull()?.takeIf { b -> b != 0 } }.orEmpty()
 
@@ -73,7 +73,7 @@ class TouchSettings(private val prefs: SharedPreferences) {
         }.apply()
     }
 
-    /** O controle de um console (layout das duas orientações, modos e combinados) num JSON pra guardar ou passar. */
+    /** A console's controller (layout for both orientations, modes and combos) as JSON to save or share. */
     fun export(console: String, game: String? = null): String = JSONObject()
         .put(EXPORT_TAG, 1)
         .put("console", console)
@@ -83,7 +83,7 @@ class TouchSettings(private val prefs: SharedPreferences) {
         .put("extras", JSONArray(extras(console)))
         .toString(2)
 
-    /** Lê um [export] pro console [console] (e pro jogo, se ele tem layout próprio). false: não é um arquivo nosso. */
+    /** Reads an [export] for the console [console] (and for the game, if it has its own layout). false: not one of our files. */
     fun import(console: String, text: String, game: String? = null): Boolean = runCatching {
         val o = JSONObject(text)
         if (!o.has(EXPORT_TAG)) return false
@@ -95,7 +95,7 @@ class TouchSettings(private val prefs: SharedPreferences) {
         true
     }.getOrDefault(false)
 
-    /** Turbo, travar, mirar e esconder por controle de um console ([ControlMode]). */
+    /** Turbo, lock, aim and hide per control of a console ([ControlMode]). */
     fun modes(console: String): Map<String, ControlMode> = TouchEdits.decodeModes(prefs.getString("modes.$console", null))
 
     fun saveModes(console: String, modes: Map<String, ControlMode>) {
@@ -103,14 +103,14 @@ class TouchSettings(private val prefs: SharedPreferences) {
         prefs.edit().apply { if (text == "{}") remove("modes.$console") else putString("modes.$console", text) }.apply()
     }
 
-    /** Tocar na área livre aponta (Wii, pistola), por console. */
+    /** Touching the free area points (Wii, light gun), per console. */
     fun pointer(console: String): Boolean = prefs.getBoolean("pointer.$console", false)
 
     fun setPointer(console: String, on: Boolean) {
         prefs.edit().apply { if (on) putBoolean("pointer.$console", true) else remove("pointer.$console") }.apply()
     }
 
-    /** Mira e analógicos do controle da tela, e o giroscópio. */
+    /** Aim and sticks of the on-screen controller, and the gyroscope. */
     var aim: AimPrefs
         get() = AimPrefs(
             look = prefs.getBoolean("look", true),
@@ -144,7 +144,7 @@ class TouchSettings(private val prefs: SharedPreferences) {
 
     private fun orientation(portrait: Boolean) = if (portrait) "portrait" else "landscape"
 
-    /** A opacidade seguinte, voltando à primeira no fim. */
+    /** The next opacity, wrapping back to the first at the end. */
     fun nextOpacity(): Float = OPACITIES[(OPACITIES.indexOf(opacity) + 1) % OPACITIES.size]
 
     companion object {
@@ -155,25 +155,25 @@ class TouchSettings(private val prefs: SharedPreferences) {
 }
 
 /**
- * Mira pelo controle da tela e pelo giroscópio (ver [TouchTracker.Config]).
- * As sensibilidades e a compensação andam por [SENSITIVITIES] e [DEADZONES].
+ * Aiming with the on-screen controller and the gyroscope (see [TouchTracker.Config]).
+ * The sensitivities and the compensation step through [SENSITIVITIES] and [DEADZONES].
  */
 data class AimPrefs(
-    /** Arrastar a área livre da metade direita mira. */
+    /** Dragging the free area of the right half aims. */
     val look: Boolean = true,
-    /** A área livre da metade esquerda vira o analógico esquerdo. */
+    /** The free area of the left half becomes the left stick. */
     val leftAnywhere: Boolean = true,
     val sensitivity: Float = 1f,
     val invertY: Boolean = false,
     val antiDeadzone: Float = 0.15f,
     val gyro: Boolean = false,
-    /** 1: girar o aparelho a 1 rad/s (~57°/s) é o analógico no fim. */
+    /** 1: turning the device at 1 rad/s (~57°/s) is the stick at full tilt. */
     val gyroSensitivity: Float = 1f,
-    /** A mira vertical vezes isto, em [VERTICAL]. */
+    /** Vertical aim times this, in [VERTICAL]. */
     val verticalRatio: Float = 1f,
-    /** Curva da mira, em [CURVES] ([AimCurve]). */
+    /** Aim curve, in [CURVES] ([AimCurve]). */
     val curve: Float = 1f,
-    /** Inclinar o aparelho (como um volante) move o analógico esquerdo. */
+    /** Tilting the device (like a steering wheel) moves the left stick. */
     val tilt: Boolean = false,
 ) {
     fun nextSensitivity() = copy(sensitivity = next(SENSITIVITIES, sensitivity))
@@ -199,10 +199,10 @@ data class AimPrefs(
         val SENSITIVITIES = listOf(0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f, 3f)
         val DEADZONES = listOf(0f, 0.1f, 0.15f, 0.2f, 0.25f, 0.3f)
         val VERTICAL = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f)
-        /** Reta, suave, forte. */
+        /** Linear, soft, strong. */
         val CURVES = listOf(1f, 1.5f, 2.2f)
 
-        /** O valor depois do mais perto de [v], voltando ao primeiro. */
+        /** The value after the one closest to [v], wrapping back to the first. */
         fun next(list: List<Float>, v: Float): Float {
             val i = list.indices.minBy { kotlin.math.abs(list[it] - v) }
             return list[(i + 1) % list.size]

@@ -1,6 +1,6 @@
-//! Jogos adicionados pelo usuário, guardados em JSON
-//! (`%APPDATA%\AnyConsole\library.json`). No Windows o jogo é só um caminho:
-//! o corehost abre o arquivo direto, e um `.cue` acha as trilhas na pasta.
+//! Games added by the user, stored as JSON
+//! (`%APPDATA%\AnyConsole\library.json`). On Windows a game is just a path:
+//! the corehost opens the file directly, and a `.cue` finds its tracks in the folder.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ pub struct Game {
     pub path: PathBuf,
     pub title: String,
     pub console: String,
-    /// Arquivo do core (sem `.dll`) escolhido quando o jogo entrou.
+    /// Core file (without `.dll`) chosen when the game was added.
     pub core: String,
     pub added_at: u64,
     #[serde(default)]
@@ -31,8 +31,8 @@ pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// Título a partir do nome do arquivo: sem extensão e sem as marcações entre
-/// parênteses/colchetes que os dumps costumam ter ("(USA)", "[!]").
+/// Title from the file name: without the extension and without the tags in
+/// parentheses/brackets that dumps usually have ("(USA)", "[!]").
 pub fn title_of(path: &Path) -> String {
     let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let mut out = String::new();
@@ -49,12 +49,12 @@ pub fn title_of(path: &Path) -> String {
     if t.is_empty() { stem } else { t }
 }
 
-/// Resultado de tentar adicionar um arquivo.
+/// Result of trying to add a file.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Added {
     New,
     AlreadyThere,
-    /// Nenhum core instalado abre essa extensão.
+    /// No installed core opens this extension.
     NoCore(String),
 }
 
@@ -63,7 +63,7 @@ impl Library {
         std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
     }
 
-    /// Grava de forma atômica (arquivo temporário + rename).
+    /// Writes atomically (temporary file + rename).
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
@@ -101,7 +101,7 @@ impl Library {
         }
     }
 
-    /// Jogados por último primeiro (só os que já foram jogados).
+    /// Most recently played first (only the ones already played).
     pub fn recent(&self, max: usize) -> Vec<&Game> {
         let mut v: Vec<&Game> = self.games.iter().filter(|g| g.last_played.is_some()).collect();
         v.sort_by(|a, b| b.last_played.cmp(&a.last_played));
@@ -109,7 +109,7 @@ impl Library {
         v
     }
 
-    /// Uma fileira por console, em ordem alfabética do nome; jogos por título.
+    /// One row per console, in alphabetical order of name; games by title.
     pub fn by_console(&self) -> Vec<(String, Vec<&Game>)> {
         let mut rows: Vec<(String, Vec<&Game>)> = Vec::new();
         for g in &self.games {
@@ -125,20 +125,20 @@ impl Library {
         rows
     }
 
-    /// O jogo do destaque quando nada está em foco: o último jogado, ou o
-    /// último adicionado.
+    /// The hero game when nothing is focused: the last one played, or the
+    /// last one added.
     pub fn featured(&self) -> Option<&Game> {
         self.recent(1).first().copied().or_else(|| self.games.iter().max_by_key(|g| g.added_at))
     }
 }
 
-/// Id curto e estável de um caminho (FNV-1a em hex), pra nomes de arquivo.
+/// Short, stable id of a path (FNV-1a in hex), for file names.
 pub fn path_id(path: &Path) -> String {
     let h = path.to_string_lossy().to_lowercase().bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
     format!("{:08x}", h as u32)
 }
 
-/// "agora", "há 5 min", "ontem"... pro overline do destaque.
+/// "agora", "há 5 min", "ontem"... ("now", "5 min ago", "yesterday") for the hero's overline.
 pub fn played_ago(last: Option<u64>, now: u64) -> String {
     let Some(t) = last else { return "nunca jogado".into() };
     let s = now.saturating_sub(t);
@@ -151,23 +151,23 @@ pub fn played_ago(last: Option<u64>, now: u64) -> String {
     }
 }
 
-/// Extensões que uma pasta não traz como jogo: programas de DOS (uma pasta
-/// de jogo de DOS tem vários .exe, e o jogo é um deles) e executáveis
-/// internos de PSP/PS3. Esses entram um por um, pelo seletor de arquivo.
+/// Extensions a folder doesn't bring in as games: DOS programs (a DOS game
+/// folder has several .exe files, and the game is one of them) and internal
+/// PSP/PS3 executables. Those are added one by one, through the file picker.
 const NOT_FROM_FOLDERS: &[&str] = &["exe", "com", "bat", "conf", "elf", "prx", "self"];
 const MAX_DEPTH: usize = 8;
 const MAX_ENTRIES: usize = 50_000;
 
-/// Jogos em `dir` e nas subpastas que algum core instalado abre. Fica de fora
-/// o que outro arquivo já traz: as trilhas de um `.cue` ou `.gdi`, os discos
-/// de um `.m3u`, o `.img`/`.sub` de um `.ccd`. Pastas ocultas (".") e links
-/// não são seguidos.
+/// Games in `dir` and its subfolders that some installed core opens. Left out
+/// is whatever another file already brings in: the tracks of a `.cue` or `.gdi`,
+/// the discs of a `.m3u`, the `.img`/`.sub` of a `.ccd`. Hidden folders (".")
+/// and links are not followed.
 pub fn games_in(dir: &Path, cores: &[catalog::Core]) -> Vec<PathBuf> {
     let exts = catalog::extensions(cores);
     let mut walk = Walk { exts, cores, budget: MAX_ENTRIES, inside: HashSet::new(), found: Vec::new() };
     walk.dir(dir, 0);
     let Walk { inside, mut found, .. } = walk;
-    // Um .m3u pode vir depois dos discos na mesma pasta: filtra de novo no fim.
+    // A .m3u can come after the discs in the same folder: filter again at the end.
     found.retain(|f| !inside.contains(&key(f)));
     found.sort();
     found
@@ -177,7 +177,7 @@ struct Walk<'a> {
     exts: Vec<&'static str>,
     cores: &'a [catalog::Core],
     budget: usize,
-    /// Arquivos que outro arquivo traz (chave de [`key`]).
+    /// Files that another file brings in (key from [`key`]).
     inside: HashSet<String>,
     found: Vec<PathBuf>,
 }
@@ -209,8 +209,8 @@ impl Walk<'_> {
             if !self.exts.contains(&ext.as_str()) || NOT_FROM_FOLDERS.contains(&ext.as_str()) || self.inside.contains(&key(&f)) {
                 continue;
             }
-            // .bin solto só se o conteúdo disser o console (EBOOT.BIN de PS3 ou
-            // PS4); senão é trilha sem .cue ou BIOS.
+            // A loose .bin only if its content tells the console (PS3 or PS4
+            // EBOOT.BIN); otherwise it's a track without a .cue, or a BIOS.
             if ext == "bin" && catalog::sniff(&f).is_none() {
                 continue;
             }
@@ -227,12 +227,12 @@ impl Walk<'_> {
     }
 }
 
-/// Caminho comparável: o Windows não diferencia maiúsculas nem barras.
+/// Comparable path: Windows doesn't distinguish case or slash direction.
 fn key(p: &Path) -> String {
     p.to_string_lossy().to_lowercase().replace('/', "\\")
 }
 
-/// Arquivos que `f` traz junto (trilhas, discos), já com a pasta de `f`.
+/// Files that `f` brings along (tracks, discs), already with `f`'s folder.
 fn referenced(f: &Path) -> Vec<PathBuf> {
     let ext = catalog::extension(f);
     let Some(dir) = f.parent() else { return Vec::new() };
@@ -247,8 +247,8 @@ fn referenced(f: &Path) -> Vec<PathBuf> {
     String::from_utf8_lossy(&text).lines().filter_map(|l| referenced_name(&ext, l.trim())).map(|n| dir.join(n)).collect()
 }
 
-/// O arquivo citado numa linha de `.cue` (`FILE "x.bin" BINARY`), `.gdi`
-/// (`1 0 4 2352 "x.bin" 0`, o 5º campo) ou `.m3u` (a linha toda).
+/// The file named in a line of a `.cue` (`FILE "x.bin" BINARY`), `.gdi`
+/// (`1 0 4 2352 "x.bin" 0`, the 5th field) or `.m3u` (the whole line).
 fn referenced_name(ext: &str, line: &str) -> Option<String> {
     let name = match ext {
         "cue" => {
@@ -264,7 +264,7 @@ fn referenced_name(ext: &str, line: &str) -> Option<String> {
     (!name.is_empty() && !name.split(['/', '\\']).any(|p| p == "..")).then_some(name)
 }
 
-/// Campos separados por espaço, com aspas juntando um campo com espaços.
+/// Space-separated fields, with quotes grouping a field that has spaces.
 fn fields(s: &str) -> Vec<String> {
     let (mut out, mut cur, mut quoted) = (Vec::new(), String::new(), false);
     for c in s.chars() {

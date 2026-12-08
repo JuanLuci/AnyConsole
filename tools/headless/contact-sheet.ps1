@@ -1,6 +1,6 @@
 ﻿# SPDX-License-Identifier: MIT
-# Junta o último frame de várias saídas do headless numa imagem só, com o
-# nome de cada uma embaixo. Útil pra conferir uma bateria de testes de olho.
+# Combines the last frame of several headless outputs into a single image, with
+# each one's name below it. Handy for eyeballing a test batch.
 #
 #   powershell -ExecutionPolicy Bypass -File tools\headless\contact-sheet.ps1 -Pattern "gba-*" -Output folha.png
 param(
@@ -8,7 +8,7 @@ param(
     [string]$Output = "",
     [int]$Columns = 4,
     [int]$Scale = 1,
-    # Largura fixa de cada célula (frames de tamanhos diferentes escalam pra caber).
+    # Fixed width of each cell (frames of different sizes scale to fit).
     [int]$Fit = 0,
     [string]$Dir = ""
 )
@@ -26,7 +26,7 @@ $shots = @(foreach ($run in $runs) {
 if (-not $shots) { throw "nenhuma saída em $Dir com $Pattern" }
 
 if ($Fit -gt 0) {
-    # Células iguais de Fit x (Fit * 3/4): cada frame escala pra caber.
+    # Equal cells of Fit x (Fit * 3/4): each frame scales to fit.
     $cellW = $Fit
     $cellH = [int]($Fit * 3 / 4) + 16
 } else {

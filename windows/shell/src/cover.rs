@@ -1,7 +1,7 @@
-//! Capa gerada enquanto não há arte do jogo, igual à do Android
-//! (`ui/components/CoverArt.kt`): cor fixa pelo título e dois círculos cuja
-//! posição também sai do hash. Desenhada em RGBA aqui mesmo (com borda
-//! suavizada), pra virar um `image::Handle` do iced.
+//! Cover generated while there's no game art, same as Android's
+//! (`ui/components/CoverArt.kt`): a color fixed by the title and two circles
+//! whose position also comes from the hash. Drawn in RGBA right here (with
+//! antialiased edges), to become an iced `image::Handle`.
 
 use crate::theme::{self, Rgb};
 
@@ -10,7 +10,7 @@ fn lerp_white(c: Rgb, t: f32) -> [f32; 3] {
     [ch((c >> 16) & 0xFF), ch((c >> 8) & 0xFF), ch(c & 0xFF)]
 }
 
-/// RGBA `w`×`h` da capa de `seed` (o título do jogo).
+/// RGBA `w`×`h` of the cover for `seed` (the game title).
 pub fn render(seed: &str, w: u32, h: u32) -> Vec<u8> {
     let base = theme::cover_color(seed);
     let hash = theme::java_hash(seed) as u32;
@@ -25,7 +25,7 @@ pub fn render(seed: &str, w: u32, h: u32) -> Vec<u8> {
     let bg = lerp_white(base, 0.0);
     let c1 = lerp_white(base, 0.10);
     let c2 = lerp_white(base, 0.20);
-    // Cobertura de 0 a 1 de um círculo no centro do pixel (borda de 1 px).
+    // Coverage from 0 to 1 of a circle at the pixel's center (1 px edge).
     let cover = |px: f32, py: f32, x: f32, y: f32, r: f32| (r - ((px - x).powi(2) + (py - y).powi(2)).sqrt() + 0.5).clamp(0.0, 1.0);
 
     let mut out = vec![0u8; (w * h * 4) as usize];

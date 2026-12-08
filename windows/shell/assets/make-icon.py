@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
-# Gera o anyconsole.ico e o anyconsole-64.rgba provisórios (cores da paleta Grafite, sem a cor de
-# destaque do produto, que ainda não foi escolhida). Só a biblioteca padrão do
-# Python: desenha com supersampling, grava PNGs e junta num .ico.
+# Generates the provisional anyconsole.ico and anyconsole-64.rgba (Grafite palette colors, without
+# the product's accent color, which hasn't been chosen yet). Only the Python
+# standard library: draws with supersampling, writes PNGs and packs them into an .ico.
 #
 #   python windows/shell/assets/make-icon.py
 import os
@@ -11,22 +11,22 @@ import zlib
 BG = (0x17, 0x1A, 0x20)
 FG = (0xEE, 0xF0, 0xF4)
 SIZES = [16, 24, 32, 48, 64, 128, 256]
-SS = 4  # amostras por eixo
+SS = 4  # samples per axis
 
 
 def inside(x, y):
-    """Forma em coordenadas 0..1: (dentro do fundo, dentro do desenho)."""
-    # Quadrado de cantos arredondados.
+    """Shape in 0..1 coordinates: (inside the background, inside the drawing)."""
+    # Square with rounded corners.
     r = 0.22
     cx = min(max(x, r), 1 - r)
     cy = min(max(y, r), 1 - r)
     bg = (x - cx) ** 2 + (y - cy) ** 2 <= r * r
     if not bg:
         return False, False
-    # Direcional em cruz à esquerda.
+    # Cross-shaped d-pad on the left.
     dx, dy, arm, half = 0.33, 0.5, 0.17, 0.055
     cross = (abs(x - dx) <= arm and abs(y - dy) <= half) or (abs(x - dx) <= half and abs(y - dy) <= arm)
-    # Dois botões à direita, na diagonal.
+    # Two buttons on the right, diagonally.
     b1 = (x - 0.63) ** 2 + (y - 0.56) ** 2 <= 0.075 ** 2
     b2 = (x - 0.76) ** 2 + (y - 0.43) ** 2 <= 0.075 ** 2
     return True, cross or b1 or b2
@@ -35,7 +35,7 @@ def inside(x, y):
 def render(size):
     rows = []
     for py in range(size):
-        row = bytearray([0])  # filtro PNG: nenhum
+        row = bytearray([0])  # PNG filter: none
         for px in range(size):
             cover = fg = 0
             for sy in range(SS):
@@ -61,9 +61,9 @@ def render(size):
 
 
 def rgba(size):
-    """Os pixels de render(size) sem o PNG em volta."""
+    """The pixels of render(size) without the PNG around them."""
     png = render(size)
-    # IDAT é o segundo chunk: 8 de assinatura + 25 do IHDR.
+    # IDAT is the second chunk: 8 of signature + 25 of IHDR.
     n = struct.unpack(">I", png[33:37])[0]
     raw = zlib.decompress(png[41:41 + n])
     stride = size * 4 + 1
@@ -82,7 +82,7 @@ def main():
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "anyconsole.ico")
     with open(path, "wb") as f:
         f.write(out)
-    # Ícone da janela (o shell carrega com include_bytes): 64x64 RGBA cru.
+    # Window icon (the shell loads it with include_bytes): raw 64x64 RGBA.
     with open(os.path.join(os.path.dirname(path), "anyconsole-64.rgba"), "wb") as f:
         f.write(rgba(64))
     print(path, len(out), "bytes")

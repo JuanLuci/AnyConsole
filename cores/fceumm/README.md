@@ -1,23 +1,23 @@
-# FCEUmm (plugin libretro)
+# FCEUmm (libretro plugin)
 
-Plugin do AnyConsole pra NES e Famicom (incluindo Famicom Disk System), usando
-o core libretro do [FCEUmm](https://github.com/libretro/libretro-fceumm)
-através do [`libretro-host`](../../libretro-host).
+AnyConsole plugin for NES and Famicom (including the Famicom Disk System), using
+the [FCEUmm](https://github.com/libretro/libretro-fceumm) libretro core
+through [`libretro-host`](../../libretro-host).
 
-## Licenças
+## Licenses
 
-- O código deste módulo (Kotlin, manifesto, script) é MIT, ver [LICENSE](LICENSE).
-- O FCEUmm (derivado do FCE Ultra) é de seus autores, sob a **GNU General
-  Public License 2.0** (ou posterior). O APK distribui o
-  `libfceumm_libretro.so` sem modificações, compilado de
-  <https://github.com/libretro/libretro-fceumm> no commit
-  `fb919fb6fa881aaa6279b765d480220579e5c606` (fixado em `build-core.ps1`).
-  Quem distribuir o APK precisa oferecer o código-fonte correspondente (esse
-  endereço e commit) e manter este aviso.
-- O core roda em outro processo e fala com o shell só pelo contrato AIDL; o
-  shell não é obra derivada do FCEUmm.
+- The code in this module (Kotlin, manifest, script) is MIT, see [LICENSE](LICENSE).
+- FCEUmm (derived from FCE Ultra) belongs to its authors, under the **GNU General
+  Public License 2.0** (or later). The APK ships
+  `libfceumm_libretro.so` unmodified, built from
+  <https://github.com/libretro/libretro-fceumm> at commit
+  `fb919fb6fa881aaa6279b765d480220579e5c606` (pinned in `build-core.ps1`).
+  Anyone distributing the APK must offer the corresponding source code (that
+  address and commit) and keep this notice.
+- The core runs in a separate process and talks to the shell only through the AIDL contract; the
+  shell is not a derivative work of FCEUmm.
 
-## Compilar
+## Building
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File cores\fceumm\build-core.ps1
@@ -27,19 +27,19 @@ powershell -ExecutionPolicy Bypass -File cores\fceumm\build-core.ps1
 .\gradlew.bat :cores:fceumm:installDebug
 ```
 
-O `.so` vai pra `src/main/jniLibs/arm64-v8a/` e não é versionado.
+The `.so` goes to `src/main/jniLibs/arm64-v8a/` and is not checked in.
 
-Jogos de Famicom Disk System (`.fds`) precisam da BIOS `disksys.rom`, que o
-AnyConsole nunca distribui: quem quiser coloca o arquivo extraído do próprio
-console na pasta `system` do plugin. Cartuchos (`.nes`, `.unf`) não precisam
-de nada.
+Famicom Disk System games (`.fds`) need the `disksys.rom` BIOS, which
+AnyConsole never ships: if you want it, put the file dumped from your own
+console in the plugin's `system` folder. Cartridges (`.nes`, `.unf`) need
+nothing.
 
-## Testado
+## Tested
 
-Sem tela, pelo `HeadlessRunner` (ver [tools/headless](../../tools/headless)):
+Headless, through the `HeadlessRunner` (see [tools/headless](../../tools/headless)):
 
-- [AccuracyCoin](https://github.com/100thCoin/AccuracyCoin) (MIT): roda as 22
-  páginas; o FCEUmm passa em 84 de 147 testes (limite de precisão do core).
+- [AccuracyCoin](https://github.com/100thCoin/AccuracyCoin) (MIT): runs all 22
+  pages; FCEUmm passes 84 of 147 tests (the core's accuracy limit).
 - [Nova the Squirrel](https://github.com/NovaSquirrel/NovaTheSquirrel) (GPL-3):
-  título, seleção de fase, input.
-- [240p Test Suite](https://github.com/pinobatch/240p-test-mini) (GPL-2): menu e input.
+  title, level select, input.
+- [240p Test Suite](https://github.com/pinobatch/240p-test-mini) (GPL-2): menu and input.

@@ -1,20 +1,20 @@
-# Beetle PCE Fast (plugin libretro)
+# Beetle PCE Fast (libretro plugin)
 
-Plugin do AnyConsole pra PC Engine e TurboGrafx-16, usando o core libretro do
-[Beetle PCE Fast](https://github.com/libretro/beetle-pce-fast-libretro) através do [`libretro-host`](../../libretro-host).
+AnyConsole plugin for PC Engine and TurboGrafx-16, using the
+[Beetle PCE Fast](https://github.com/libretro/beetle-pce-fast-libretro) libretro core through [`libretro-host`](../../libretro-host).
 
-## Licenças
+## Licenses
 
-- O código deste módulo (Kotlin, manifesto, scripts, ROM de teste) é MIT, ver [LICENSE](LICENSE).
-- O Beetle PCE Fast é de seus autores, sob a **GNU General Public License 2.0**. O APK distribui o
-  `libmednafen_pce_fast_libretro.so` sem modificações, compilado de <https://github.com/libretro/beetle-pce-fast-libretro> no
-  commit `2e08e70fdb558ad865b738d48ffab5b03c4716e7` (fixado em `build-core.ps1`). Quem distribuir o
-  APK precisa oferecer o código-fonte correspondente (esse endereço e
-  commit) e manter este aviso.
-- O core roda em outro processo e fala com o shell só pelo contrato AIDL; o
-  shell não é obra derivada do Beetle PCE Fast.
+- The code in this module (Kotlin, manifest, scripts, test ROM) is MIT, see [LICENSE](LICENSE).
+- Beetle PCE Fast belongs to its authors, under the **GNU General Public License 2.0**. The APK ships
+  `libmednafen_pce_fast_libretro.so` unmodified, built from <https://github.com/libretro/beetle-pce-fast-libretro> at
+  commit `2e08e70fdb558ad865b738d48ffab5b03c4716e7` (pinned in `build-core.ps1`). Anyone distributing the
+  APK must offer the corresponding source code (that address and
+  commit) and keep this notice.
+- The core runs in a separate process and talks to the shell only through the AIDL contract; the
+  shell is not a derivative work of Beetle PCE Fast.
 
-## Compilar
+## Building
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File cores\pcefast\build-core.ps1
@@ -24,20 +24,20 @@ powershell -ExecutionPolicy Bypass -File cores\pcefast\build-core.ps1
 .\gradlew.bat :cores:pcefast:installDebug
 ```
 
-O `.so` vai pra `src/main/jniLibs/arm64-v8a/` e não é versionado.
+The `.so` goes to `src/main/jniLibs/arm64-v8a/` and is not checked in.
 
 ## BIOS
 
-HuCards rodam sem BIOS. PC Engine CD precisa do System Card (`syscard3.pce`)
-extraído do próprio aparelho, na pasta `system` do plugin; o AnyConsole nunca
-distribui BIOS. Jogos em CD entram como `.cue` + trilhas (contrato API 3).
+HuCards run without a BIOS. PC Engine CD needs the System Card (`syscard3.pce`)
+dumped from your own hardware, in the plugin's `system` folder; AnyConsole never
+ships BIOS files. CD games come in as `.cue` + tracks (API 3 contract).
 
-## Testado
+## Tested
 
-[`testrom/build.ps1`](testrom/build.ps1) monta uma ROM nossa, escrita à mão
-sem assembler, que pinta a tela com uma cor que codifica os botões (a
-tabela está no script). [`tools/headless/pixel-check.ps1`](../../tools/headless/pixel-check.ps1)
-confere a cor dos frames salvos. Conferido no Windows com o core do
-buildbot do libretro (posicional: A do ICore vira II, B vira I, START vira Run, SELECT vira Select); no Android é o caso `pce-input` da suíte
-(`tools/headless/suite-android.ps1`), que roda quando o plugin estiver
-instalado.
+[`testrom/build.ps1`](testrom/build.ps1) assembles a ROM of our own, written by hand
+without an assembler, that paints the screen with a color encoding the buttons (the
+table is in the script). [`tools/headless/pixel-check.ps1`](../../tools/headless/pixel-check.ps1)
+checks the color of the saved frames. Checked on Windows with the libretro
+buildbot core (positional: ICore A becomes II, B becomes I, START becomes Run, SELECT becomes Select); on Android it is the `pce-input` case of the suite
+(`tools/headless/suite-android.ps1`), which runs when the plugin is
+installed.

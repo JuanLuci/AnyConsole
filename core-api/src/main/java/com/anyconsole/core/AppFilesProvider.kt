@@ -16,27 +16,27 @@ import java.io.File
 import java.io.FileNotFoundException
 
 /**
- * Mostra os arquivos do app no seletor e no app Arquivos do Android, como o
- * Termux faz: a pasta [baseDir] (por padrão o `files/` do app) aparece como um
- * local com o nome do app, e dá pra copiar BIOS, jogos e saves pra dentro ou
- * pra fora sem root e sem `adb`.
+ * Shows the app's files in the Android picker and Files app, like
+ * Termux does: the [baseDir] folder (by default the app's `files/`) shows up as a
+ * location with the app's name, and BIOS, games and saves can be copied in or
+ * out without root and without `adb`.
  *
- * Declarado no manifesto com a autoridade `<applicationId>.documents` (o
- * `libretro-host` já declara nos plugins libretro; o shell declara no dele).
- * Só o sistema chama (permissão MANAGE_DOCUMENTS), e nada sai de [baseDir].
+ * Declared in the manifest with the authority `<applicationId>.documents`
+ * (`libretro-host` already declares it in the libretro plugins; the shell in its own).
+ * Only the system calls it (MANAGE_DOCUMENTS permission), and nothing leaves [baseDir].
  */
 open class AppFilesProvider : DocumentsProvider() {
 
-    /** Pasta mostrada. Subpastas listadas em [folders] são criadas na primeira consulta. */
+    /** Folder shown. Subfolders listed in [folders] are created on the first query. */
     protected open val baseDir: File get() = requireContext().filesDir
 
-    /** Pastas que sempre aparecem, mesmo vazias (ex.: "system" pra BIOS). */
+    /** Folders that always show up, even when empty (e.g. "system" for BIOS). */
     protected open val folders: List<String> get() = emptyList()
 
-    /** Linha de baixo do local no app Arquivos. */
+    /** Second line of the location in the Files app. */
     protected open fun summary(context: Context): String? = null
 
-    /** Nome do local no app Arquivos (por padrão o nome do app). */
+    /** Name of the location in the Files app (by default the app's name). */
     protected open fun title(context: Context): String = context.applicationInfo.loadLabel(context.packageManager).toString()
 
     protected lateinit var authority: String
@@ -91,7 +91,7 @@ open class AppFilesProvider : DocumentsProvider() {
         val dir = fileOf(parentDocumentId)
         val name = safeName(displayName) ?: throw FileNotFoundException("nome inválido: $displayName")
         var f = File(dir, name)
-        // Nome repetido: "x (1).bin", como o próprio Android faz.
+        // Duplicate name: "x (1).bin", as Android itself does.
         var n = 1
         while (f.exists()) {
             val stem = name.substringBeforeLast('.', name)
@@ -166,11 +166,11 @@ open class AppFilesProvider : DocumentsProvider() {
             Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED, Document.COLUMN_FLAGS,
         )
 
-        /** Id de um arquivo: "app" e o caminho relativo à pasta base ("app" sozinho é a raiz). */
+        /** Id of a file: "app" and the path relative to the base folder ("app" alone is the root). */
         fun docId(base: File, f: File): String =
             if (f.path == base.path) ROOT_ID else ROOT_ID + "/" + f.path.removePrefix(base.path + File.separator).replace(File.separatorChar, '/')
 
-        /** O arquivo de um id, ou null se o id sair da pasta base (`..`, caminho absoluto, link). */
+        /** The file for an id, or null if the id leaves the base folder (`..`, absolute path, link). */
         fun resolve(base: File, documentId: String): File? {
             if (documentId == ROOT_ID) return base
             val rel = documentId.removePrefix("$ROOT_ID/").takeIf { documentId.startsWith("$ROOT_ID/") } ?: return null
@@ -179,7 +179,7 @@ open class AppFilesProvider : DocumentsProvider() {
             return f.takeIf { it.path == base.path || it.path.startsWith(base.path + File.separator) }
         }
 
-        /** Nome de arquivo aceito: sem barra, sem "." nem "..", sem NUL. */
+        /** Accepted file name: no slash, not "." or "..", no NUL. */
         fun safeName(name: String): String? =
             name.trim().takeIf { it.isNotEmpty() && it != "." && it != ".." && '/' !in it && '\u0000' !in it }
 

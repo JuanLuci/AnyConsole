@@ -53,7 +53,7 @@ import java.text.DateFormat
 import kotlin.math.roundToInt
 import java.util.Date
 
-/** O que o menu do jogo pode pedir à tela de jogo. */
+/** What the game menu can ask the game screen to do. */
 interface GameMenuActions {
     fun resume()
     fun save(slot: Int)
@@ -67,9 +67,9 @@ interface GameMenuActions {
     fun resetCoreOptions()
     fun cycleScale()
     fun toggleSharp()
-    /** Proporção, zoom e posição (o resto da [GameView] como está). */
+    /** Aspect ratio, zoom and position (the rest of [GameView] as it is). */
     fun setImage(view: GameView)
-    /** Liga/desliga "Só este jogo" (desligar apaga o que o jogo mudou). */
+    /** Toggles "This game only" (turning it off clears what the game changed). */
     fun setPerGame(perGame: Boolean)
     fun cycleOpacity()
     fun toggleHaptics()
@@ -77,25 +77,25 @@ interface GameMenuActions {
     fun openPad()
     fun capturePad(bit: Int)
     fun resetPad()
-    /** Próximo [PadMapping.Scope]: todos os jogos, este console, este jogo. */
+    /** Next [PadMapping.Scope]: all games, this console, this game. */
     fun cyclePadScope()
     fun toggleHotkeys()
-    /** Esquece a ordem dos controles: o próximo a apertar algo é o jogador 1. */
+    /** Forgets the controller order: the next one to press something is player 1. */
     fun resetPlayers()
-    /** Confirma o [SlotConfirm] pendente. */
+    /** Confirms the pending [SlotConfirm]. */
     fun confirmSlot()
     fun cancelConfirm()
     fun toggleFps()
-    /** Tempo de frame e bateria no contador. */
+    /** Frame time and battery in the counter. */
     fun toggleFpsDetail()
-    /** Próxima velocidade de [SPEEDS] (acelerar ou câmera lenta). */
+    /** Next speed from [SPEEDS] (fast-forward or slow motion). */
     fun cycleSpeed()
     fun toggleRumble()
-    /** Apontar com o dedo neste console (Wii, pistola). */
+    /** Pointing with the finger on this console (Wii, light gun). */
     fun togglePointer()
     fun toggleRewind()
     fun cycleRunahead()
-    /** Desfaz o último salvar ou carregar. */
+    /** Undoes the last save or load. */
     fun undo()
     fun screenshot()
     fun openDiscs()
@@ -104,105 +104,105 @@ interface GameMenuActions {
     fun toggleCheat(index: Int)
     fun deleteCheat(index: Int)
     fun addCheat(name: String, code: String)
-    /** Abre um arquivo .cht do libretro. */
+    /** Opens a libretro .cht file. */
     fun importCheats()
-    /** Tamanho de todo o controle da tela, um de [com.anyconsole.shell.touch.TouchSettings.SIZES]. */
+    /** Size of the whole on-screen controller, one of [com.anyconsole.shell.touch.TouchSettings.SIZES]. */
     fun cycleTouchSize()
-    /** O controle da tela some quando ninguém toca. */
+    /** The on-screen controller fades out when nobody touches it. */
     fun toggleFade()
-    /** O layout do controle da tela só pra este jogo. */
+    /** The on-screen controller layout for this game only. */
     fun toggleOwnLayout()
-    /** Guarda o controle da tela deste console num arquivo. */
+    /** Saves this console's on-screen controller to a file. */
     fun exportTouch()
     fun importTouch()
     fun openExtras()
     fun addExtra(bits: Int)
     fun deleteExtra(index: Int)
-    /** Mira e analógicos do controle da tela, e o giroscópio. */
+    /** Aiming and sticks of the on-screen controller, and the gyro. */
     fun setAim(aim: AimPrefs)
-    /** As conquistas do jogo (RetroAchievements). */
+    /** The game's achievements (RetroAchievements). */
     fun openCheevos()
 }
 
-/** Salvar por cima de um slot ou carregar um, esperando o usuário confirmar. */
+/** Saving over a slot or loading one, waiting for the user to confirm. */
 data class SlotConfirm(val slot: Int, val load: Boolean, val savedAt: Long)
 
-/** Página do menu: a principal, a de opções, a do controle físico, discos ou trapaças. */
+/** Menu page: main, options, physical controller, discs or cheats. */
 enum class MenuPage { MAIN, OPTIONS, PAD, DISCS, CHEATS, EXTRAS, CHEEVOS }
 
-/** Botões combinados do controle da tela: os que existem e os botões do console pra montar um. */
+/** Combo buttons of the on-screen controller: the existing ones and the console's buttons to build one. */
 data class ExtrasState(
-    /** Nome ("A+B") e bits de cada combinado. */
+    /** Name ("A+B") and bits of each combo. */
     val list: List<Pair<String, Int>> = emptyList(),
-    /** Os botões do console (nome, bit). */
+    /** The console's buttons (name, bit). */
     val buttons: List<Pair<String, Int>> = emptyList(),
 )
 
-/** As trapaças do jogo; [supported] false se o core recusou. */
+/** The game's cheats; [supported] false if the core refused. */
 data class CheatsState(val list: List<Cheat> = emptyList(), val supported: Boolean = true)
 
-/** O que a página do controle físico mostra. */
+/** What the physical controller page shows. */
 data class PadState(
-    /** keyCode -> bit, como em [PadMapping.map]. */
+    /** keyCode -> bit, as in [PadMapping.map]. */
     val map: Map<Int, Int> = PadMapping.DEFAULT,
-    /** Botão esperando a tecla, ou null. */
+    /** Button waiting for a key, or null. */
     val capturing: Int? = null,
-    /** Onde as trocas valem, e os níveis que dá pra escolher. */
+    /** Where the remaps apply, and the levels that can be picked. */
     val scope: PadMapping.Scope = PadMapping.Scope.ALL,
     val scopes: List<PadMapping.Scope> = listOf(PadMapping.Scope.ALL),
-    /** Atalhos com Select ligados. */
+    /** Select hotkeys enabled. */
     val hotkeys: Boolean = true,
-    /** Nome do controle de cada jogador, na ordem (jogador 1 primeiro); null: porta livre. */
+    /** Each player's controller name, in order (player 1 first); null: free port. */
     val players: List<String?> = emptyList(),
 )
 
-/** O que a página de opções mostra. */
+/** What the options page shows. */
 data class OptionsState(
-    /** null enquanto carrega; vazia se o core não tem opções. */
+    /** null while loading; empty if the core has no options. */
     val core: List<CoreOption>? = null,
-    /** O core é de antes da API 5 (não lista opções). */
+    /** The core predates API 5 (doesn't list options). */
     val coreTooOld: Boolean = false,
     val opacity: Float = 1f,
     val haptics: Boolean = true,
-    /** Imagem e som valendo pra este jogo. */
+    /** Video and audio in effect for this game. */
     val view: GameView = GameView(),
-    /** Mudanças de imagem e de opções do core vão só pra este jogo. */
+    /** Video and core option changes go to this game only. */
     val perGame: Boolean = false,
-    /** Contador de FPS na tela de jogo. */
+    /** FPS counter on the game screen. */
     val fps: Boolean = false,
     val fpsDetail: Boolean = false,
     val aim: AimPrefs = AimPrefs(),
-    /** Velocidade do jogo agora (1 normal). Não fica salva: cada jogo começa no normal. */
+    /** Current game speed (1 is normal). Not saved: each game starts at normal. */
     val speed: Float = 1f,
     val rumble: Boolean = true,
     val rewind: Boolean = false,
     val runahead: Int = 0,
     val pointer: Boolean = false,
-    /** Tamanho do controle da tela. */
+    /** Size of the on-screen controller. */
     val touchSize: Float = 1f,
     val fade: Boolean = false,
-    /** O controle da tela tem layout só deste jogo. */
+    /** The on-screen controller has a layout for this game only. */
     val ownLayout: Boolean = false,
 )
 
-/** Velocidades do menu, na ordem em que o botão passa. */
+/** Menu speeds, in the order the button cycles through them. */
 val SPEEDS = listOf(1f, 1.5f, 2f, 3f, 4f, 0.25f, 0.5f)
 
 fun nextSpeed(speed: Float): Float = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.size]
 
-/** "Desligado", "1 frame", "2 frames". */
+/** "Off", "1 frame", "2 frames". */
 @Composable
 fun runaheadLabel(frames: Int): String =
     if (frames <= 0) stringResource(R.string.options_off) else pluralStringResource(R.plurals.options_runahead_frames, frames, frames)
 
-/** "Normal", "×2", "×0,5" (vírgula no português). */
+/** "Normal", "×2", "×0.5" ("×0,5" in Portuguese). */
 @Composable
 fun speedLabel(speed: Float): String =
     if (speed == 1f) stringResource(R.string.options_speed_normal) else "×" + java.text.DecimalFormat("0.##").format(speed)
 
 /**
- * Menu do jogo (jogo pausado por baixo): continuar, save states, reiniciar,
- * controle na tela e sair. Navega com toque, direcional ou controle.
+ * Game menu (game paused underneath): resume, save states, restart,
+ * on-screen controller and exit. Navigated by touch, d-pad or controller.
  */
 @Composable
 fun GameMenu(
@@ -214,22 +214,22 @@ fun GameMenu(
     pad: PadState,
     actions: GameMenuActions,
     confirm: SlotConfirm? = null,
-    /** Discos do jogo; null se o core não troca disco. */
+    /** The game's discs; null if the core doesn't swap discs. */
     discs: Discs? = null,
     undo: SaveStates.Undo? = null,
-    /** O core é da API 7 (tem trapaças). */
+    /** The core is API 7 (has cheats). */
     cheatsAvailable: Boolean = false,
     cheats: CheatsState = CheatsState(),
     extras: ExtrasState = ExtrasState(),
-    /** O jogo tem conquistas (RetroAchievements). */
+    /** The game has achievements (RetroAchievements). */
     cheevosAvailable: Boolean = false,
-    /** A lista da página de conquistas; null carregando. */
+    /** The achievements page list; null while loading. */
     achievements: Cheevos.Achievements? = null,
 ) {
     val c = AcTheme.colors
     val first = remember(page, confirm) { FocusRequester() }
     LaunchedEffect(page, confirm) { runCatching { first.requestFocus() } }
-    // Cada página começa do alto (a rolagem de uma não vale na outra).
+    // Each page starts at the top (one page's scroll doesn't carry to another).
     val scroll = key(page) { rememberScrollState() }
     Box(
         Modifier
@@ -395,7 +395,7 @@ private fun OptionsPage(options: OptionsState, actions: GameMenuActions, first: 
     }
 }
 
-/** Pergunta antes de salvar por cima de um slot ou de carregar um. O foco começa no Cancelar. */
+/** Asks before saving over a slot or loading one. Focus starts on Cancel. */
 @Composable
 private fun ConfirmSlot(confirm: SlotConfirm, actions: GameMenuActions, first: FocusRequester) {
     val c = AcTheme.colors
@@ -560,7 +560,7 @@ private fun CheevosPage(list: Cheevos.Achievements?, actions: GameMenuActions, f
     }
 }
 
-/** Nome de um botão do [ICore] no editor do controle físico. */
+/** Name of an [ICore] button in the physical controller editor. */
 @Composable
 internal fun padLabel(bit: Int): String = when (bit) {
     ICore.BUTTON_A -> stringResource(R.string.pad_a)
@@ -582,8 +582,8 @@ internal fun padLabel(bit: Int): String = when (bit) {
 }
 
 /**
- * As linhas da mira, no menu do jogo e nas configurações ([row] desenha cada
- * uma no estilo da tela).
+ * The aiming rows, in the game menu and in settings ([row] draws each
+ * one in that screen's style).
  */
 @Composable
 fun AimRows(aim: AimPrefs, set: (AimPrefs) -> Unit, row: @Composable (String, String, () -> Unit) -> Unit) {
@@ -605,7 +605,7 @@ fun AimRows(aim: AimPrefs, set: (AimPrefs) -> Unit, row: @Composable (String, St
     Text(stringResource(R.string.touch_aim_hint), style = AcTheme.type.label, color = AcTheme.colors.textSecondary)
 }
 
-/** Reta, suave, forte ([AimPrefs.CURVES]). */
+/** Linear, smooth, strong ([AimPrefs.CURVES]). */
 @Composable
 private fun curveLabel(curve: Float): String = stringResource(
     when (AimPrefs.CURVES.indexOf(curve)) {
@@ -615,7 +615,7 @@ private fun curveLabel(curve: Float): String = stringResource(
     },
 )
 
-/** Botões combinados: os que existem (apagar) e montar um novo marcando os botões. */
+/** Combo buttons: the existing ones (delete) and building a new one by checking buttons. */
 @Composable
 private fun ExtrasPage(extras: ExtrasState, actions: GameMenuActions, first: FocusRequester) {
     val c = AcTheme.colors
@@ -630,7 +630,7 @@ private fun ExtrasPage(extras: ExtrasState, actions: GameMenuActions, first: Foc
     }
     Text(stringResource(R.string.extras_new), style = AcTheme.type.label, color = c.textSecondary)
     var picked by remember { mutableStateOf(0) }
-    // Os botões em fileiras de quatro, acesos quando marcados.
+    // The buttons in rows of four, lit when checked.
     for (row in extras.buttons.chunked(4)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((label, bit) in row) {
@@ -653,7 +653,7 @@ private fun ExtrasPage(extras: ExtrasState, actions: GameMenuActions, first: Foc
     )
 }
 
-/** Nome à esquerda; o valor é um botão que passa pro próximo. */
+/** Name on the left; the value is a button that cycles to the next one. */
 @Composable
 private fun OptionRow(label: String, value: String, onClick: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -662,7 +662,7 @@ private fun OptionRow(label: String, value: String, onClick: () -> Unit) {
     }
 }
 
-/** Miniatura da tela salva no slot (vazio: só o espaço, pra fileira não pular). */
+/** Thumbnail of the screen saved in the slot (empty: just the space, so the row doesn't jump). */
 @Composable
 private fun SlotThumb(slot: SaveStates.Slot) {
     val image = remember(slot.thumb, slot.savedAt) {

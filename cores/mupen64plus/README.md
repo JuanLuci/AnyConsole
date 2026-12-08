@@ -1,29 +1,29 @@
-# Mupen64Plus-Next (plugin libretro)
+# Mupen64Plus-Next (libretro plugin)
 
-Plugin do AnyConsole pra n64, usando o core libretro do
-[Mupen64Plus-Next](https://github.com/libretro/mupen64plus-libretro-nx) através do [`libretro-host`](../../libretro-host).
+AnyConsole plugin for n64, using the
+[Mupen64Plus-Next](https://github.com/libretro/mupen64plus-libretro-nx) libretro core through [`libretro-host`](../../libretro-host).
 
-Não precisa de BIOS. Build `gles3` do buildbot (GLideN64 em GLES 3).
+No BIOS needed. The buildbot's `gles3` build (GLideN64 on GLES 3).
 
-**Ainda não rodou num aparelho.** Usa o caminho GLES do adaptador (`runtime/retro/src/hw.rs`), que já rodou num aparelho com o PPSSPP.
+**Not yet run on a device.** It uses the adapter's GLES path (`runtime/retro/src/hw.rs`), which has already run on a device with PPSSPP.
 
-## Licenças
+## Licenses
 
-- O código deste módulo (Kotlin, manifesto, scripts) é MIT, ver [LICENSE](LICENSE).
-- O Mupen64Plus-Next é de seus autores, sob a **GNU General Public License 2.0** (GPL-2.0; partes, como o GLideN64, também GPLv2, e o parallel-rdp, MIT). O APK distribui o
-  `libmupen64plus_next_gles3_libretro.so`, compilado sem modificações de <https://github.com/libretro/mupen64plus-libretro-nx> no commit `8623e490a8773fcb6c10f424cebbdb0ac44e88ea`
-  (fixado em `build-core.ps1`, com a mesma receita do buildbot do libretro). Quem distribuir o APK
-  precisa oferecer o código-fonte correspondente (esse endereço e commit) e
-  manter este aviso.
-- O core roda em outro processo e fala com o shell só pelo contrato AIDL; o
-  shell não é obra derivada do Mupen64Plus-Next.
+- The code in this module (Kotlin, manifest, scripts) is MIT, see [LICENSE](LICENSE).
+- Mupen64Plus-Next belongs to its authors, under the **GNU General Public License 2.0** (GPL-2.0; parts such as GLideN64 are also GPLv2, and parallel-rdp is MIT). The APK ships
+  `libmupen64plus_next_gles3_libretro.so`, built without modifications from <https://github.com/libretro/mupen64plus-libretro-nx> at commit `8623e490a8773fcb6c10f424cebbdb0ac44e88ea`
+  (pinned in `build-core.ps1`, with the same libretro buildbot recipe). Anyone distributing the APK
+  must offer the corresponding source code (that address and commit) and
+  keep this notice.
+- The core runs in a separate process and talks to the shell only through the AIDL contract; the
+  shell is not a derivative work of Mupen64Plus-Next.
 
-## Compilar
+## Building
 
-É um build grande (submódulos, C++ pesado): roda no CI do GitHub, num job
-por core, e o `.so` sai no artefato `core-mupen64plus` do workflow Android. Pra rodar
-fora do CI: git, o Android NDK 28.2, CMake e Ninja (ou só o NDK, nos cores
-de ndk-build), e PowerShell 7.
+It is a large build (submodules, heavy C++): it runs on GitHub CI, one job
+per core, and the `.so` comes out in the `core-mupen64plus` artifact of the Android workflow. To run it
+outside CI: git, Android NDK 28.2, CMake and Ninja (or just the NDK, for the
+ndk-build cores), and PowerShell 7.
 
 ```powershell
 pwsh -File cores\mupen64plus\build-core.ps1 -Jobs 4

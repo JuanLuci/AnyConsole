@@ -5,14 +5,14 @@ import android.net.Uri
 import android.provider.DocumentsContract
 
 /**
- * Jogos de uma pasta inteira e das subpastas. A parte que decide (o que é
- * jogo, o que vai junto) não usa Android: dá pra testar no PC. Quem lista as
- * pastas de verdade é [DocumentTree].
+ * Games from a whole folder and its subfolders. The deciding part (what is a
+ * game, what goes along with it) doesn't use Android: can be tested on the PC.
+ * [DocumentTree] is what actually lists the folders.
  *
- * Igual à varredura do shell do Windows (`library::games_in`): até
- * [MAX_DEPTH] níveis, pastas ocultas puladas, as folhas (.cue, .m3u...) levam
- * os arquivos que citam como extras ([GameFiles.group], por pasta), e ficam
- * de fora executáveis de DOS/PSP/PS3 e .bin sem console no conteúdo.
+ * Same as the Windows shell's scan (`library::games_in`): up to
+ * [MAX_DEPTH] levels, hidden folders skipped, sheets (.cue, .m3u...) take
+ * the files they list as extras ([GameFiles.group], per folder), and
+ * DOS/PSP/PS3 executables and .bin files with no console in the content are left out.
  */
 object FolderScan {
 
@@ -20,16 +20,16 @@ object FolderScan {
     const val MAX_ENTRIES = 50_000
 
     /**
-     * Programas de DOS (uma pasta de jogo de DOS tem vários .exe, e o jogo é
-     * um deles) e executáveis internos de PSP/PS3: entram um por um, pelo
-     * seletor de arquivo.
+     * DOS programs (a DOS game folder has several .exe files, and the game is
+     * one of them) and internal PSP/PS3 executables: added one by one, through
+     * the file picker.
      */
     val NOT_FROM_FOLDERS = setOf("exe", "com", "bat", "conf", "elf", "prx", "self")
 
-    /** [size]: em bytes, -1 se não se sabe. */
+    /** [size]: in bytes, -1 if unknown. */
     data class Entry<T>(val ref: T, val name: String, val isDir: Boolean, val size: Long = -1)
 
-    /** Os arquivos de cada pasta, a começar por [root]. */
+    /** The files of each folder, starting with [root]. */
     fun <T> folders(root: T, list: (T) -> List<Entry<T>>): List<List<Entry<T>>> {
         val out = ArrayList<List<Entry<T>>>()
         var budget = MAX_ENTRIES
@@ -49,9 +49,9 @@ object FolderScan {
     }
 
     /**
-     * Os jogos dos arquivos de uma pasta. [opens]: algum core instalado abre
-     * esse nome de arquivo; [knownConsole]: o conteúdo diz o console (só
-     * consultado pra .bin); [read]: o texto de uma folha.
+     * The games among a folder's files. [opens]: some installed core opens
+     * that file name; [knownConsole]: the content tells the console (only
+     * checked for .bin); [read]: the text of a sheet.
      */
     fun <T> games(
         files: List<Entry<T>>,
@@ -65,10 +65,10 @@ object FolderScan {
         }
 }
 
-/** Uma pasta escolhida com ACTION_OPEN_DOCUMENT_TREE, pelo DocumentsContract. */
+/** A folder picked with ACTION_OPEN_DOCUMENT_TREE, through DocumentsContract. */
 object DocumentTree {
 
-    /** O documento da pasta escolhida. */
+    /** The picked folder's document. */
     fun root(tree: Uri): Uri = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
 
     fun list(resolver: ContentResolver, tree: Uri, dir: Uri): List<FolderScan.Entry<Uri>> {

@@ -1,13 +1,13 @@
 ﻿# SPDX-License-Identifier: MIT
-# Roda um jogo no celular sem tela e sem som (HeadlessRunner, build debug do
-# shell) e baixa os frames salvos. Nada aparece na tela do aparelho: dá pra
-# usar com o celular bloqueado.
+# Runs a game on the phone with no screen and no sound (HeadlessRunner, debug
+# build of the shell) and pulls the saved frames. Nothing shows on the device's
+# screen: it works with the phone locked.
 #
 #   powershell -ExecutionPolicy Bypass -File tools\headless\run-android.ps1 `
-#       -Rom C:\roms\jogo.gba -Frames 600 -Buttons "60:+B,120:-B" -Dump "59,119" -Out jogo
+#       -Rom C:\roms\game.gba -Frames 600 -Buttons "60:+B,120:-B" -Dump "59,119" -Out game
 #
-# Botões do roteiro com os nomes do ICore (layout Android/Xbox: A embaixo).
-# Num core libretro, A do ICore vira B do RetroPad (posicional).
+# Script buttons use the ICore names (Android/Xbox layout: A at the bottom).
+# On a libretro core, ICore's A becomes RetroPad's B (positional).
 param(
     [Parameter(Mandatory)] [string]$Rom,
     [int]$Frames = 300,
@@ -17,19 +17,19 @@ param(
     [string]$Core = "",
     [string]$Ref = "",
     [string]$Options = "",
-    # Outros arquivos do jogo, separados por vírgula, relativos à pasta da ROM
-    # (ex.: -Files "jogo.bin"). Nomes com espaço ainda não passam pelo adb shell.
+    # Other game files, comma-separated, relative to the ROM's folder
+    # (e.g. -Files "game.bin"). Names with spaces don't get through adb shell yet.
     [string]$Files = "",
     [switch]$Throttle,
     [string]$Dest = "",
     [string]$Device = "",
-    # App a usar: com.anyconsole (Play) ou com.anyconsole.github.
+    # App to use: com.anyconsole (Play) or com.anyconsole.github.
     [string]$Package = "com.anyconsole",
-    # Pacote de core (.zip, versão GitHub) pra instalar antes de rodar; com
-    # -Core "runtime/<id>/<console>" roda esse core baixado.
+    # Core package (.zip, GitHub build) to install before running; with
+    # -Core "runtime/<id>/<console>" it runs that downloaded core.
     [string]$Install = "",
-    # Save state no meio da corrida, como o menu do jogo faz (tira a Surface,
-    # chama o core, devolve): "120:save,300:load".
+    # Save state mid-run, the way the game menu does it (removes the Surface,
+    # calls the core, gives it back): "120:save,300:load".
     [string]$State = ""
 )
 $ErrorActionPreference = "Stop"
@@ -40,13 +40,13 @@ $devArgs = if ($Device) { @("-s", $Device) } else { @() }
 
 function Invoke-Adb { & $adb @devArgs @args; if ($LASTEXITCODE) { throw "adb $args falhou" } }
 
-# Copia um arquivo do PC pra files/ do app (passando por /data/local/tmp).
+# Copies a file from the PC to the app's files/ (going through /data/local/tmp).
 function Send-ToApp([string]$local, [string]$remote) {
     $name = Split-Path $local -Leaf
     Invoke-Adb push $local "/data/local/tmp/$name" | Out-Null
     $dir = Split-Path $remote -Parent
     $target = "files/$($remote -replace '\\','/')"
-    # rm antes do cp: arquivo somente leitura no PC chega somente leitura e o cp por cima é negado.
+    # rm before cp: a read-only file on the PC arrives read-only and a cp over it is denied.
     Invoke-Adb shell "run-as $pkg mkdir -p files/$($dir -replace '\\','/') && run-as $pkg rm -f $target && run-as $pkg cp /data/local/tmp/$name $target && rm /data/local/tmp/$name"
 }
 
@@ -54,7 +54,7 @@ $romName = Split-Path $Rom -Leaf
 Send-ToApp $Rom "headless/roms/$romName"
 $extra = @("-e", "rom", "headless/roms/$romName", "-e", "frames", "$Frames", "-e", "out", $Out)
 if ($Files) {
-    # Outros arquivos do jogo (trilhas de .cue, discos de .m3u), da mesma pasta da ROM.
+    # Other game files (.cue tracks, .m3u discs), from the same folder as the ROM.
     $names = @(foreach ($f in ($Files -split ",")) {
         $p = if (Split-Path $f -IsAbsolute) { $f } else { Join-Path (Split-Path $Rom -Parent) $f }
         $n = Split-Path $p -Leaf
@@ -84,11 +84,11 @@ $result = & $adb @devArgs shell am instrument -w -r @extra "$pkg/com.anyconsole.
 $result | Where-Object { $_ -match "INSTRUMENTATION_STATUS: stream=|^[a-z_]+=|INSTRUMENTATION_CODE|ERRO|TIMEOUT|core |tempo=|frames=|diferencas" } |
     ForEach-Object { $_ -replace "^INSTRUMENTATION_(STATUS|RESULT): stream=", "" }
 
-# Baixa os PNGs e o resumo (cmd /c: o redirecionamento do PowerShell estraga binário).
+# Pulls the PNGs and the summary (cmd /c: PowerShell's redirection corrupts binary data).
 $localDir = Join-Path $Dest $Out
 New-Item -ItemType Directory -Force $localDir | Out-Null
-# `$outFiles`, não `$files`: o PowerShell não diferencia maiúsculas e `$Files`
-# (parâmetro [string]) juntaria a lista numa linha só.
+# `$outFiles`, not `$files`: PowerShell is case-insensitive and `$Files`
+# (a [string] parameter) would join the list into a single line.
 $outFiles = (& $adb @devArgs shell "run-as $pkg ls -1 files/headless/$Out" 2>$null) -join "`n" -split "\s+"
 foreach ($f in $outFiles) {
     $f = $f.Trim()

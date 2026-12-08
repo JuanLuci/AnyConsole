@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: MIT
-//! Runtime do AnyConsole no Windows.
+//! AnyConsole runtime on Windows.
 //!
-//! - `anyconsole-corehost.exe`: processo do core. Carrega uma DLL libretro,
-//!   roda a sessão, escreve os frames na shared memory de frames, toca o
-//!   áudio por WASAPI (ou só marca o ritmo com `--no-audio`), lê o input do
-//!   canal de shared memory e obedece a um protocolo de linhas no stdin
-//!   (ver [`protocol`]). Cores com OpenGL desenham num contexto WGL
-//!   escondido e o frame é lido de volta pra mesma região ([`hw`]).
-//! - `anyconsole-headless.exe`: faz o papel do shell sem tela nem som, pra
-//!   testes: sobe o corehost, aplica um roteiro de input, salva frames em PNG
-//!   e compara com referências.
+//! - `anyconsole-corehost.exe`: the core process. Loads a libretro DLL,
+//!   runs the session, writes frames to the frame shared memory, plays
+//!   audio through WASAPI (or just keeps the pace with `--no-audio`), reads
+//!   input from the shared memory channel and obeys a line protocol on stdin
+//!   (see [`protocol`]). OpenGL cores draw into a hidden WGL context and
+//!   the frame is read back into the same region ([`hw`]).
+//! - `anyconsole-headless.exe`: plays the shell's role with no screen or sound,
+//!   for tests: starts the corehost, applies an input script, saves frames as
+//!   PNG and compares them with references.
 
 #![allow(clippy::missing_safety_doc)]
 

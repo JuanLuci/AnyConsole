@@ -8,11 +8,11 @@ import com.anyconsole.core.pkg.CorePackage
 import java.io.File
 
 /**
- * Roda um core baixado (versão GitHub), no processo `:core` do app: a
- * interface nunca carrega o core, igual aos plugins APK, que rodam no
- * processo deles. Só usa código MIT (este arquivo, libretro-host, core-api):
- * nada do shell roda junto do core GPL. O shell escolhe qual com [ICore.OPTION_RUNTIME_CORE] antes
- * do load; o resto (opções, variáveis, arquivos de sistema) vem do core.json.
+ * Runs a downloaded core (GitHub version) in the app's `:core` process: the
+ * UI never loads the core, just like the APK plugins, which run in their own
+ * process. It only uses MIT code (this file, libretro-host, core-api):
+ * nothing from the shell runs alongside the GPL core. The shell picks which one with [ICore.OPTION_RUNTIME_CORE] before
+ * the load; the rest (options, variables, system files) comes from core.json.
  */
 class RuntimeCoreService : LibretroCoreService() {
 
@@ -39,7 +39,7 @@ class RuntimeCoreService : LibretroCoreService() {
         return true
     }
 
-    /** Copia o `system/` do pacote pra pasta de sistema quando o pacote muda. */
+    /** Copies the package's `system/` to the system folder when the package changes. */
     override fun prepareSystem() {
         val m = current
         if (!m.systemAssets) return

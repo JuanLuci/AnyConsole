@@ -3,7 +3,7 @@ name = "anyconsole-retro"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Adaptador libretro -> ICore do AnyConsole: roda qualquer core libretro como plugin"
+description = "libretro -> AnyConsole ICore adapter: runs any libretro core as a plugin"
 publish = false
 
 [lib]

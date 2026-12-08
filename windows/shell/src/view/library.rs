@@ -1,5 +1,5 @@
-//! Biblioteca: o jogo em destaque parado em cima e as fileiras rolando
-//! embaixo (a em foco encosta no topo, ver `App::scroll_to_focus`).
+//! Library: the hero game fixed on top and the rows scrolling below
+//! (the focused one sits at the top, see `App::scroll_to_focus`).
 
 use iced::widget::{Space, button, column, container, image, row, scrollable, stack};
 use iced::{Alignment, Color, Length, Padding};
@@ -11,8 +11,8 @@ use crate::icons::Icon;
 use crate::library::{self, Game};
 use crate::style::{self, BOLD, EXTRA_BOLD, MEDIUM, size};
 
-/// Altura de uma fileira (título, tile com contorno, nome) e passo de um
-/// tile na horizontal, pra rolar até o foco sem medir o layout.
+/// Height of a row (title, tile with outline, name) and horizontal step of a
+/// tile, to scroll to the focus without measuring the layout.
 pub const ROW_HEIGHT: f32 = 180.0;
 const TILE_GAP: f32 = 16.0;
 pub const TILE_PITCH: f32 = style::TILE.0 + 6.0 + TILE_GAP;
@@ -90,7 +90,7 @@ fn empty_state<'a>(app: &App, title: &'a str, body: String, button: El<'a>) -> E
     container(col).center(Length::Fill).into()
 }
 
-/// Texto do destaque (overline, título, core) com opacidade `a`.
+/// Hero text (overline, title, core) with opacity `a`.
 fn hero_text<'a>(app: &'a App, g: &'a Game, a: f32) -> El<'a> {
     let c = app.colors;
     let console = catalog::console(&g.console);
@@ -112,7 +112,7 @@ fn hero_art<'a>(app: &'a App, g: &'a Game, a: f32) -> El<'a> {
 }
 
 fn hero<'a>(app: &'a App, g: &'a Game) -> El<'a> {
-    // Troca do destaque: cross-fade de 220 ms no texto e na arte.
+    // Hero switch: 220 ms cross-fade on the text and the art.
     let t = app::progress(app.now, app.hero_at, app::HERO_FADE);
     let prev = app.hero_prev.as_ref().and_then(|p| app.game(p)).filter(|_| t < 1.0);
     let (text, art): (El, El) = match prev {
@@ -132,7 +132,7 @@ fn hero<'a>(app: &'a App, g: &'a Game) -> El<'a> {
 fn tile<'a>(app: &'a App, g: &'a Game) -> El<'a> {
     let c = app.colors;
     let t = Target::Tile(g.path.clone());
-    // Em foco: o tile do cursor, ou (sem teclado) o do destaque.
+    // Focused: the cursor's tile, or (without keyboard) the hero's.
     let focused = app.focused(&t) || (app.cursor.is_none() && app.selected.as_ref() == Some(&g.path));
     let (w, h) = style::TILE;
     let art: El = match app.covers.get(&g.title) {

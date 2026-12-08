@@ -6,16 +6,16 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
-// Paletas de tema. Kotlin puro (cores em ARGB Int), pra testar na JVM.
-// O usuário escolhe só quatro cores; os outros tokens saem delas em derive(),
-// o que mantém qualquer paleta coerente (linhas, texto de apoio, botões).
+// Theme palettes. Pure Kotlin (colors as ARGB Int), so they can be tested on the JVM.
+// The user picks only four colors; the other tokens come from them in derive(),
+// which keeps any palette coherent (lines, secondary text, buttons).
 
-/** As quatro cores que o usuário escolhe. */
+/** The four colors the user picks. */
 enum class PaletteSlot { Background, Surface, Accent, Text }
 
 data class Palette(
     val id: String,
-    /** Vazio nas paletas prontas: o nome delas vem das strings do app. */
+    /** Empty in built-in palettes: their name comes from the app's strings. */
     val name: String,
     val background: Int,
     val surface: Int,
@@ -49,7 +49,7 @@ data class Palette(
 
 private const val OPAQUE = 0xFF000000.toInt()
 
-/** Paletas que vêm com o app. A primeira é o padrão. */
+/** Palettes that ship with the app. The first one is the default. */
 object Presets {
     val Graphite = preset("graphite", 0xFF101216, 0xFF171A20, 0xFFEEF0F4, 0xFFEEF0F4)
     val Midnight = preset("midnight", 0xFF0D111C, 0xFF151B2A, 0xFF8EA6FF, 0xFFE9EDF7)
@@ -67,7 +67,7 @@ object Presets {
         Palette(Palette.PRESET_PREFIX + key, "", bg.toInt(), surface.toInt(), accent.toInt(), text.toInt())
 }
 
-/** Todos os tokens de cor, já derivados da paleta. */
+/** All color tokens, already derived from the palette. */
 data class DerivedColors(
     val background: Int,
     val surface: Int,
@@ -85,13 +85,13 @@ data class DerivedColors(
     val isDark: Boolean,
 )
 
-/** Problemas de leitura. Os que [blocksSave] impedem salvar: a interface ficaria inutilizável. */
+/** Readability problems. Those with [blocksSave] prevent saving: the UI would be unusable. */
 enum class PaletteIssue(val blocksSave: Boolean) {
-    /** Texto quase invisível sobre o fundo ou os cartões (contraste < 3:1). */
+    /** Text almost invisible on the background or the cards (contrast < 3:1). */
     TextUnreadable(true),
-    /** Texto legível, mas abaixo de 4.5:1. */
+    /** Readable text, but below 4.5:1. */
     TextLowContrast(false),
-    /** Contorno de foco (accent) quase some no fundo (< 2:1). */
+    /** Focus outline (accent) almost disappears on the background (< 2:1). */
     FocusHardToSee(false),
 }
 
@@ -102,7 +102,7 @@ object PaletteMath {
         return DerivedColors(
             background = p.background,
             surface = p.surface,
-            // Proporções escolhidas pra que a Grafite dê os valores originais do design.
+            // Ratios chosen so that Grafite yields the design's original values.
             surfaceRaised = lerp(p.surface, p.text, 0.035f),
             line = lerp(p.surface, p.text, 0.09f),
             text = p.text,
@@ -130,8 +130,8 @@ object PaletteMath {
     }
 
     /**
-     * Cor do texto sobre [accent]: o fundo ou o texto da paleta, o que tiver
-     * mais contraste; preto ou branco se nenhum dos dois chegar a 4.5:1.
+     * Text color on [accent]: the palette's background or text, whichever has
+     * more contrast; black or white if neither reaches 4.5:1.
      */
     fun onColor(accent: Int, background: Int, text: Int): Int {
         val own = listOf(background, text).maxBy { contrast(it, accent) }
@@ -139,7 +139,7 @@ object PaletteMath {
         return listOf(OPAQUE, -1).maxBy { contrast(it, accent) }
     }
 
-    /** Luminância relativa (WCAG 2), de 0 a 1. */
+    /** Relative luminance (WCAG 2), from 0 to 1. */
     fun luminance(color: Int): Double {
         fun channel(v: Int): Double {
             val s = v / 255.0
@@ -148,7 +148,7 @@ object PaletteMath {
         return 0.2126 * channel(red(color)) + 0.7152 * channel(green(color)) + 0.0722 * channel(blue(color))
     }
 
-    /** Razão de contraste WCAG, de 1 a 21. */
+    /** WCAG contrast ratio, from 1 to 21. */
     fun contrast(a: Int, b: Int): Double {
         val la = luminance(a)
         val lb = luminance(b)
@@ -163,10 +163,10 @@ object PaletteMath {
 
     fun withAlpha(color: Int, alpha: Int): Int = (color and 0x00FFFFFF) or (alpha.coerceIn(0, 255) shl 24)
 
-    /** "#RRGGBB", em maiúsculas. */
+    /** "#RRGGBB", uppercase. */
     fun toHex(color: Int): String = "#%06X".format(color and 0x00FFFFFF)
 
-    /** Aceita "RGB", "RRGGBB", com ou sem "#". Devolve null se não for cor. */
+    /** Accepts "RGB", "RRGGBB", with or without "#". Returns null if it isn't a color. */
     fun parseHex(input: String): Int? {
         val s = input.trim().removePrefix("#")
         if (s.isEmpty() || s.any { it.digitToIntOrNull(16) == null }) return null
@@ -178,7 +178,7 @@ object PaletteMath {
         return six.toInt(16) or OPAQUE
     }
 
-    /** Matiz 0..360, saturação e brilho 0..1. */
+    /** Hue 0..360, saturation and brightness 0..1. */
     fun toHsv(color: Int): FloatArray {
         val r = red(color) / 255f
         val g = green(color) / 255f

@@ -1,9 +1,9 @@
 ﻿# SPDX-License-Identifier: MIT
-# Compila o core libretro do SwanStation pra arm64-v8a e copia pro jniLibs do plugin.
+# Builds the SwanStation libretro core for arm64-v8a and copies it into the plugin's jniLibs.
 #
-# Requisitos: git, Android NDK (lido de local.properties ou de -Ndk), CMake e
-# Ninja. Sem -CMake/-Ninja, usa o CMake de AnyConsole-deps\downloads\cmake e o
-# Ninja do Visual Studio Build Tools, se não houver no PATH.
+# Requirements: git, Android NDK (read from local.properties or -Ndk), CMake and
+# Ninja. Without -CMake/-Ninja, uses the CMake from AnyConsole-deps\downloads\cmake
+# and the Ninja from Visual Studio Build Tools, if they're not on the PATH.
 #
 #   powershell -ExecutionPolicy Bypass -File cores\swanstation\build-core.ps1
 param(
@@ -46,8 +46,8 @@ git -C $src fetch origin $Commit
 git -C $src checkout --detach $Commit
 if ($LASTEXITCODE) { throw "checkout de $Commit falhou" }
 
-# RelWithDebInfo sem -g: o CMakeLists liga LTO em "Release", e o link com LTO
-# não cabe na memória daqui.
+# RelWithDebInfo without -g: the CMakeLists turns on LTO in "Release", and the
+# LTO link doesn't fit in this machine's memory.
 & $CMake -S $src -B $build -G Ninja `
     "-DCMAKE_MAKE_PROGRAM=$Ninja" `
     "-DCMAKE_TOOLCHAIN_FILE=$Ndk/build/cmake/android.toolchain.cmake" `
@@ -62,7 +62,7 @@ $lib = Get-ChildItem $build -Recurse -Filter "swanstation_libretro*.so" | Select
 if (-not $lib) { throw "não achei o swanstation_libretro.so em $build" }
 $out = Join-Path $here "src\main\jniLibs\arm64-v8a"
 New-Item -ItemType Directory -Force $out | Out-Null
-# O Android só empacota libs com prefixo "lib".
+# Android only packages libs with the "lib" prefix.
 $strip = Join-Path $Ndk "toolchains\llvm\prebuilt\windows-x86_64\bin\llvm-strip.exe"
 & $strip --strip-unneeded -o (Join-Path $out "libswanstation_libretro.so") $lib.FullName
 if ($LASTEXITCODE) { throw "strip falhou" }

@@ -1,26 +1,26 @@
 // SPDX-License-Identifier: MIT
-//! Core libretro de teste com renderização por hardware, escrito por nós.
+//! Test libretro core with hardware rendering, written by us.
 //!
-//! Serve pra testar o SET_HW_RENDER do adaptador sem código de terceiros.
-//! Pede OpenGL 3.3 core (Windows) ou GLES 3.0 (Android): primeiro o que o
-//! frontend diz preferir (GET_PREFERRED_HW_RENDER), depois GL core, depois
-//! GLES 3. Não lê o conteúdo do jogo: qualquer arquivo serve.
+//! It's for testing the adapter's SET_HW_RENDER without third-party code.
+//! Asks for OpenGL 3.3 core (Windows) or GLES 3.0 (Android): first what the
+//! frontend says it prefers (GET_PREFERRED_HW_RENDER), then GL core, then
+//! GLES 3. Doesn't read the game's contents: any file will do.
 //!
-//! Frame de 320x240 (o máximo declarado é 640x480, pra testar frame menor
-//! que o FBO), sempre igual pra mesma sequência de frames e botões:
-//! - fundo azul-escuro (0, 51, 102);
-//! - na esquerda (x 0..64), 16 faixas de 15 linhas, uma por botão do
-//!   RetroPad na ordem dos ids (B, Y, SELECT, START, UP, DOWN, LEFT, RIGHT,
-//!   A, X, L, R, L2, R2, L3, R3), de cima pra baixo: branca se apertado,
-//!   cinza (alternando 64 e 96) se não;
-//! - um quadrado vermelho 16x16 no canto de cima à direita (orientação);
-//! - um triângulo amarelo de ponta pra baixo, que anda 1 pixel por frame pra
-//!   direita e volta a cada 100 frames.
+//! 320x240 frame (the declared maximum is 640x480, to test a frame smaller
+//! than the FBO), always the same for the same sequence of frames and buttons:
+//! - dark blue background (0, 51, 102);
+//! - on the left (x 0..64), 16 stripes of 15 lines, one per RetroPad button
+//!   in id order (B, Y, SELECT, START, UP, DOWN, LEFT, RIGHT, A, X, L, R, L2,
+//!   R2, L3, R3), top to bottom: white if pressed, gray (alternating 64 and
+//!   96) if not;
+//! - a 16x16 red square in the top right corner (orientation);
+//! - a yellow triangle pointing down, which moves 1 pixel right per frame
+//!   and goes back every 100 frames.
 //!
-//! Os vértices ficam em pixels inteiros e nenhuma aresta passa por centro de
-//! pixel, então a cobertura do triângulo não depende da GPU.
+//! The vertices sit on whole pixels and no edge crosses a pixel center, so
+//! the triangle's coverage doesn't depend on the GPU.
 //!
-//! Save state: o contador de frames (8 bytes).
+//! Save state: the frame counter (8 bytes).
 
 #![allow(clippy::missing_safety_doc)]
 
@@ -36,7 +36,7 @@ const RATE: f64 = 48000.0;
 const BAND: i32 = 15;
 const BAND_WIDTH: i32 = 64;
 
-// ---- libretro.h (só o necessário) ----
+// ---- libretro.h (only what's needed) ----
 
 const ENV_GET_LOG_INTERFACE: c_uint = 27;
 const ENV_SET_HW_RENDER: c_uint = 14;
@@ -133,7 +133,7 @@ macro_rules! gl_table {
             unsafe fn load(get: unsafe extern "C" fn(*const c_char) -> ProcAddressFn) -> Result<Gl, &'static CStr> {
                 Ok(Gl {
                     $($field: {
-                        // SAFETY: nome terminado em zero; a assinatura é a da especificação.
+                        // SAFETY: zero-terminated name; the signature is the specification's.
                         match unsafe { get($name.as_ptr()) } {
                             Some(f) => unsafe { core::mem::transmute::<unsafe extern "C" fn(), unsafe extern "system" fn($($arg),*) $(-> $ret)?>(f) },
                             None => return Err($name),
@@ -180,7 +180,7 @@ gl_table! {
     draw_arrays = c"glDrawArrays": fn(u32, i32, i32);
 }
 
-/// Objetos GL criados no context_reset.
+/// GL objects created in context_reset.
 struct Scene {
     gl: Gl,
     program: u32,
@@ -202,7 +202,7 @@ struct State {
     frame: u64,
 }
 
-// SAFETY: só ponteiros de função e nomes GL; o frontend chama o core de uma thread por vez.
+// SAFETY: only function pointers and GL names; the frontend calls the core from one thread at a time.
 unsafe impl Send for State {}
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -221,18 +221,18 @@ fn state() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Log pelo frontend (nível 1 = info, 3 = erro).
+/// Logs through the frontend (level 1 = info, 3 = error).
 fn log(level: c_int, msg: &str) {
     let log = state().log;
     let text = std::ffi::CString::new(msg.replace('\0', " ")).unwrap_or_default();
     match log {
-        // SAFETY: printf com "%s" e uma string C.
+        // SAFETY: printf with "%s" and a C string.
         Some(f) => unsafe { f(level, c"[testgl] %s\n".as_ptr(), text.as_ptr()) },
         None => eprintln!("[testgl] {msg}"),
     }
 }
 
-// ---- API libretro ----
+// ---- libretro API ----
 
 #[unsafe(no_mangle)]
 pub extern "C" fn retro_api_version() -> c_uint {
@@ -243,7 +243,7 @@ pub extern "C" fn retro_api_version() -> c_uint {
 pub unsafe extern "C" fn retro_set_environment(cb: EnvironmentFn) {
     state().environment = Some(cb);
     let mut log: Option<LogFn> = None;
-    // SAFETY: GET_LOG_INTERFACE preenche um retro_log_callback (um ponteiro de função).
+    // SAFETY: GET_LOG_INTERFACE fills in a retro_log_callback (a function pointer).
     if unsafe { cb(ENV_GET_LOG_INTERFACE, (&raw mut log).cast()) } {
         state().log = log;
     }
@@ -285,7 +285,7 @@ pub extern "C" fn retro_deinit() {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn retro_get_system_info(info: *mut SystemInfo) {
-    // SAFETY: o frontend passa uma struct válida.
+    // SAFETY: the frontend passes a valid struct.
     unsafe {
         *info = SystemInfo {
             library_name: c"AnyConsole GL test".as_ptr(),
@@ -299,7 +299,7 @@ pub unsafe extern "C" fn retro_get_system_info(info: *mut SystemInfo) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn retro_get_system_av_info(info: *mut SystemAvInfo) {
-    // SAFETY: idem.
+    // SAFETY: same as above.
     unsafe {
         *info = SystemAvInfo {
             base_width: WIDTH,
@@ -324,7 +324,7 @@ pub extern "C" fn retro_reset() {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn retro_load_game(_game: *const GameInfo) -> bool {
     let Some(env) = state().environment else { return false };
-    // SAFETY: comandos com os tipos de libretro.h.
+    // SAFETY: commands with the types from libretro.h.
     unsafe {
         let mut format = PIXEL_FORMAT_XRGB8888;
         env(ENV_SET_PIXEL_FORMAT, (&raw mut format).cast());
@@ -348,7 +348,7 @@ pub unsafe extern "C" fn retro_load_game(_game: *const GameInfo) -> bool {
                 context_reset: Some(context_reset),
                 get_current_framebuffer: None,
                 get_proc_address: None,
-                // Depth sem uso no desenho: só pra exercitar o anexo do FBO.
+                // Depth unused in the drawing: just to exercise the FBO attachment.
                 depth: true,
                 stencil: false,
                 bottom_left_origin: true,
@@ -403,7 +403,7 @@ pub unsafe extern "C" fn retro_serialize(data: *mut c_void, size: usize) -> bool
         return false;
     }
     let frame = state().frame;
-    // SAFETY: o frontend dá `size` bytes.
+    // SAFETY: the frontend provides `size` bytes.
     unsafe { (data as *mut [u8; 8]).write_unaligned(frame.to_le_bytes()) };
     true
 }
@@ -413,7 +413,7 @@ pub unsafe extern "C" fn retro_unserialize(data: *const c_void, size: usize) -> 
     if data.is_null() || size < 8 {
         return false;
     }
-    // SAFETY: idem.
+    // SAFETY: same as above.
     state().frame = u64::from_le_bytes(unsafe { (data as *const [u8; 8]).read_unaligned() });
     true
 }
@@ -424,15 +424,15 @@ pub extern "C" fn retro_cheat_reset() {}
 #[unsafe(no_mangle)]
 pub extern "C" fn retro_cheat_set(_index: c_uint, _enabled: bool, _code: *const c_char) {}
 
-// ---- Contexto ----
+// ---- Context ----
 
 unsafe extern "C" fn context_reset() {
     let Some(hw) = state().hw else { return };
     let Some(get) = hw.get_proc_address else { return };
-    // SAFETY: chamado pelo frontend com o contexto ativo.
+    // SAFETY: called by the frontend with the context current.
     match unsafe { build_scene(get, hw.context_type == HW_CONTEXT_OPENGLES3) } {
         Ok(scene) => {
-            // SAFETY: contexto ativo; strings estáticas do driver.
+            // SAFETY: context current; static strings from the driver.
             let (version, renderer) = unsafe {
                 let s = |name| {
                     let p = (scene.gl.get_string)(name);
@@ -450,7 +450,7 @@ unsafe extern "C" fn context_reset() {
 unsafe extern "C" fn context_destroy() {
     let Some(scene) = state().scene.take() else { return };
     let gl = &scene.gl;
-    // SAFETY: contexto ativo; objetos criados no context_reset.
+    // SAFETY: context current; objects created in context_reset.
     unsafe {
         (gl.delete_program)(scene.program);
         (gl.delete_vertex_arrays)(1, &scene.vao);
@@ -460,11 +460,11 @@ unsafe extern "C" fn context_destroy() {
 }
 
 unsafe fn build_scene(get: unsafe extern "C" fn(*const c_char) -> ProcAddressFn, gles: bool) -> Result<Scene, String> {
-    // SAFETY: contexto ativo (o chamador garante).
+    // SAFETY: context current (the caller guarantees it).
     unsafe {
         let gl = Gl::load(get).map_err(|name| format!("função ausente: {}", name.to_string_lossy()))?;
         let header = if gles { "#version 300 es\nprecision highp float;\n" } else { "#version 330 core\n" };
-        // Pixels da imagem (origem em cima à esquerda) pra NDC.
+        // Image pixels (origin at the top left) to NDC.
         let vertex = format!(
             "{header}layout(location = 0) in vec2 a_pos;\nuniform float u_offset;\n\
              void main() {{ gl_Position = vec4((a_pos.x + u_offset) / 160.0 - 1.0, 1.0 - a_pos.y / 120.0, 0.0, 1.0); }}\n"
@@ -487,8 +487,8 @@ unsafe fn build_scene(get: unsafe extern "C" fn(*const c_char) -> ProcAddressFn,
         let offset = (gl.get_uniform_location)(program, c"u_offset".as_ptr());
         let color = (gl.get_uniform_location)(program, c"u_color".as_ptr());
 
-        // Ponta pra baixo. Arestas com dx par e dy ímpar (ou horizontais):
-        // nenhuma passa por centro de pixel.
+        // Pointing down. Edges with even dx and odd dy (or horizontal):
+        // none crosses a pixel center.
         let vertices: [f32; 6] = [100.0, 60.0, 220.0, 60.0, 160.0, 181.0];
         let (mut vao, mut vbo) = (0, 0);
         (gl.gen_vertex_arrays)(1, &mut vao);
@@ -506,7 +506,7 @@ unsafe fn build_scene(get: unsafe extern "C" fn(*const c_char) -> ProcAddressFn,
 
 unsafe fn compile(gl: &Gl, kind: u32, source: &str) -> Result<u32, String> {
     let src = std::ffi::CString::new(source).map_err(|_| "shader com NUL")?;
-    // SAFETY: contexto ativo; fonte terminada em zero.
+    // SAFETY: context current; zero-terminated source.
     unsafe {
         let shader = (gl.create_shader)(kind);
         (gl.shader_source)(shader, 1, &src.as_ptr(), core::ptr::null());
@@ -521,7 +521,7 @@ unsafe fn compile(gl: &Gl, kind: u32, source: &str) -> Result<u32, String> {
     }
 }
 
-/// Cor de 8 bits por canal pro glClearColor/uniform (k/255 volta exato pra k).
+/// 8-bit-per-channel color for glClearColor/uniform (k/255 maps back exactly to k).
 fn rgb(r: u8, g: u8, b: u8) -> (f32, f32, f32) {
     (r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0)
 }
@@ -532,7 +532,7 @@ pub extern "C" fn retro_run() {
         let s = state();
         (s.input_poll, s.input_state, s.video, s.audio_batch, s.hw)
     };
-    // SAFETY: callbacks do frontend, registrados antes do load.
+    // SAFETY: frontend callbacks, registered before the load.
     let buttons: u16 = unsafe {
         if let Some(poll) = poll {
             poll();
@@ -545,7 +545,7 @@ pub extern "C" fn retro_run() {
     s.frame += 1;
     if let (Some(scene), Some(fb)) = (s.scene.as_ref(), hw.and_then(|h| h.get_current_framebuffer)) {
         let gl = &scene.gl;
-        // SAFETY: o frontend deixa o contexto ativo durante o retro_run.
+        // SAFETY: the frontend keeps the context current during retro_run.
         unsafe {
             (gl.bind_framebuffer)(FRAMEBUFFER, fb() as u32);
             (gl.viewport)(0, 0, WIDTH as i32, HEIGHT as i32);
@@ -553,7 +553,7 @@ pub extern "C" fn retro_run() {
             (gl.disable)(BLEND);
             (gl.disable)(CULL_FACE);
             (gl.enable)(SCISSOR_TEST);
-            // `rect` em pixels da imagem (origem em cima); o GL conta de baixo.
+            // `rect` in image pixels (origin at the top); GL counts from the bottom.
             let fill = |x: i32, y: i32, w: i32, h: i32, (r, g, b): (f32, f32, f32)| {
                 (gl.scissor)(x, HEIGHT as i32 - y - h, w, h);
                 (gl.clear_color)(r, g, b, 1.0);
@@ -585,12 +585,12 @@ pub extern "C" fn retro_run() {
     }
     drop(s);
 
-    // SAFETY: callbacks do frontend.
+    // SAFETY: frontend callbacks.
     unsafe {
         if let Some(video) = video {
             video(HW_FRAME_BUFFER_VALID, WIDTH, HEIGHT, 0);
         }
-        // Silêncio: com áudio ligado, o frontend dita o ritmo pela fila.
+        // Silence: with audio on, the frontend sets the pace through the queue.
         if let Some(batch) = batch {
             static SILENCE: [i16; 1600] = [0; 1600];
             batch(SILENCE.as_ptr(), (RATE / FPS) as usize);

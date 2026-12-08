@@ -1,24 +1,24 @@
-# BlastEm (plugin libretro)
+# BlastEm (libretro plugin)
 
-Plugin do AnyConsole pra Mega Drive / Genesis, usando o core libretro do
-[BlastEm](https://www.retrodev.com/blastem/) através do [`libretro-host`](../../libretro-host).
+AnyConsole plugin for Mega Drive / Genesis, using the
+[BlastEm](https://www.retrodev.com/blastem/) libretro core through [`libretro-host`](../../libretro-host).
 
-## Licenças
+## Licenses
 
-- O código deste módulo (Kotlin, manifesto, scripts, ROM de teste) é MIT, ver [LICENSE](LICENSE).
-- O BlastEm é de Michael Pavone e colaboradores, sob a **GNU General Public License 3.0**. O APK
-  distribui o `libblastem_libretro.so` sem modificações, compilado de
-  <https://github.com/libretro/blastem> no commit `1935a96634f89ff43ee43bcdbeb1d7257c70afdb`
-  (fixado em `build-core.ps1`). Quem distribuir o APK precisa oferecer o código-fonte
-  correspondente (esse endereço e commit) e manter este aviso.
-- O core roda em outro processo e fala com o shell só pelo contrato AIDL; o
-  shell não é obra derivada do BlastEm.
+- The code in this module (Kotlin, manifest, scripts, test ROM) is MIT, see [LICENSE](LICENSE).
+- BlastEm is by Michael Pavone and contributors, under the **GNU General Public License 3.0**. The APK
+  ships `libblastem_libretro.so` unmodified, built from
+  <https://github.com/libretro/blastem> at commit `1935a96634f89ff43ee43bcdbeb1d7257c70afdb`
+  (pinned in `build-core.ps1`). Anyone distributing the APK must offer the corresponding
+  source code (that address and commit) and keep this notice.
+- The core runs in a separate process and talks to the shell only through the AIDL contract; the
+  shell is not a derivative work of BlastEm.
 
-Escolhido no lugar do Genesis Plus GX e do PicoDrive, que têm licença não comercial.
+Chosen over Genesis Plus GX and PicoDrive, which have non-commercial licenses.
 
-## Compilar
+## Building
 
-Precisa de Python 3 (gera os cores de 68000 e Z80 em C; o JIT do BlastEm é só x86).
+Needs Python 3 (it generates the 68000 and Z80 cores in C; BlastEm's JIT is x86 only).
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File cores\blastem\build-core.ps1
@@ -28,19 +28,19 @@ powershell -ExecutionPolicy Bypass -File cores\blastem\build-core.ps1
 .\gradlew.bat :cores:blastem:installDebug
 ```
 
-O `.so` vai pra `src/main/jniLibs/arm64-v8a/` e não é versionado.
+The `.so` goes to `src/main/jniLibs/arm64-v8a/` and is not checked in.
 
-## Controle
+## Controller
 
-O BlastEm põe A, B e C do Mega Drive no B, A e R do RetroPad. No ICore (layout
-Android): **A → A, B → B, R1 → C**, X e Y viram o Y e o X do controle de 6
-botões, L1 o Z e SELECT o Mode.
+BlastEm maps the Mega Drive's A, B and C to the RetroPad's B, A and R. In ICore (Android
+layout): **A → A, B → B, R1 → C**, X and Y become the 6-button controller's Y and X,
+L1 is Z and SELECT is Mode.
 
-## Testado
+## Tested
 
-[`testrom/build.ps1`](testrom/build.ps1) monta uma ROM nossa (68000, escrita à
-mão sem assembler) que pinta o fundo com uma cor que codifica o controle de 3
-botões (a tabela está no script). Conferido no Windows com o core do buildbot
-do libretro e [`tools/headless/pixel-check.ps1`](../../tools/headless/pixel-check.ps1);
-no Android é o caso `md-input` da suíte (`tools/headless/suite-android.ps1`),
-que roda quando o plugin estiver instalado.
+[`testrom/build.ps1`](testrom/build.ps1) assembles a ROM of our own (68000, written by
+hand without an assembler) that paints the background with a color encoding the 3-button
+controller (the table is in the script). Checked on Windows with the libretro buildbot
+core and [`tools/headless/pixel-check.ps1`](../../tools/headless/pixel-check.ps1);
+on Android it is the `md-input` case of the suite (`tools/headless/suite-android.ps1`),
+which runs when the plugin is installed.

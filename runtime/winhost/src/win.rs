@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-//! Declarações mínimas do Win32, das interfaces COM do WASAPI e do WGL, sem
-//! crate `windows`: só o que o corehost usa. As vtables seguem a ordem dos
-//! métodos em mmdeviceapi.h e audioclient.h; métodos que não usamos viram `usize`.
+//! Minimal declarations of Win32, the WASAPI COM interfaces and WGL, without
+//! the `windows` crate: only what the corehost uses. The vtables follow the
+//! method order in mmdeviceapi.h and audioclient.h; methods we don't use become `usize`.
 
 #![allow(non_snake_case, non_camel_case_types, non_upper_case_globals, clippy::upper_case_acronyms, dead_code)]
 
@@ -40,7 +40,7 @@ pub const WAVE_FORMAT_PCM: u16 = 1;
 pub const WAIT_OBJECT_0: u32 = 0;
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// WAVEFORMATEX é empacotado em 1 byte (pshpack1.h): 18 bytes.
+/// WAVEFORMATEX is packed to 1 byte (pshpack1.h): 18 bytes.
 #[repr(C, packed(1))]
 #[derive(Clone, Copy)]
 pub struct WAVEFORMATEX {
@@ -104,7 +104,7 @@ pub struct IAudioRenderClientVtbl {
     pub ReleaseBuffer: unsafe extern "system" fn(*mut c_void, u32, u32) -> HRESULT,
 }
 
-/// Ponteiro de interface COM com a vtable `V`. Solta a referência no Drop.
+/// COM interface pointer with vtable `V`. Releases the reference on Drop.
 pub struct Com<V> {
     ptr: *mut c_void,
     _v: core::marker::PhantomData<V>,
@@ -112,8 +112,8 @@ pub struct Com<V> {
 
 impl<V> Com<V> {
     /// # Safety
-    /// `ptr` é uma interface COM viva cuja vtable começa com `V`, e a
-    /// referência passa a ser deste objeto.
+    /// `ptr` is a live COM interface whose vtable starts with `V`, and the
+    /// reference now belongs to this object.
     pub unsafe fn from_raw(ptr: *mut c_void) -> Option<Com<V>> {
         (!ptr.is_null()).then_some(Com { ptr, _v: core::marker::PhantomData })
     }
@@ -123,14 +123,14 @@ impl<V> Com<V> {
     }
 
     pub fn vtbl(&self) -> &V {
-        // SAFETY: o primeiro campo de todo objeto COM é o ponteiro da vtable.
+        // SAFETY: the first field of every COM object is the vtable pointer.
         unsafe { &**(self.ptr as *const *const V) }
     }
 }
 
 impl<V> Drop for Com<V> {
     fn drop(&mut self) {
-        // SAFETY: toda vtable COM começa com IUnknown.
+        // SAFETY: every COM vtable starts with IUnknown.
         unsafe { ((**(self.ptr as *const *const IUnknownVtbl)).Release)(self.ptr) };
     }
 }
@@ -169,7 +169,7 @@ unsafe extern "system" {
     pub fn timeEndPeriod(ms: u32) -> u32;
 }
 
-// ---- Janela escondida e WGL (renderização por hardware, ver hw.rs) ----
+// ---- Hidden window and WGL (hardware rendering, see hw.rs) ----
 
 pub type HWND = isize;
 pub type HDC = isize;
@@ -310,12 +310,12 @@ pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
 
-/// Caminho que serve tanto pra core que abre o arquivo com `fopen` do CRT
-/// (página de código ANSI) quanto pra quem usa a nossa VFS (UTF-8): só ASCII.
-/// Com acento (ou outro não ASCII), troca pelo nome curto 8.3 do Windows, que
-/// fica gravado no sistema de arquivos e não muda com o tempo. Volume sem
-/// nomes curtos (ou arquivo que ainda não existe) devolve o caminho como veio,
-/// e aí só os cores com VFS acham.
+/// A path that works both for a core that opens the file with the CRT's `fopen`
+/// (ANSI code page) and for one that uses our VFS (UTF-8): ASCII only.
+/// With accents (or anything else non-ASCII), it swaps in the Windows 8.3 short
+/// name, which is stored in the file system and doesn't change over time. A volume
+/// without short names (or a file that doesn't exist yet) returns the path as it
+/// came, and then only cores with VFS find it.
 pub fn ascii_path(path: &std::path::Path) -> std::path::PathBuf {
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     if path.as_os_str().to_str().is_some_and(|s| s.is_ascii()) {
@@ -324,7 +324,7 @@ pub fn ascii_path(path: &std::path::Path) -> std::path::PathBuf {
     let long: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
     let mut buf = vec![0u16; 512];
     loop {
-        // SAFETY: `long` termina em 0 e `buf` tem o tamanho passado.
+        // SAFETY: `long` ends in 0 and `buf` has the size passed.
         let n = unsafe { GetShortPathNameW(long.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
         if n == 0 {
             return path.to_path_buf();
@@ -352,7 +352,7 @@ mod tests {
         let rom = dir.join("coração.gba");
         std::fs::write(&rom, b"rom").unwrap();
         let got = ascii_path(&rom);
-        // Sem nomes curtos no volume, volta o original; com, só ASCII e o mesmo arquivo.
+        // Without short names on the volume, the original comes back; with them, ASCII only and the same file.
         if got != rom {
             assert!(got.to_str().unwrap().is_ascii(), "{}", got.display());
             assert_eq!(std::fs::read(&got).unwrap(), b"rom");

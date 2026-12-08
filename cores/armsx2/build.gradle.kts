@@ -37,7 +37,7 @@ dependencies {
     implementation(project(":libretro-host"))
 }
 
-// O libarmsx2_libretro.so não é versionado: sai do build-core.ps1 (receita do buildbot do libretro).
+// libarmsx2_libretro.so is not checked in: it comes from build-core.ps1 (libretro buildbot recipe).
 val coreSo = file("src/main/jniLibs/arm64-v8a/libarmsx2_libretro.so")
 tasks.named("preBuild") {
     doFirst {
@@ -45,7 +45,7 @@ tasks.named("preBuild") {
     }
 }
 
-// A pasta resources do ARMSX2 (shaders, GameIndex.yaml, fontes) também sai do build-core.ps1.
+// The ARMSX2 resources folder (shaders, GameIndex.yaml, fonts) also comes from build-core.ps1.
 val systemAssets = file("src/main/assets/system/pcsx2/resources")
 tasks.named("preBuild") {
     doFirst {

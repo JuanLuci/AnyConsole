@@ -12,9 +12,9 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Toda BIOS que o usuário adiciona fica guardada aqui (`files/bios`), além
- * de ir pros cores do console. Um core instalado depois recebe as que já
- * estavam guardadas ([sync]), sem o usuário adicionar de novo.
+ * Every BIOS the user adds is stored here (`files/bios`), besides going
+ * to the console's cores. A core installed later gets the ones already
+ * stored ([sync]), without the user adding them again.
  */
 class BiosVault private constructor(context: Context) {
 
@@ -22,10 +22,10 @@ class BiosVault private constructor(context: Context) {
     private val dir = File(app.filesDir, "bios")
     private val prefs = app.getSharedPreferences("bios", Context.MODE_PRIVATE)
 
-    /** Uma BIOS guardada. [installed]: marca de cada core que já recebeu ([stamp]). */
+    /** A stored BIOS. [installed]: stamp of each core that has already received it ([stamp]). */
     data class Entry(
         val path: String,
-        /** Pra mostrar: "PS2", "Saturn"... */
+        /** For display: "PS2", "Saturn"... */
         val console: String,
         val consoles: Set<String>,
         val size: Long,
@@ -35,12 +35,12 @@ class BiosVault private constructor(context: Context) {
     private val _entries = MutableStateFlow(load())
     val entries: StateFlow<List<Entry>> = _entries.asStateFlow()
 
-    /** Guarda (ou troca) a BIOS de [match]. */
+    /** Stores (or replaces) the BIOS of [match]. */
     @Synchronized
     fun keep(match: Bios.Match, bytes: ByteArray) {
         File(dir, match.path).apply { parentFile?.mkdirs() }.writeBytes(bytes)
         val old = _entries.value.firstOrNull { it.path == match.path }
-        // Conteúdo novo: os cores precisam receber de novo.
+        // New content: the cores need to receive it again.
         val entry = Entry(match.path, match.console, match.consoles, bytes.size.toLong(), if (old?.size == bytes.size.toLong()) old.installed else emptySet())
         save(_entries.value.filterNot { it.path == match.path } + entry)
     }
@@ -52,8 +52,8 @@ class BiosVault private constructor(context: Context) {
     }
 
     /**
-     * Instala [bytes] (a BIOS em [path]) nos cores [targets]. Devolve os nomes
-     * dos que receberam. Cores baixados dividem uma pasta `system` só.
+     * Installs [bytes] (the BIOS at [path]) into the [targets] cores. Returns the
+     * names of those that received it. Downloaded cores share a single `system` folder.
      */
     fun install(path: String, bytes: ByteArray, targets: List<CoreInfo>): List<String> {
         val done = ArrayList<String>()
@@ -80,15 +80,15 @@ class BiosVault private constructor(context: Context) {
     }
 
     /**
-     * Leva as BIOS guardadas pros cores de [cores] que ainda não têm. Devolve
-     * "console: core, core" de cada uma que foi, pra avisar.
+     * Copies the stored BIOS files to the [cores] that don't have them yet. Returns
+     * "console: core, core" for each one copied, for the notice.
      */
     fun sync(cores: List<CoreInfo>): List<String> {
         val out = ArrayList<String>()
         for (e in _entries.value) {
             val missing = cores.filter { it.console in e.consoles && stamp(it) !in e.installed }
             if (missing.isEmpty()) continue
-            // Core baixado: a pasta é uma só; se o arquivo já está lá, só marca.
+            // Downloaded core: there is a single folder; if the file is already there, just mark it.
             val sharedHas = File(CoreStore.systemDir(app), e.path).length() == e.size
             val already = if (sharedHas) missing.filter { it.runtimeId != null } else emptyList()
             markInstalled(e.path, already.map(::stamp).toSet())
@@ -102,8 +102,8 @@ class BiosVault private constructor(context: Context) {
     }
 
     /**
-     * Marca de um core, pra saber se ele já recebeu: o id e, nos plugins, quando
-     * foi instalado (reinstalar apaga a pasta `system` dele).
+     * A core's stamp, to know whether it has already received it: the id and, for
+     * plugins, when it was installed (reinstalling wipes its `system` folder).
      */
     private fun stamp(core: CoreInfo): String {
         if (core.runtimeId != null) return core.id
@@ -152,8 +152,8 @@ class BiosVault private constructor(context: Context) {
         private const val KEY = "entries"
 
         /**
-         * Consoles cujos cores não rodam sem BIOS, com o nome pra mostrar.
-         * Os outros têm BIOS opcional (ou emulam a deles).
+         * Consoles whose cores don't run without a BIOS, with the display name.
+         * The others have an optional BIOS (or emulate their own).
          */
         val REQUIRED = mapOf(
             "ps2" to "PS2",

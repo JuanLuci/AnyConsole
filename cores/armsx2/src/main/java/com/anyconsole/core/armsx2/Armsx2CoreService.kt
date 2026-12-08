@@ -5,16 +5,16 @@ import com.anyconsole.retro.LibretroCoreService
 import java.io.File
 
 /**
- * PlayStation 2 pelo core libretro do ARMSX2 (fork do PCSX2 pra ARM, com
- * recompiladores arm64 nativos). Só Vulkan. Precisa da BIOS do usuário em
- * system/pcsx2/bios; a pasta resources do emulador vem no APK.
+ * PlayStation 2 through the ARMSX2 libretro core (a PCSX2 fork for ARM, with
+ * native arm64 recompilers). Vulkan only. Needs the user's BIOS in
+ * system/pcsx2/bios; the emulator's resources folder ships in the APK.
  */
 class Armsx2CoreService : LibretroCoreService() {
     override val coreLibrary = "libarmsx2_libretro.so"
 
     override val hasSystemAssets = true
 
-    // Sem BIOS o core só recusa o jogo, sem dizer por quê.
+    // Without the BIOS the core just rejects the game, without saying why.
     override fun prepareSystem() {
         super.prepareSystem()
         val bios = File(systemDir, "pcsx2/bios").apply { mkdirs() }

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-//! JNI de `com.anyconsole.core.InputNative` (core-api). Só tipos primitivos,
-//! então não precisa da tabela do JNIEnv nem da crate `jni`.
+//! JNI for `com.anyconsole.core.InputNative` (core-api). Only primitive types,
+//! so neither the JNIEnv table nor the `jni` crate is needed.
 //!
-//! O handle é um `Box<Channel>` convertido em jlong; 0 = inválido.
+//! The handle is a `Box<Channel>` converted to a jlong; 0 = invalid.
 
 use core::ffi::c_void;
 
@@ -13,8 +13,8 @@ type Class = *mut c_void;
 type JBoolean = u8;
 
 fn channel<'a>(handle: i64) -> Option<&'a mut Channel> {
-    // SAFETY: o Kotlin só passa handles devolvidos por create/open e ainda
-    // não fechados, e cada handle é usado por uma thread de cada vez.
+    // SAFETY: Kotlin only passes handles returned by create/open and not yet
+    // closed, and each handle is used by one thread at a time.
     unsafe { (handle as *mut Channel).as_mut() }
 }
 
@@ -93,8 +93,8 @@ pub extern "system" fn Java_com_anyconsole_core_InputNative_nowNs(_: Env, _: Cla
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_anyconsole_core_InputNative_close(_: Env, _: Class, handle: i64) {
     if handle != 0 {
-        // SAFETY: veio de Box::into_raw em create/open; o Kotlin zera o handle
-        // antes de chamar, então não há segundo close.
+        // SAFETY: came from Box::into_raw in create/open; Kotlin zeroes the handle
+        // before calling, so there is no second close.
         drop(unsafe { Box::from_raw(handle as *mut Channel) });
     }
 }

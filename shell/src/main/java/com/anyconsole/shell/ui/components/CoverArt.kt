@@ -26,13 +26,13 @@ import com.anyconsole.shell.ui.theme.AcColors
 import com.anyconsole.shell.ui.theme.AcTheme
 import kotlin.math.absoluteValue
 
-/** Cor-base da capa gerada de um jogo: estável por título. */
+/** Base color of a game's generated cover: stable per title. */
 fun coverColor(colors: AcColors, seed: String): Color =
     colors.covers[seed.hashCode().absoluteValue % colors.covers.size]
 
 /**
- * Capa provisória enquanto não há arte real: cor fixa pelo título e duas
- * formas circulares cuja posição também sai do hash. Discreta de propósito.
+ * Placeholder cover while there is no real art: a color fixed by the title and
+ * two circular shapes whose position also comes from the hash. Subtle on purpose.
  */
 @Composable
 fun GeneratedArt(seed: String, modifier: Modifier = Modifier) {
@@ -53,8 +53,8 @@ fun GeneratedArt(seed: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * A capa de verdade ([path], um arquivo em `files/covers`), lida fora da
- * interface; enquanto lê, ou sem capa, a gerada.
+ * The real cover ([path], a file in `files/covers`), read off the UI
+ * thread; while it loads, or with no cover, the generated one.
  */
 @Composable
 fun CoverImage(path: String?, seed: String, modifier: Modifier = Modifier) {

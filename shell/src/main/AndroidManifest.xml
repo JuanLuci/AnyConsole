@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Vibração que o jogo pede (ICore.getRumble), no celular ou no controle. -->
+    <!-- Vibration the game asks for (ICore.getRumble), on the phone or the controller. -->
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Capas dos jogos (thumbnails.libretro.com) e conquistas (RetroAchievements). -->
+    <!-- Game covers (thumbnails.libretro.com) and achievements (RetroAchievements). -->
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- Android 11+: sem isto o shell não enxerga os APKs dos cores. -->
+    <!-- Android 11+: without this the shell can't see the core APKs. -->
     <queries>
         <intent>
             <action android:name="com.anyconsole.CORE" />
         </intent>
-        <!-- Apps externos que abrem o jogo por conta própria (ExternalApps):
+        <!-- External apps that open the game on their own (ExternalApps):
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="content" android:mimeType="*/*" />
@@ -36,8 +36,8 @@
             </intent-filter>
         </activity>
 
-        <!-- configChanges: girar a tela ou conectar um controle não pode
-             recriar a activity, senão o jogo recarregaria do zero. -->
+        <!-- configChanges: rotating the screen or connecting a controller must not
+             recreate the activity, or the game would reload from scratch. -->
         <activity
             android:name=".GameActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
@@ -45,7 +45,7 @@
             android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.AnyConsole.Game" />
 
-        <!-- Armazenamento do app (pasta games) no app Arquivos. -->
+        <!-- The app's storage (games folder) in the Files app. -->
         <provider
             android:name=".ShellFilesProvider"
             android:authorities="${applicationId}.documents"

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Região ashmem mapeada: o lado do shell cria, o lado do core abre.
+//! Mapped ashmem region: the shell side creates it, the core side opens it.
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -11,21 +11,21 @@ pub struct Channel {
     fd: c_int,
     ptr: *mut c_void,
     writable: bool,
-    /// Último estado lido com `poll`, por canal (cada canal tem um leitor só).
+    /// Last state read with `poll`, per channel (each channel has a single reader).
     last: PadState,
 }
 
-// SAFETY: o Channel é dono do mapeamento e do fd; pode mudar de thread, desde
-// que uma thread por vez o use (o que &mut / Mutex já garantem).
+// SAFETY: the Channel owns the mapping and the fd; it can move between threads,
+// as long as one thread at a time uses it (which &mut / Mutex already ensure).
 unsafe impl Send for Channel {}
 
 impl Channel {
-    /// Lado do shell: cria a região, preenche o cabeçalho e trava o fd em
-    /// somente leitura. O mapeamento do shell continua gravável, mas qualquer
-    /// mapeamento novo (o do core) só lê.
+    /// Shell side: creates the region, fills in the header and locks the fd to
+    /// read-only. The shell's mapping stays writable, but any new mapping
+    /// (the core's) can only read.
     pub fn create() -> Option<Box<Channel>> {
-        // SAFETY: chamadas de sistema com argumentos válidos; cada falha é
-        // tratada e o que foi aberto é fechado.
+        // SAFETY: system calls with valid arguments; every failure is
+        // handled and whatever was opened is closed.
         unsafe {
             let fd = ASharedMemory_create(c"anyconsole-input".as_ptr(), REGION_SIZE);
             if fd < 0 {
@@ -39,16 +39,16 @@ impl Channel {
             let channel = Box::new(Channel { fd, ptr, writable: true, last: PadState::default() });
             channel.block().init();
             if ASharedMemory_setProt(fd, PROT_READ) != 0 {
-                return None; // Drop fecha tudo
+                return None; // Drop closes everything
             }
             Some(channel)
         }
     }
 
-    /// Lado do core: abre a região recebida pelo AIDL. Duplica o fd, então
-    /// quem chamou pode fechar o dele.
+    /// Core side: opens the region received over AIDL. Duplicates the fd, so
+    /// the caller can close its own.
     pub fn open(fd: c_int) -> Option<Box<Channel>> {
-        // SAFETY: idem; a região só é usada depois de validar tamanho e cabeçalho.
+        // SAFETY: same as above; the region is only used after validating size and header.
         unsafe {
             let own = fcntl(fd, F_DUPFD_CLOEXEC, 0);
             if own < 0 {
@@ -72,9 +72,9 @@ impl Channel {
     }
 
     fn block(&self) -> &InputBlock {
-        // SAFETY: `ptr` é um mapeamento de REGION_SIZE bytes, alinhado em
-        // página, vivo enquanto `self` existir. Todos os campos são atômicos,
-        // então o acesso concorrente do outro processo é bem definido.
+        // SAFETY: `ptr` is a page-aligned mapping of REGION_SIZE bytes, alive
+        // as long as `self` exists. All fields are atomic, so concurrent
+        // access from the other process is well defined.
         unsafe { &*(self.ptr as *const InputBlock) }
     }
 
@@ -90,7 +90,7 @@ impl Channel {
         true
     }
 
-    /// Lê a porta e guarda o resultado em [`Channel::last`].
+    /// Reads the port and stores the result in [`Channel::last`].
     pub fn poll(&mut self, port: usize) -> bool {
         if port >= PORTS {
             return false;
@@ -111,7 +111,7 @@ impl Channel {
 
 impl Drop for Channel {
     fn drop(&mut self) {
-        // SAFETY: ptr e fd foram obtidos em create/open e não foram liberados.
+        // SAFETY: ptr and fd were obtained in create/open and not released yet.
         unsafe {
             munmap(self.ptr, REGION_SIZE);
             close(self.fd);

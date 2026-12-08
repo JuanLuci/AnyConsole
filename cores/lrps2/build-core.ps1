@@ -1,8 +1,8 @@
 ﻿# SPDX-License-Identifier: MIT
-# Compila o core libretro do LRPS2 pra arm64-v8a a partir do código-fonte
-# (https://github.com/libretro/ps2, commit fixo abaixo) e copia pro jniLibs do
-# plugin. Mesma receita do buildbot do libretro. É um build grande: roda no CI
-# do GitHub (.github/workflows/android.yml), não no PC.
+# Builds the LRPS2 libretro core for arm64-v8a from source
+# (https://github.com/libretro/ps2, commit pinned below) and copies it into the
+# plugin's jniLibs. Same recipe as the libretro buildbot. It is a big build: it
+# runs on GitHub CI (.github/workflows/android.yml), not on the PC.
 #
 #   pwsh -File cores/lrps2/build-core.ps1 -Jobs 4
 param(
@@ -13,14 +13,14 @@ param(
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 
-# Correções nossas sobre o commit fixo, aplicadas antes do build (o
-# source-core.ps1 volta ao mesmo commit sem mexer nelas). Ficam aqui dentro
-# pra que o cache do CI, que é pelo hash deste script, recompile quando mudam.
+# Our own fixes on top of the pinned commit, applied before the build
+# (source-core.ps1 goes back to the same commit without touching them). They
+# live in here so the CI cache, keyed by this script's hash, rebuilds when they change.
 #
-# Estado carregado logo ao abrir o jogo (o "continuar" do shell): o core
-# recupera o CRC do jogo mas não o serial, que só o boot lê do SYSTEM.CNF, e
-# o jogo roda sem as correções do GameDB (no Black: clamp do VU contra os
-# polígonos espetados e o patch de colisão).
+# State loaded right when the game opens (the shell's "continue"): the core
+# recovers the game's CRC but not the serial, which only the boot reads from
+# SYSTEM.CNF, and the game runs without the GameDB fixes (in Black: VU clamping
+# against the spiky polygons and the collision patch).
 $patches = @(@'
 diff --git a/pcsx2/VMManager.c b/pcsx2/VMManager.c
 index 2215543..99d5a78 100644

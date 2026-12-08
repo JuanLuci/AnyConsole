@@ -3,7 +3,7 @@ package com.anyconsole.core.play
 
 import com.anyconsole.retro.LibretroCoreService
 
-/** PlayStation 2 pelo Play! (libretro). Roda parte dos jogos sem BIOS. A pasta de dados vai pela variável no manifesto. */
+/** PlayStation 2 through Play! (libretro). Runs some games without a BIOS. The data folder is set by the variable in the manifest. */
 class PlayCoreService : LibretroCoreService() {
     override val coreLibrary = "libplay_libretro.so"
 }

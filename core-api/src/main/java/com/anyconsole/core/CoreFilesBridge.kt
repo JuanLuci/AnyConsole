@@ -12,20 +12,20 @@ import java.io.File
 import java.io.FileNotFoundException
 
 /**
- * Os arquivos de um plugin de core (BIOS em `system`, `saves`) pro shell
- * mostrar dentro do local do AnyConsole no app Arquivos, em vez de cada
- * plugin aparecer como um local separado.
+ * A core plugin's files (BIOS in `system`, `saves`) for the shell to
+ * show inside the AnyConsole location in the Files app, instead of each
+ * plugin showing up as a separate location.
  *
- * Só o shell chama ([CallerCheck]). Autoridade `<pacote>.files`; os ids são
- * os do [AppFilesProvider] ("app", "app/system/bios.bin"):
- * - `query(content://<pacote>.files/<id>)`: o próprio arquivo, ou os filhos
- *   com `?children=1`, nas colunas [COLUMNS].
- * - `openFile`: abre o arquivo no modo pedido.
- * - `call(CREATE | DELETE | RENAME, id, extras)`: devolve o id novo em [EXTRA_ID].
+ * Only the shell calls it ([CallerCheck]). Authority `<package>.files`; the ids are
+ * those of [AppFilesProvider] ("app", "app/system/bios.bin"):
+ * - `query(content://<package>.files/<id>)`: the file itself, or its children
+ *   with `?children=1`, in the [COLUMNS] columns.
+ * - `openFile`: opens the file in the requested mode.
+ * - `call(CREATE | DELETE | RENAME, id, extras)`: returns the new id in [EXTRA_ID].
  */
 open class CoreFilesBridge : ContentProvider() {
 
-    /** Pastas que sempre existem, mesmo vazias. */
+    /** Folders that always exist, even when empty. */
     protected open val folders: List<String> get() = listOf("system", "saves")
 
     private val caller by lazy { CallerCheck(requireNotNull(context)) }
@@ -106,7 +106,7 @@ open class CoreFilesBridge : ContentProvider() {
         const val EXTRA_DIR = "dir"
         const val EXTRA_ID = "id"
 
-        /** id, nome, é pasta (0/1), tamanho, modificado, dá pra escrever (0/1). */
+        /** id, name, is a folder (0/1), size, modified, writable (0/1). */
         val COLUMNS = arrayOf("id", "name", "dir", "size", "modified", "writable")
 
         fun authority(packageName: String) = "$packageName.files"

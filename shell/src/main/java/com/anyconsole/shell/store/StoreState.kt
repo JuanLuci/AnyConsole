@@ -12,26 +12,26 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Estado da loja de cores (versão GitHub) pra tela: catálogo, o que está
- * instalado e o progresso de cada download. As ações rodam em IO e avisam
- * [onChanged] quando a lista de cores do aparelho muda.
+ * Core store state (GitHub build) for the screen: catalog, what is
+ * installed and the progress of each download. The actions run on IO and notify
+ * [onChanged] when the device's core list changes.
  */
 class StoreState(private val context: Context, private val scope: CoroutineScope, private val onChanged: () -> Unit) {
 
     sealed interface Catalog {
         data object Loading : Catalog
         data class Failed(val message: String) : Catalog
-        /** Não há catálogo publicado no endereço (404): a loja ainda não está no ar. */
+        /** No catalog published at the URL (404): the store isn't live yet. */
         data object Unpublished : Catalog
         data class Ready(val catalog: CoreCatalog) : Catalog
     }
 
-    /** O que um core do catálogo está mostrando. */
+    /** What a catalog core is showing. */
     sealed interface Status {
         data object Available : Status
         data object Installed : Status
         data object Update : Status
-        /** 0..1, ou null enquanto não se sabe o tamanho. */
+        /** 0..1, or null while the size is unknown. */
         data class Downloading(val fraction: Float?) : Status
         data class Failed(val message: String) : Status
     }
@@ -73,7 +73,7 @@ class StoreState(private val context: Context, private val scope: CoroutineScope
                     var last = -1
                     CoreStore.install(context, e) { done, total ->
                         if (total > 0) {
-                            // Atualiza a tela de 1 em 1 %, não a cada bloco.
+                            // Updates the screen every 1 %, not on every block.
                             val pct = (done * 100 / total).toInt()
                             if (pct != last) {
                                 last = pct

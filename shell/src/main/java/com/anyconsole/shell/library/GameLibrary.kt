@@ -10,20 +10,20 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Um jogo que o usuário adicionou à biblioteca. */
+/** A game the user added to the library. */
 data class Game(
     val uri: Uri,
     val fileName: String,
     val title: String,
     val console: String,
-    /** [com.anyconsole.shell.CoreInfo.id] do core escolhido pra abrir este jogo. */
+    /** [com.anyconsole.shell.CoreInfo.id] of the core chosen to open this game. */
     val coreId: String,
     val addedAt: Long,
     val lastPlayedAt: Long? = null,
-    /** Outros arquivos do jogo (trilhas de um .cue, discos de um .m3u). */
+    /** The game's other files (tracks of a .cue, discs of a .m3u). */
     val extras: List<Uri> = emptyList(),
     val favorite: Boolean = false,
-    /** Caminho da capa (escolhida ou baixada), em `files/covers`; null: a gerada. */
+    /** Path of the cover (picked or downloaded), in `files/covers`; null: the generated one. */
     val cover: String? = null,
 ) {
     val id: String get() = uri.toString()
@@ -31,11 +31,11 @@ data class Game(
 }
 
 /**
- * Jogos adicionados pelo usuário. O shell guarda a permissão persistente de
- * leitura de cada URI, então o jogo continua abrível depois de reiniciar o app.
+ * Games added by the user. The shell keeps the persistent read permission
+ * for each URI, so the game can still be opened after restarting the app.
  *
- * Pequeno o bastante pra caber em SharedPreferences como JSON; quando a
- * biblioteca crescer (varredura de pastas, capas), isto vira um banco.
+ * Small enough to fit in SharedPreferences as JSON; when the
+ * library grows (folder scanning, covers), this becomes a database.
  */
 class GameLibrary private constructor(context: Context) {
 
@@ -49,8 +49,8 @@ class GameLibrary private constructor(context: Context) {
             try {
                 app.contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             } catch (e: SecurityException) {
-                // Provedor sem permissão persistente: o jogo abre agora, mas pode
-                // deixar de abrir depois de reiniciar o aparelho.
+                // Provider without persistent permission: the game opens now, but may
+                // stop opening after the device restarts.
             }
         }
         val game = Game(
@@ -62,7 +62,7 @@ class GameLibrary private constructor(context: Context) {
             addedAt = System.currentTimeMillis(),
             extras = extras,
         )
-        // Adicionado de novo: fica com o nome, a capa e o favorito que tinha.
+        // Added again: keeps the name, cover and favorite it had.
         val kept = _games.value.firstOrNull { it.id == game.id }
             ?.let { old -> game.copy(title = old.title, favorite = old.favorite, cover = old.cover, lastPlayedAt = old.lastPlayedAt) }
             ?: game
@@ -77,22 +77,22 @@ class GameLibrary private constructor(context: Context) {
             try {
                 app.contentResolver.releasePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             } catch (e: SecurityException) {
-                // já não tinha
+                // didn't have it anymore
             }
         }
     }
 
     fun setFavorite(game: Game, on: Boolean) = update { list -> list.map { if (it.id == game.id) it.copy(favorite = on) else it } }
 
-    /** Nome que aparece na biblioteca; vazio volta pro do arquivo. */
+    /** Name shown in the library; empty goes back to the file's. */
     fun rename(game: Game, title: String) {
         val t = title.trim().ifEmpty { cleanTitle(game.fileName) }
         update { list -> list.map { if (it.id == game.id) it.copy(title = t) else it } }
     }
 
     /**
-     * Troca a capa do jogo pela imagem [bytes] (reduzida pra caber em
-     * [COVER_MAX] px); null volta pra gerada. false: não é uma imagem.
+     * Replaces the game's cover with the image [bytes] (scaled down to fit in
+     * [COVER_MAX] px); null goes back to the generated one. false: not an image.
      */
     fun setCover(game: Game, bytes: ByteArray?): Boolean {
         val dir = java.io.File(app.filesDir, "covers").apply { mkdirs() }
@@ -100,7 +100,7 @@ class GameLibrary private constructor(context: Context) {
         var path: String? = null
         if (bytes != null) {
             val bitmap = decodeScaled(bytes) ?: return false
-            // Nome novo a cada troca: quem mostra a capa vê que mudou.
+            // New name on each change: whoever shows the cover sees that it changed.
             val file = java.io.File(dir, "${coverKey(game)}-${System.currentTimeMillis()}.jpg")
             val ok = runCatching {
                 file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
@@ -114,7 +114,7 @@ class GameLibrary private constructor(context: Context) {
         return true
     }
 
-    /** A capa de um arquivo de imagem escolhido pelo usuário. */
+    /** The cover from an image file picked by the user. */
     fun setCover(game: Game, image: Uri): Boolean {
         val bytes = runCatching { app.contentResolver.openInputStream(image)?.use { Importer.readUpTo(it, 32L * 1024 * 1024) } }.getOrNull()
             ?: return false
@@ -135,9 +135,9 @@ class GameLibrary private constructor(context: Context) {
     }
 
     /**
-     * Baixa as capas que faltam ([Covers]), uma tentativa por jogo (a
-     * segunda só com [force]). Bloqueia: chamar fora da interface. Devolve
-     * quantas achou.
+     * Downloads the missing covers ([Covers]), one attempt per game (a
+     * second one only with [force]). Blocking: call off the UI thread. Returns
+     * how many it found.
      */
     fun fetchCovers(games: List<Game>, force: Boolean = false): Int {
         val tried = prefs.getStringSet(KEY_TRIED, emptySet()).orEmpty().toMutableSet()
@@ -158,10 +158,10 @@ class GameLibrary private constructor(context: Context) {
         update { list -> list.map { if (it.id == game.id) it.copy(lastPlayedAt = now) else it } }
     }
 
-    /** Texto de uma folha (.cue, .m3u...) escolhida pelo usuário; null se grande demais ou ilegível. */
+    /** Text of a sheet (.cue, .m3u...) picked by the user; null if too large or unreadable. */
     fun readSheet(uri: Uri): String? = runCatching {
         app.contentResolver.openInputStream(uri)?.use { input ->
-            // readNBytes só existe a partir da API 33.
+            // readNBytes only exists from API 33 on.
             val out = java.io.ByteArrayOutputStream()
             val buf = ByteArray(8192)
             while (out.size() <= MAX_SHEET) {
@@ -174,12 +174,12 @@ class GameLibrary private constructor(context: Context) {
     }.getOrNull()
 
     /**
-     * Console do arquivo pelo conteúdo, pros formatos que mais de um console
-     * usa (`CoreMatch.sniff`); null nos outros ou se não der pra ler.
+     * Console of the file by content, for formats used by more than one console
+     * (`CoreMatch.sniff`); null for the others or if it can't be read.
      */
     fun sniffConsole(uri: Uri, fileName: String, extras: List<Uri> = emptyList()): String? {
         if (CoreMatch.extensionOf(fileName) !in CoreMatch.AMBIGUOUS) return null
-        // .cue com as trilhas à mão: o conteúdo da trilha de dados diz mais que o modo dela.
+        // .cue with the tracks at hand: the data track's content says more than its mode.
         if (extras.isNotEmpty() && CoreMatch.extensionOf(fileName) == "cue") {
             val sheet = readSheet(uri)
             if (sheet != null) {
@@ -210,7 +210,7 @@ class GameLibrary private constructor(context: Context) {
         }.getOrNull()
     }
 
-    /** [n] bytes de [uri] a partir de [offset]; null se o arquivo acaba antes ou não abre. */
+    /** [n] bytes of [uri] starting at [offset]; null if the file ends earlier or doesn't open. */
     private fun readAt(uri: Uri, offset: Long, n: Int): ByteArray? = runCatching {
         app.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
             java.io.FileInputStream(pfd.fileDescriptor).channel.use { ch ->
@@ -286,11 +286,11 @@ class GameLibrary private constructor(context: Context) {
 
     companion object {
         private const val KEY = "games"
-        /** Jogos que já tentaram baixar capa. */
+        /** Games that have already tried downloading a cover. */
         private const val KEY_TRIED = "covers_tried"
-        /** Lado maior da capa guardada. */
+        /** Longer side of the stored cover. */
         private const val COVER_MAX = 512
-        /** Folhas de verdade têm poucos KB; um "cue" de MBs não é folha. */
+        /** Real sheets are a few KB; a "cue" of several MB isn't a sheet. */
         private const val MAX_SHEET = 256 * 1024
 
         @Volatile

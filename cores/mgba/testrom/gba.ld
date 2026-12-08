@@ -3,6 +3,6 @@ ENTRY(_start)
 SECTIONS {
     . = 0x08000000;
     .text : { KEEP(*(.header)) *(.text .text.*) *(.rodata .rodata.*) }
-    /* Sem .data/.bss: tudo vive na pilha. */
+    /* No .data/.bss: everything lives on the stack. */
     /DISCARD/ : { *(.data .data.* .bss .bss.* .ARM.exidx* .comment) }
 }

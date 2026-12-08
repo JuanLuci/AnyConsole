@@ -71,7 +71,7 @@ class ArchivesTest {
 
     @Test
     fun sevenZSkippingAnItemStillReadsTheNext() {
-        // O .7z é sólido: pular a trilha não pode estragar o que vem depois.
+        // The .7z is solid: skipping the track must not break what comes after.
         val got = readAll(sevenZ(), skip = setOf("Jogo (USA).bin"))
         assertEquals("oi", String(got.getValue("leia-me.txt")))
     }

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
-//! PNG mínimo, sem dependências.
+//! Minimal PNG, with no dependencies.
 //!
-//! - [`encode_rgb`]: RGB de 8 bits, deflate com blocos "stored" (sem
-//!   compressão; um frame de GBA dá ~115 KB, e o encoder fica trivial).
-//! - [`decode`]: lê PNGs de 8 bits sem entrelaçamento (cinza, RGB, paleta,
-//!   cinza+alfa, RGBA), com inflate completo (blocos stored, Huffman fixo e
-//!   dinâmico), pra comparar com referências geradas por qualquer programa.
+//! - [`encode_rgb`]: 8-bit RGB, deflate with "stored" blocks (no
+//!   compression; a GBA frame comes to ~115 KB, and the encoder stays trivial).
+//! - [`decode`]: reads non-interlaced 8-bit PNGs (gray, RGB, palette,
+//!   gray+alpha, RGBA), with a full inflate (stored blocks, fixed and dynamic
+//!   Huffman), to compare with references produced by any program.
 
-/// Imagem RGB de 8 bits, linhas sem sobra.
+/// 8-bit RGB image, rows with no padding.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Image {
     pub width: u32,
@@ -63,17 +63,17 @@ fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
     out.extend_from_slice(&crc32(&[kind, data]).to_be_bytes());
 }
 
-/// Codifica RGB de 8 bits (`rgb.len() == width * height * 3`).
+/// Encodes 8-bit RGB (`rgb.len() == width * height * 3`).
 pub fn encode_rgb(width: u32, height: u32, rgb: &[u8]) -> Vec<u8> {
     assert_eq!(rgb.len(), width as usize * height as usize * 3, "tamanho do RGB não bate");
     let row = width as usize * 3;
     let mut raw = Vec::with_capacity((row + 1) * height as usize);
     for line in rgb.chunks_exact(row.max(1)).take(height as usize) {
-        raw.push(0); // filtro None
+        raw.push(0); // filter None
         raw.extend_from_slice(line);
     }
 
-    // zlib: cabeçalho (deflate, janela 32K, sem dicionário), blocos stored, Adler-32.
+    // zlib: header (deflate, 32K window, no dictionary), stored blocks, Adler-32.
     let mut z = vec![0x78, 0x01];
     let blocks: Vec<&[u8]> = if raw.is_empty() { vec![&[][..]] } else { raw.chunks(65535).collect() };
     for (i, block) in blocks.iter().enumerate() {
@@ -89,14 +89,14 @@ pub fn encode_rgb(width: u32, height: u32, rgb: &[u8]) -> Vec<u8> {
     let mut ihdr = Vec::with_capacity(13);
     ihdr.extend_from_slice(&width.to_be_bytes());
     ihdr.extend_from_slice(&height.to_be_bytes());
-    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]); // 8 bits, RGB, deflate, filtro 0, sem entrelaçar
+    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]); // 8 bits, RGB, deflate, filter 0, no interlace
     chunk(&mut out, b"IHDR", &ihdr);
     chunk(&mut out, b"IDAT", &z);
     chunk(&mut out, b"IEND", &[]);
     out
 }
 
-/// Decodifica um PNG pra RGB de 8 bits (alfa é descartado).
+/// Decodes a PNG to 8-bit RGB (alpha is discarded).
 pub fn decode(png: &[u8]) -> Result<Image, String> {
     if png.len() < 8 || png[..8] != SIGNATURE {
         return Err("não é PNG".into());
@@ -163,7 +163,7 @@ pub fn decode(png: &[u8]) -> Result<Image, String> {
         return Err(format!("dados de imagem curtos: {} de {}", raw.len(), (stride + 1) * rows));
     }
 
-    // Desfaz os filtros linha a linha.
+    // Undoes the filters row by row.
     let mut pixels = vec![0u8; stride * rows];
     for y in 0..rows {
         let filter = raw[y * (stride + 1)];
@@ -209,7 +209,7 @@ pub fn decode(png: &[u8]) -> Result<Image, String> {
     Ok(Image { width, height, rgb })
 }
 
-// ---- inflate (RFC 1951), no estilo do puff.c do zlib ----
+// ---- inflate (RFC 1951), in the style of zlib's puff.c ----
 
 struct Bits<'a> {
     data: &'a [u8],
@@ -249,7 +249,7 @@ impl Huffman {
         for &l in lengths {
             count[l as usize] += 1;
         }
-        // Código com comprimentos demais pra árvore = inválido.
+        // A code with too many lengths for the tree = invalid.
         let mut left = 1i32;
         for &c in &count[1..] {
             left = (left << 1) - c as i32;
@@ -298,7 +298,7 @@ const DIST_BASE: [u16; 30] = [
 const DIST_EXTRA: [u8; 30] =
     [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
 
-/// Descomprime um stream deflate cru (sem o cabeçalho zlib).
+/// Decompresses a raw deflate stream (without the zlib header).
 pub fn inflate(data: &[u8]) -> Result<Vec<u8>, String> {
     let mut bits = Bits { data, pos: 0, buf: 0, count: 0 };
     let mut out = Vec::new();
@@ -408,7 +408,7 @@ mod tests {
 
     #[test]
     fn roundtrip() {
-        let (w, h) = (300u32, 250u32); // > 65535 bytes: vários blocos stored
+        let (w, h) = (300u32, 250u32); // > 65535 bytes: several stored blocks
         let rgb: Vec<u8> = (0..w * h * 3).map(|i| (i * 7 % 251) as u8).collect();
         let png = encode_rgb(w, h, &rgb);
         assert_eq!(decode(&png).unwrap(), Image { width: w, height: h, rgb });
@@ -423,9 +423,9 @@ mod tests {
 
     #[test]
     fn inflate_dynamic_huffman_with_back_references() {
-        // Deflate cru (zlib do Python, nível 9, wbits -15) de
-        // "".join(f"{i * i % 97}:abcabcxyz;" for i in range(17)): um bloco
-        // dinâmico (BTYPE 2) com cópias.
+        // Raw deflate (Python's zlib, level 9, wbits -15) of
+        // "".join(f"{i * i % 97}:abcabcxyz;" for i in range(17)): one dynamic
+        // block (BTYPE 2) with copies.
         let z = [
             0x4d, 0x8d, 0xc9, 0x11, 0x00, 0x20, 0x08, 0x03, 0x5b, 0x52, 0x41, 0xf0, 0xa8, 0x46, 0x6d, 0x42, 0xad, 0x5e,
             0x9f, 0x3b, 0xc3, 0x23, 0x99, 0x24, 0x4b, 0x68, 0x63, 0xae, 0x7f, 0xfb, 0xdc, 0x1e, 0xa1, 0x15, 0xba, 0xb2,
@@ -440,7 +440,7 @@ mod tests {
     #[test]
     fn rejects_corruption() {
         let mut png = encode_rgb(2, 2, &[0; 12]);
-        png[20] ^= 1; // dentro do IHDR: CRC não bate
+        png[20] ^= 1; // inside IHDR: CRC doesn't match
         assert!(decode(&png).is_err());
         assert!(decode(b"nope").is_err());
     }

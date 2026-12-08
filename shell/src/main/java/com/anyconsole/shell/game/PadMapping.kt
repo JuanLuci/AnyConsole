@@ -6,9 +6,9 @@ import android.view.KeyEvent
 import com.anyconsole.core.ICore
 
 /**
- * Qual tecla do controle físico (ou teclado) aperta qual botão do [ICore].
- * Uma tecla por botão. O mapa pode valer pra todos os jogos, só pro console
- * ou só pro jogo; vale o mais específico que existir.
+ * Which key of the physical controller (or keyboard) presses which [ICore] button.
+ * One key per button. The map can apply to all games, just the console
+ * or just the game; the most specific one that exists wins.
  */
 class PadMapping(
     private val prefs: SharedPreferences,
@@ -19,27 +19,27 @@ class PadMapping(
     constructor(context: Context, console: String? = null, game: String? = null) :
         this(context.getSharedPreferences("pad", Context.MODE_PRIVATE), console, game)
 
-    /** Onde vale uma troca de botão. */
+    /** Where a button remap applies. */
     enum class Scope { ALL, CONSOLE, GAME }
 
-    /** keyCode -> bit do [ICore], o que vale neste jogo. */
+    /** keyCode -> [ICore] bit, the one in effect for this game. */
     fun map(): Map<Int, Int> = map(scope())
 
-    /** O mapa visto de [scope]: o dele, ou o do nível de cima se ele não tem. */
+    /** The map as seen from [scope]: its own, or the level above's if it has none. */
     fun map(scope: Scope): Map<Int, Int> =
         Scope.entries.filter { it <= scope }.reversed().firstNotNullOfOrNull { stored(it) } ?: DEFAULT
 
-    /** O nível mais específico que tem mapa próprio (onde o editor abre). */
+    /** The most specific level that has its own map (where the editor opens). */
     fun scope(): Scope = Scope.entries.reversed().firstOrNull { stored(it) != null } ?: Scope.ALL
 
-    /** Os níveis que dá pra editar (sem console ou jogo conhecidos, só o geral). */
+    /** The levels that can be edited (with no known console or game, only the general one). */
     fun scopes(): List<Scope> = Scope.entries.filter { key(it) != null }
 
     fun assign(scope: Scope, bit: Int, keyCode: Int) = save(scope, assigned(map(scope), bit, keyCode))
 
     fun assign(bit: Int, keyCode: Int) = assign(Scope.ALL, bit, keyCode)
 
-    /** Apaga o mapa de [scope]: volta a valer o de cima (no geral, o padrão). */
+    /** Deletes [scope]'s map: the one above applies again (for the general one, the default). */
     fun reset(scope: Scope = Scope.ALL) {
         val k = key(scope) ?: return
         prefs.edit().remove(k).apply()
@@ -80,7 +80,7 @@ class PadMapping(
             KeyEvent.KEYCODE_BUTTON_SELECT to ICore.BUTTON_SELECT,
         )
 
-        /** Os botões do editor, na ordem da tela. */
+        /** The editor's buttons, in screen order. */
         val BUTTONS = listOf(
             ICore.BUTTON_A, ICore.BUTTON_B, ICore.BUTTON_X, ICore.BUTTON_Y,
             ICore.BUTTON_L1, ICore.BUTTON_R1, ICore.BUTTON_L2, ICore.BUTTON_R2,
@@ -88,14 +88,14 @@ class PadMapping(
             ICore.BUTTON_UP, ICore.BUTTON_DOWN, ICore.BUTTON_LEFT, ICore.BUTTON_RIGHT,
         )
 
-        /** Teclas do sistema ou do menu: nunca viram botão do jogo. */
+        /** System or menu keys: never become a game button. */
         fun reserved(keyCode: Int) = keyCode in setOf(
             KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_HOME, KeyEvent.KEYCODE_BUTTON_MODE,
             KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE,
             KeyEvent.KEYCODE_POWER, KeyEvent.KEYCODE_APP_SWITCH, KeyEvent.KEYCODE_UNKNOWN,
         )
 
-        /** [keyCode] passa a apertar [bit]: sai de onde estava, e o que apertava [bit] antes se solta. */
+        /** [keyCode] now presses [bit]: it leaves where it was, and whatever pressed [bit] before is unbound. */
         fun assigned(map: Map<Int, Int>, bit: Int, keyCode: Int): Map<Int, Int> =
             map.filter { (k, b) -> k != keyCode && b != bit } + (keyCode to bit)
 

@@ -9,12 +9,12 @@ class RumbleTest {
     fun forcaDeUmMotorSo() {
         assertEquals(0, Rumble.amplitude(-1))
         assertEquals(0, Rumble.amplitude(0))
-        // Forte no máximo, fraco parado.
+        // Strong at max, weak off.
         assertEquals(255, Rumble.amplitude(0xFF00))
-        // Só o fraco: vibra menos.
+        // Only the weak one: vibrates less.
         assertEquals(170, Rumble.amplitude(0x00FF))
         assertEquals(1, Rumble.amplitude(0x0001))
-        // Os dois: vale o maior.
+        // Both: the larger one wins.
         assertEquals(128, Rumble.amplitude(0x8040))
         assertEquals(170, Rumble.amplitude(0x10FF))
     }
@@ -23,7 +23,7 @@ class RumbleTest {
     fun velocidadesDoMenu() {
         assertEquals(1.5f, nextSpeed(1f))
         assertEquals(1f, nextSpeed(SPEEDS.last()))
-        // Valor fora da lista volta pro começo.
+        // A value not in the list goes back to the start.
         assertEquals(1f, nextSpeed(7f))
     }
 }

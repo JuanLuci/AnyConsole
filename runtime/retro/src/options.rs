@@ -1,72 +1,72 @@
 // SPDX-License-Identifier: MIT
-//! Opções da sessão: as do contrato (`anyconsole.*`, vindas do shell por
-//! `ICore.setOption`) e as variáveis do core libretro (SET_VARIABLES /
+//! Session options: the contract ones (`anyconsole.*`, sent by the shell through
+//! `ICore.setOption`) and the libretro core's variables (SET_VARIABLES /
 //! GET_VARIABLE).
 //!
-//! Cores modernos declaram opções com SET_CORE_OPTIONS(_V2), mas todos os que
-//! usam o `libretro_core_options.h` caem pra SET_VARIABLES quando o frontend
-//! responde que não conhece GET_CORE_OPTIONS_VERSION. É o que fazemos.
+//! Modern cores declare options with SET_CORE_OPTIONS(_V2), but all the ones
+//! using `libretro_core_options.h` fall back to SET_VARIABLES when the frontend
+//! answers that it doesn't know GET_CORE_OPTIONS_VERSION. That's what we do.
 
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 
-/// Como a imagem ocupa a tela (`anyconsole.scale`).
+/// How the image fills the screen (`anyconsole.scale`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Scale {
-    /// O maior tamanho que cabe, mantendo a proporção (tarjas nas sobras).
+    /// The largest size that fits, keeping the aspect ratio (bars on the leftover space).
     #[default]
     Fit,
-    /// O maior múltiplo inteiro do tamanho original que cabe.
+    /// The largest integer multiple of the original size that fits.
     Integer,
-    /// A tela inteira, sem manter a proporção.
+    /// The whole screen, without keeping the aspect ratio.
     Stretch,
 }
 
-/// Proporção da imagem (`anyconsole.aspect`).
+/// Aspect ratio of the image (`anyconsole.aspect`).
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Aspect {
-    /// A que o core informa (4:3 num PS2 de 640x448); sem informação, a dos pixels.
+    /// The one the core reports (4:3 on a 640x448 PS2); with no info, the pixels'.
     #[default]
     Core,
-    /// Pixels quadrados: a proporção do tamanho do frame.
+    /// Square pixels: the aspect ratio of the frame size.
     Square,
-    /// Largura / altura fixas (4:3, 16:9...).
+    /// Fixed width / height (4:3, 16:9...).
     Ratio(f32),
 }
 
-/// Onde a imagem fica quando sobra tela na vertical (`anyconsole.align`).
+/// Where the image sits when there is vertical screen to spare (`anyconsole.align`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Align {
     #[default]
     Center,
-    /// Colada em cima: no retrato, o controle fica embaixo sem cobrir o jogo.
+    /// Stuck to the top: in portrait, the controller sits below without covering the game.
     Top,
     Bottom,
 }
 
-/// Efeito de tela (`anyconsole.effect`): imita a tela do console. Precisa de
-/// pixels ampliados (fica sem efeito em tela pequena demais) e não vale com
-/// Vulkan, que só copia a imagem.
+/// Screen effect (`anyconsole.effect`): imitates the console's screen. Needs
+/// enlarged pixels (no effect on a screen that's too small) and doesn't apply
+/// with Vulkan, which only copies the image.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Effect {
     #[default]
     None,
-    /// Linhas escuras entre as linhas do jogo, como na TV de tubo.
+    /// Dark lines between the game's lines, like on a CRT TV.
     Scanlines,
-    /// Grade escura entre os pixels, como na tela de LCD do portátil.
+    /// Dark grid between the pixels, like on a handheld's LCD screen.
     Lcd,
 }
 
-/// Apresentação da imagem: tamanho, filtro (`anyconsole.filter`),
-/// proporção, zoom e alinhamento.
+/// Image presentation: size, filter (`anyconsole.filter`),
+/// aspect ratio, zoom and alignment.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct View {
     pub scale: Scale,
-    /// Pixels nítidos (vizinho mais próximo) em vez de suavizados.
+    /// Sharp pixels (nearest neighbour) instead of smoothed ones.
     pub sharp: bool,
     pub aspect: Aspect,
-    /// Zoom em % (`anyconsole.zoom`, 100 a 300): corta as bordas do frame,
-    /// centralizado, e amplia o resto (tira a borda preta de jogo antigo).
+    /// Zoom in % (`anyconsole.zoom`, 100 to 300): crops the frame's edges,
+    /// centered, and enlarges the rest (removes old games' black border).
     pub zoom: u16,
     pub align: Align,
     pub effect: Effect,
@@ -85,45 +85,45 @@ impl Default for View {
     }
 }
 
-/// Variável declarada pelo core: "Descrição; valor1|valor2|...".
+/// Variable declared by the core: "Description; value1|value2|...".
 struct Variable {
-    /// O texto antes do "; " (ex.: "Pular a BIOS").
+    /// The text before the "; " (e.g. "Pular a BIOS").
     desc: String,
     default: String,
     values: Vec<String>,
 }
 
 pub struct Options {
-    /// Sem saída de som (testes, modo silencioso).
+    /// No sound output (tests, silent mode).
     pub audio: bool,
-    /// Segura a emulação na velocidade real.
+    /// Holds the emulation at real speed.
     pub throttle: bool,
-    /// Surface de captura: sem tarjas e sempre RGBX_8888.
+    /// Capture Surface: no bars and always RGBX_8888.
     pub capture: bool,
-    /// Nome do arquivo do jogo, pra saber a extensão (o fd não diz).
+    /// Name of the game file, to know the extension (the fd doesn't tell).
     pub rom_name: Option<String>,
-    /// Copia a ROM pro cache mesmo se o core pediu a VFS. Do plugin, não do
-    /// shell: pra cores que abrem a pasta do jogo por fora da VFS (o DOSBox
-    /// Pure monta a pasta como drive C: com o sistema de arquivos normal).
+    /// Copies the ROM to the cache even if the core asked for the VFS. Set by the
+    /// plugin, not the shell: for cores that open the game folder outside the VFS
+    /// (DOSBox Pure mounts the folder as drive C: with the normal file system).
     pub copy_rom: bool,
-    /// Tamanho e filtro da imagem; valem na hora.
+    /// Image size and filter; apply right away.
     pub view: View,
-    /// Velocidade do jogo (`anyconsole.speed`): 1 normal, 2 acelerado, 0,5
-    /// câmera lenta. Fora de 1 o som fica mudo.
+    /// Game speed (`anyconsole.speed`): 1 normal, 2 fast forward, 0.5
+    /// slow motion. Other than 1, the sound is muted.
     pub speed: f32,
-    /// Fita de voltar no tempo ligada (`anyconsole.rewind`): guarda os estados recentes.
+    /// Rewind tape on (`anyconsole.rewind`): keeps the recent states.
     pub rewind: bool,
-    /// Voltando no tempo agora (`anyconsole.rewinding`, o botão apertado).
+    /// Rewinding right now (`anyconsole.rewinding`, the button held down).
     pub rewinding: bool,
-    /// Frames de run-ahead (`anyconsole.runahead`, 0 a 4): menos atraso, mais processamento.
+    /// Run-ahead frames (`anyconsole.runahead`, 0 to 4): less lag, more processing.
     pub runahead: u8,
-    /// Valores pedidos pelo shell pra variáveis do core.
+    /// Values the shell asked for core variables.
     overrides: HashMap<String, String>,
     declared: HashMap<String, Variable>,
-    /// Ordem em que o core declarou (a do menu dele).
+    /// Order in which the core declared them (its menu order).
     order: Vec<String>,
-    /// Valor entregue ao core por GET_VARIABLE. O ponteiro precisa
-    /// continuar válido depois da chamada, então a CString mora aqui.
+    /// Value handed to the core through GET_VARIABLE. The pointer must stay
+    /// valid after the call, so the CString lives here.
     answers: HashMap<String, CString>,
     updated: bool,
 }
@@ -150,7 +150,7 @@ impl Default for Options {
     }
 }
 
-/// "core", "square" ou "L:A" (4:3, 16:9...). Qualquer outra coisa é a do core.
+/// "core", "square" or "W:H" (4:3, 16:9...). Anything else means the core's.
 fn parse_aspect(value: &str) -> Aspect {
     let v = value.trim();
     if v == "square" || v == "1:1" {
@@ -163,7 +163,7 @@ fn parse_aspect(value: &str) -> Aspect {
     }
 }
 
-/// "2", "0.5"... de 0,1 a 16; qualquer outra coisa é 1.
+/// "2", "0.5"... from 0.1 to 16; anything else is 1.
 fn parse_speed(value: &str) -> f32 {
     match value.trim().parse::<f32>() {
         Ok(s) if s.is_finite() && s > 0.0 => s.clamp(0.1, 16.0),
@@ -176,7 +176,7 @@ fn on(value: &str) -> bool {
 }
 
 impl Options {
-    /// Opção vinda do shell.
+    /// Option coming from the shell.
     pub fn set(&mut self, key: &str, value: &str) {
         match key {
             "anyconsole.audio" => self.audio = on(value),
@@ -212,7 +212,7 @@ impl Options {
                     _ => Align::Center,
                 }
             }
-            _ if key.starts_with("anyconsole.") => {} // chave futura do contrato
+            _ if key.starts_with("anyconsole.") => {} // future contract key
             _ => {
                 self.overrides.insert(key.to_owned(), value.to_owned());
                 self.updated = true;
@@ -220,7 +220,7 @@ impl Options {
         }
     }
 
-    /// SET_VARIABLES: o core declara uma variável. Redeclarar substitui.
+    /// SET_VARIABLES: the core declares a variable. Redeclaring replaces it.
     pub fn declare(&mut self, key: &str, spec: &str) {
         let (desc, values_part) = spec.split_once("; ").unwrap_or(("", spec));
         let values: Vec<String> = values_part.split('|').map(str::to_owned).collect();
@@ -231,8 +231,8 @@ impl Options {
         self.declared.insert(key.to_owned(), Variable { desc: desc.to_owned(), default, values });
     }
 
-    /// As variáveis que o core declarou, em JSON, pro menu do shell:
-    /// `[{"key","desc","value","values":[...]}]`, na ordem do core.
+    /// The variables the core declared, as JSON, for the shell's menu:
+    /// `[{"key","desc","value","values":[...]}]`, in the core's order.
     pub fn describe(&self) -> String {
         let mut items = Vec::new();
         for key in &self.order {
@@ -253,8 +253,8 @@ impl Options {
         format!("[{}]", items.join(","))
     }
 
-    /// GET_VARIABLE: o valor pedido pelo shell, se for um dos aceitos pelo
-    /// core; senão o padrão do core.
+    /// GET_VARIABLE: the value the shell asked for, if it is one the core
+    /// accepts; otherwise the core's default.
     pub fn get(&mut self, key: &str) -> Option<&CStr> {
         let value = match (self.overrides.get(key), self.declared.get(key)) {
             (Some(v), Some(var)) if var.values.iter().any(|x| x == v) => v.clone(),
@@ -267,12 +267,12 @@ impl Options {
         self.answers.get(key).map(|c| c.as_c_str())
     }
 
-    /// GET_VARIABLE_UPDATE: mudou alguma variável desde a última consulta?
+    /// GET_VARIABLE_UPDATE: did any variable change since the last query?
     pub fn take_updated(&mut self) -> bool {
         std::mem::take(&mut self.updated)
     }
 
-    /// Nova sessão: esquece o que o core anterior declarou.
+    /// New session: forgets what the previous core declared.
     pub fn reset_core(&mut self) {
         self.declared.clear();
         self.order.clear();
@@ -281,7 +281,7 @@ impl Options {
     }
 }
 
-/// Texto como string JSON (com as aspas).
+/// Text as a JSON string (with the quotes).
 pub(crate) fn json(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
@@ -300,8 +300,8 @@ pub(crate) fn json(s: &str) -> String {
     out
 }
 
-/// Nome da cópia da ROM: o nome dado pelo shell, se a extensão for uma das
-/// aceitas pelo core; senão "rom." com a primeira extensão aceita.
+/// Name of the ROM copy: the name given by the shell, if its extension is one
+/// the core accepts; otherwise "rom." with the first accepted extension.
 pub fn copy_name(rom_name: Option<&str>, valid_extensions: &str) -> String {
     let exts: Vec<String> =
         valid_extensions.split('|').map(|e| e.trim().to_ascii_lowercase()).filter(|e| !e.is_empty()).collect();
@@ -320,9 +320,9 @@ pub fn copy_name(rom_name: Option<&str>, valid_extensions: &str) -> String {
     }
 }
 
-/// Nome de um arquivo extra do jogo (`ICore.addFile`) dentro da pasta da ROM.
-/// Fica igual ao que o .cue/.m3u escreve (vírgula, acento, apóstrofo), só sem
-/// pastas: nada sai da pasta do jogo. None se não sobrar um nome de arquivo.
+/// Name of an extra game file (`ICore.addFile`) inside the ROM folder.
+/// Stays as the .cue/.m3u writes it (comma, accent, apostrophe), just without
+/// folders: nothing leaves the game folder. None if no file name is left.
 pub fn extra_name(name: &str) -> Option<String> {
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name).trim_end();
     if base.is_empty() || base == "." || base == ".." || base.contains('\0') {

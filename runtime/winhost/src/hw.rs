@@ -1,24 +1,24 @@
 // SPDX-License-Identifier: MIT
-//! Renderização por hardware (OpenGL) no corehost.
+//! Hardware rendering (OpenGL) in the corehost.
 //!
-//! Quando o core pede SET_HW_RENDER com OpenGL (compatibilidade ou core
-//! profile), o corehost cria, depois do retro_load_game:
-//! - uma janela escondida, que nunca aparece, numa thread própria que só
-//!   atende mensagens (uma janela sem ninguém atendendo mensagens trava quem
-//!   faz broadcast pro sistema);
-//! - um contexto WGL na versão e no perfil pedidos (wglCreateContextAttribsARB,
-//!   com o contexto legado de reserva quando o core aceita compatibilidade);
-//! - um FBO do tamanho máximo do core, com depth/stencil se pedidos.
+//! When the core asks for SET_HW_RENDER with OpenGL (compatibility or core
+//! profile), the corehost creates, after retro_load_game:
+//! - a hidden window, which never shows up, on its own thread that only
+//!   pumps messages (a window with nobody pumping messages hangs whoever
+//!   broadcasts to the system);
+//! - a WGL context with the requested version and profile (wglCreateContextAttribsARB,
+//!   with the legacy context as a fallback when the core accepts compatibility);
+//! - an FBO of the core's maximum size, with depth/stencil if requested.
 //!
-//! O core desenha no FBO. No video_refresh com RETRO_HW_FRAME_BUFFER_VALID os
-//! pixels são lidos (glReadPixels em BGRA, linhas invertidas quando
-//! bottom_left_origin) direto pra região de frames, igual a um frame de
-//! software: o shell não sabe a diferença.
+//! The core draws into the FBO. On video_refresh with RETRO_HW_FRAME_BUFFER_VALID
+//! the pixels are read (glReadPixels in BGRA, rows flipped when
+//! bottom_left_origin) straight into the frame region, just like a software
+//! frame: the shell can't tell the difference.
 //!
-//! O contexto fica ativo só enquanto uma função do core roda ([`bind`]): a
-//! emulação roda na thread `retro-emu` (resume) ou na dos comandos (step, save
-//! state), e um contexto WGL só pode estar ativo numa thread por vez. Trocar
-//! a cada frame custa pouco perto do glReadPixels, que já espera a GPU.
+//! The context is current only while a core function runs ([`bind`]): emulation
+//! runs on the `retro-emu` thread (resume) or on the command thread (step, save
+//! state), and a WGL context can only be current on one thread at a time. Switching
+//! every frame costs little next to glReadPixels, which already waits for the GPU.
 
 use core::ffi::{CStr, c_char, c_void};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
@@ -30,11 +30,11 @@ use anyconsole_retro::retro::*;
 
 use crate::win::*;
 
-/// Pedido aceito no SET_HW_RENDER, esperando o fim do retro_load_game.
+/// Request accepted in SET_HW_RENDER, waiting for retro_load_game to finish.
 static PENDING: Mutex<Option<HwRenderCallback>> = Mutex::new(None);
 static HW: Mutex<Option<Hw>> = Mutex::new(None);
-/// FBO do core, lido sem lock: o core chama get_current_framebuffer de dentro
-/// do context_reset e do retro_run.
+/// The core's FBO, read without a lock: the core calls get_current_framebuffer
+/// from inside context_reset and retro_run.
 static FBO: AtomicU32 = AtomicU32::new(0);
 static WARNED_SIZE: AtomicBool = AtomicBool::new(false);
 static WARNED_BIND: AtomicBool = AtomicBool::new(false);
@@ -46,7 +46,7 @@ struct Hw {
     ctx: HGLRC,
     gl: Gl,
     fbo: Fbo,
-    /// glReadPixels vai pra cá antes de virar (e ganhar alfa) na região de frames.
+    /// glReadPixels goes here before being flipped (and given alpha) into the frame region.
     scratch: Vec<u8>,
 }
 
@@ -58,8 +58,8 @@ fn log(msg: &str) {
     eprintln!("[corehost] {msg}");
 }
 
-/// O que o corehost registra no `env`: prefere OpenGL core profile (o que os
-/// cores modernos pedem quando ouvem isso) e aceita OpenGL de compatibilidade.
+/// What the corehost registers in `env`: prefers the OpenGL core profile (what
+/// modern cores ask for when they hear that) and accepts compatibility OpenGL.
 pub fn hook() -> HwHook {
     HwHook { preferred: HW_CONTEXT_OPENGL_CORE, request, vulkan: None }
 }
@@ -83,7 +83,7 @@ fn request(cb: &mut HwRenderCallback) -> bool {
     true
 }
 
-/// O pedido do SET_HW_RENDER, se houve (e esquece ele).
+/// The SET_HW_RENDER request, if there was one (and forgets it).
 pub fn take_pending() -> Option<HwRenderCallback> {
     lock(&PENDING).take()
 }
@@ -96,18 +96,18 @@ unsafe extern "C" fn proc_address(sym: *const c_char) -> ProcAddressFn {
     if sym.is_null() {
         return None;
     }
-    // SAFETY: nome terminado em zero vindo do core; ponteiro de função ou NULL.
+    // SAFETY: null-terminated name coming from the core; function pointer or NULL.
     unsafe { core::mem::transmute::<*const c_void, ProcAddressFn>(gl_proc(CStr::from_ptr(sym))) }
 }
 
-/// Endereço de uma função GL: wglGetProcAddress acha as extensões e o que
-/// veio depois do GL 1.1; o resto (glClear, glReadPixels...) só a
-/// opengl32.dll exporta.
+/// Address of a GL function: wglGetProcAddress finds the extensions and what
+/// came after GL 1.1; the rest (glClear, glReadPixels...) only
+/// opengl32.dll exports.
 fn gl_proc(name: &CStr) -> *const c_void {
-    // SAFETY: nome terminado em zero; opengl32 está linkada, então carregada.
+    // SAFETY: null-terminated name; opengl32 is linked, so it's loaded.
     unsafe {
         let p = wglGetProcAddress(name.as_ptr());
-        // Alguns drivers devolvem 1, 2, 3 ou -1 em vez de NULL.
+        // Some drivers return 1, 2, 3 or -1 instead of NULL.
         if !matches!(p as isize, -1..=3) {
             return p;
         }
@@ -116,16 +116,16 @@ fn gl_proc(name: &CStr) -> *const c_void {
     }
 }
 
-/// Cria a janela, o contexto e o FBO (`max_w`x`max_h`) e chama o
-/// context_reset do core. Devolve a descrição do contexto pro log.
+/// Creates the window, the context and the FBO (`max_w`x`max_h`) and calls the
+/// core's context_reset. Returns the context description for the log.
 pub fn start(cb: HwRenderCallback, max_w: u32, max_h: u32) -> Result<String, String> {
     let window = HiddenWindow::create()?;
-    // SAFETY: janela viva (CS_OWNDC: o DC é dela até ser destruída).
+    // SAFETY: live window (CS_OWNDC: the DC belongs to it until it's destroyed).
     let dc = unsafe { GetDC(window.hwnd) };
     if dc == 0 {
         return Err("GetDC da janela escondida falhou".into());
     }
-    // SAFETY: DC válido; o contexto criado fica ativo nesta thread até o fim.
+    // SAFETY: valid DC; the created context stays current on this thread until the end.
     unsafe {
         let ctx = create_context(dc, &cb)?;
         if wglMakeCurrent(dc, ctx) == 0 {
@@ -149,8 +149,8 @@ pub fn start(cb: HwRenderCallback, max_w: u32, max_h: u32) -> Result<String, Str
         FBO.store(fbo.fbo, Relaxed);
         let desc = format!("OpenGL {desc}; FBO {}x{}", fbo.width, fbo.height);
         *lock(&HW) = Some(Hw { cb, _window: window, dc, ctx, gl, fbo, scratch: Vec::new() });
-        // Com o contexto ativo e sem segurar o HW: o core pode chamar
-        // get_proc_address e get_current_framebuffer daqui.
+        // With the context current and without holding HW: the core may call
+        // get_proc_address and get_current_framebuffer from here.
         if let Some(reset) = cb.context_reset {
             reset();
         }
@@ -159,13 +159,13 @@ pub fn start(cb: HwRenderCallback, max_w: u32, max_h: u32) -> Result<String, Str
     }
 }
 
-/// Pixel format da janela e contexto na versão/perfil pedidos.
+/// Window pixel format and context with the requested version/profile.
 ///
 /// # Safety
-/// `dc` é o DC da janela escondida.
+/// `dc` is the hidden window's DC.
 unsafe fn create_context(dc: HDC, cb: &HwRenderCallback) -> Result<HGLRC, String> {
     let core_profile = cb.context_type == HW_CONTEXT_OPENGL_CORE;
-    // SAFETY: estruturas preenchidas como o Win32 pede; erros checados.
+    // SAFETY: structures filled in as Win32 requires; errors checked.
     unsafe {
         let pfd = PIXELFORMATDESCRIPTOR {
             nSize: size_of::<PIXELFORMATDESCRIPTOR>() as u16,
@@ -182,8 +182,8 @@ unsafe fn create_context(dc: HDC, cb: &HwRenderCallback) -> Result<HGLRC, String
         if format == 0 || SetPixelFormat(dc, format, &pfd) == 0 {
             return Err("nenhum pixel format com OpenGL na janela escondida".into());
         }
-        // O contexto legado vem primeiro: sem um contexto ativo não dá pra
-        // pegar o wglCreateContextAttribsARB.
+        // The legacy context comes first: without a current context there's no
+        // way to get wglCreateContextAttribsARB.
         let legacy = wglCreateContext(dc);
         if legacy == 0 {
             return Err("wglCreateContext falhou (driver sem OpenGL?)".into());
@@ -198,7 +198,7 @@ unsafe fn create_context(dc: HDC, cb: &HwRenderCallback) -> Result<HGLRC, String
             0
         } else {
             let create = core::mem::transmute::<*const c_void, WglCreateContextAttribsArb>(create);
-            // Core profile sem versão: 3.2 é a primeira que tem core profile.
+            // Core profile without a version: 3.2 is the first one with a core profile.
             let (major, minor) =
                 if cb.version_major == 0 { (3, 2) } else { (cb.version_major as i32, cb.version_minor as i32) };
             let profile =
@@ -230,20 +230,20 @@ unsafe fn create_context(dc: HDC, cb: &HwRenderCallback) -> Result<HGLRC, String
                 cb.version_minor
             ));
         }
-        // Compatibilidade: o legado costuma ser a versão mais alta que o driver tem.
+        // Compatibility: the legacy one is usually the highest version the driver has.
         log("wglCreateContextAttribsARB falhou; usando o contexto legado");
         Ok(legacy)
     }
 }
 
-/// Contexto ativo nesta thread enquanto o guarda existir (nada, sem
-/// renderização por hardware). Não aninhar: o Drop solta o contexto.
+/// Context current on this thread while the guard exists (nothing, without
+/// hardware rendering). Don't nest: Drop releases the context.
 pub struct Bound(bool);
 
 pub fn bind() -> Bound {
     let hw = lock(&HW);
     let Some(h) = hw.as_ref() else { return Bound(false) };
-    // SAFETY: DC e contexto vivos enquanto HW for Some.
+    // SAFETY: DC and context alive as long as HW is Some.
     let ok = unsafe { wglMakeCurrent(h.dc, h.ctx) } != 0;
     if !ok && !WARNED_BIND.swap(true, Relaxed) {
         log("wglMakeCurrent falhou; o frame pode sair errado");
@@ -254,14 +254,14 @@ pub fn bind() -> Bound {
 impl Drop for Bound {
     fn drop(&mut self) {
         if self.0 {
-            // SAFETY: solta o contexto ativo nesta thread.
+            // SAFETY: releases the context current on this thread.
             unsafe { wglMakeCurrent(0, 0) };
         }
     }
 }
 
-/// Tamanho do frame que cabe no FBO (o core não deveria passar do máximo
-/// que declarou; se passar, corta e avisa uma vez).
+/// Frame size that fits in the FBO (the core shouldn't go past the maximum
+/// it declared; if it does, crop and warn once).
 pub fn clamp(width: u32, height: u32) -> (u32, u32) {
     let hw = lock(&HW);
     let Some(h) = hw.as_ref() else { return (0, 0) };
@@ -272,17 +272,17 @@ pub fn clamp(width: u32, height: u32) -> (u32, u32) {
     size
 }
 
-/// Lê o frame do FBO pra `dst` em XRGB8888. Chamado de dentro do
-/// video_refresh, com o contexto ativo (o retro_run roda dentro de um [`bind`]).
+/// Reads the frame from the FBO into `dst` as XRGB8888. Called from inside
+/// video_refresh, with the context current (retro_run runs inside a [`bind`]).
 pub fn read_frame(width: u32, height: u32, dst: &mut [u8], dst_pitch: usize) {
     let mut hw = lock(&HW);
     let Some(h) = hw.as_mut() else { return };
     let (w, ht) = (width as usize, height as usize);
     h.scratch.resize(w * ht * 4, 0);
     let gl = &h.gl;
-    // SAFETY: contexto ativo; o scratch tem w*h*4 bytes e as linhas vêm sem
-    // folga (PACK_ALIGNMENT 4, PACK_ROW_LENGTH 0). O estado do core que a
-    // leitura muda é restaurado.
+    // SAFETY: context current; scratch has w*h*4 bytes and the rows come with no
+    // padding (PACK_ALIGNMENT 4, PACK_ROW_LENGTH 0). The core state that the
+    // read changes is restored.
     unsafe {
         let (mut read_fb, mut pack_buf, mut align, mut row_len) = (0, 0, 0, 0);
         (gl.get_integerv)(gl::READ_FRAMEBUFFER_BINDING, &mut read_fb);
@@ -302,28 +302,28 @@ pub fn read_frame(width: u32, height: u32, dst: &mut [u8], dst_pitch: usize) {
     crate::pixels::copy_bgra(&h.scratch, w, ht, h.cb.bottom_left_origin, dst, dst_pitch);
 }
 
-/// Chama o context_destroy do core. Precisa de um [`bind`] ativo; vem
-/// depois do retro_unload_game e antes do retro_deinit, como no RetroArch.
+/// Calls the core's context_destroy. Needs an active [`bind`]; comes
+/// after retro_unload_game and before retro_deinit, as in RetroArch.
 pub fn context_destroy() {
     let destroy = lock(&HW).as_ref().and_then(|h| h.cb.context_destroy);
     if let Some(destroy) = destroy {
-        // SAFETY: callback do core, com o contexto ativo (ver acima).
+        // SAFETY: core callback, with the context current (see above).
         unsafe { destroy() };
     }
 }
 
-/// Apaga o contexto e fecha a janela. Depois do retro_deinit, sem [`bind`] ativo.
+/// Deletes the context and closes the window. After retro_deinit, with no active [`bind`].
 pub fn teardown() {
     let Some(h) = lock(&HW).take() else { return };
     FBO.store(0, Relaxed);
-    // SAFETY: contexto criado em start, não ativo em nenhuma thread agora;
-    // apagar o contexto apaga o FBO junto.
+    // SAFETY: context created in start, not current on any thread now;
+    // deleting the context deletes the FBO along with it.
     unsafe { wglDeleteContext(h.ctx) };
-    // A janela fecha no Drop de `h`.
+    // The window closes on `h`'s Drop.
 }
 
-/// Janela escondida (nunca recebe ShowWindow) com uma thread atendendo as
-/// mensagens dela. Só existe pro WGL ter um DC.
+/// Hidden window (never gets ShowWindow) with a thread pumping its
+/// messages. It only exists so WGL has a DC.
 struct HiddenWindow {
     hwnd: HWND,
     thread: Option<std::thread::JoinHandle<()>>,
@@ -335,8 +335,8 @@ impl HiddenWindow {
         let thread = std::thread::Builder::new()
             .name("gl-janela".into())
             .spawn(move || {
-                // SAFETY: a janela é desta thread; o loop atende as mensagens
-                // dela até o WM_DESTROY.
+                // SAFETY: the window belongs to this thread; the loop pumps its
+                // messages until WM_DESTROY.
                 unsafe {
                     let hwnd = create_hidden_window();
                     let _ = tx.send(hwnd);
@@ -361,7 +361,7 @@ impl HiddenWindow {
 
 impl Drop for HiddenWindow {
     fn drop(&mut self) {
-        // SAFETY: janela viva; WM_CLOSE vira DestroyWindow na thread dela.
+        // SAFETY: live window; WM_CLOSE becomes DestroyWindow on its thread.
         unsafe { PostMessageW(self.hwnd, WM_CLOSE, 0, 0) };
         if let Some(t) = self.thread.take() {
             let _ = t.join();
@@ -371,24 +371,24 @@ impl Drop for HiddenWindow {
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: usize, lparam: isize) -> isize {
     if msg == WM_DESTROY {
-        // SAFETY: encerra o loop de mensagens desta thread.
+        // SAFETY: ends this thread's message loop.
         unsafe { PostQuitMessage(0) };
         return 0;
     }
-    // SAFETY: repasse padrão.
+    // SAFETY: default forwarding.
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
 /// # Safety
-/// Chamar na thread que vai atender as mensagens da janela.
+/// Call on the thread that will pump the window's messages.
 unsafe fn create_hidden_window() -> HWND {
     let class = wide("AnyConsoleGL");
-    // SAFETY: estruturas válidas durante as chamadas.
+    // SAFETY: structures valid during the calls.
     unsafe {
         let instance = GetModuleHandleW(core::ptr::null());
         let wc = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
-            // CS_OWNDC: o DC (e o pixel format) é da janela, não emprestado.
+            // CS_OWNDC: the DC (and the pixel format) belongs to the window, not borrowed.
             style: CS_OWNDC,
             lpfnWndProc: wndproc,
             cbClsExtra: 0,
@@ -401,11 +401,11 @@ unsafe fn create_hidden_window() -> HWND {
             lpszClassName: class.as_ptr(),
             hIconSm: 0,
         };
-        // Falha se a classe já existe (segunda sessão no processo): tudo bem.
+        // Fails if the class already exists (second session in the process): that's fine.
         RegisterClassExW(&wc);
-        // Sem WS_VISIBLE e sem ShowWindow: nunca aparece. Toolwindow e
-        // noactivate pra não ir pra barra de tarefas nem roubar foco se alguém
-        // a mostrar por engano.
+        // No WS_VISIBLE and no ShowWindow: it never shows up. Toolwindow and
+        // noactivate so it doesn't go to the taskbar or steal focus if someone
+        // shows it by mistake.
         CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             class.as_ptr(),

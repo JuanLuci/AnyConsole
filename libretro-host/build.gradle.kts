@@ -33,12 +33,12 @@ dependencies {
     api(project(":core-api"))
 }
 
-// libanyconsole_retro.so (runtime/retro): o adaptador inteiro, em Rust.
+// libanyconsole_retro.so (runtime/retro): the whole adapter, in Rust.
 val runtimeDir = rootProject.file("runtime")
 val rustOut = layout.buildDirectory.dir("rustJniLibs")
 
 val cargoBuild = tasks.register<Exec>("cargoBuild") {
-    description = "Compila runtime/retro pra arm64-v8a com cargo-ndk"
+    description = "Builds runtime/retro for arm64-v8a with cargo-ndk"
     workingDir = runtimeDir
     environment("ANDROID_NDK_HOME", android.ndkDirectory.absolutePath)
     commandLine(
@@ -56,8 +56,8 @@ val cargoBuild = tasks.register<Exec>("cargoBuild") {
         runtimeDir.resolve("ipc/Cargo.toml"),
     )
     outputs.dir(rustOut)
-    // O cargo-ndk copia todo .so que achar em target/, inclusive o de outro
-    // pacote do workspace; dois módulos com a mesma lib quebram o merge.
+    // cargo-ndk copies every .so it finds in target/, including another
+    // workspace package's; two modules with the same lib break the merge.
     doLast {
         rustOut.get().asFile.walk()
             .filter { it.isFile && it.name.endsWith(".so") && it.name != "libanyconsole_retro.so" }

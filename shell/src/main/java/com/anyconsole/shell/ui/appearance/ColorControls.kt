@@ -55,7 +55,7 @@ import com.anyconsole.shell.ui.components.FocusSurface
 import com.anyconsole.shell.ui.theme.AcTheme
 import kotlin.math.roundToInt
 
-/** Contorno de foco igual ao do [FocusSurface], pra controles que não são clicáveis. */
+/** Focus outline matching [FocusSurface]'s, for controls that aren't clickable. */
 private fun Modifier.focusRing(focused: Boolean, color: Color, corner: Dp): Modifier = drawWithContent {
     drawContent()
     if (focused) {
@@ -73,8 +73,8 @@ private fun Modifier.focusRing(focused: Boolean, color: Color, corner: Dp): Modi
 }
 
 /**
- * Barra de 0 a 1 com o degradê da própria escala (matiz, saturação, brilho).
- * Toque ou arraste no toque; esquerda/direita no controle (segurar repete).
+ * 0-to-1 bar showing the gradient of its own scale (hue, saturation, brightness).
+ * Tap or drag on touch; left/right on a controller (holding repeats).
  */
 @Composable
 fun ColorSlider(
@@ -150,7 +150,7 @@ fun ColorSlider(
     }
 }
 
-/** Campo de texto de uma linha com o visual do app. */
+/** Single-line text field with the app's look. */
 @Composable
 fun AcTextField(
     value: String,
@@ -159,7 +159,7 @@ fun AcTextField(
     placeholder: String = "",
     prefix: String? = null,
     capitalization: KeyboardCapitalization = KeyboardCapitalization.Sentences,
-    /** Senha: some na tela e o teclado não guarda nem corrige. */
+    /** Password: hidden on screen, and the keyboard neither stores nor corrects it. */
     password: Boolean = false,
 ) {
     val c = AcTheme.colors
@@ -202,7 +202,7 @@ fun AcTextField(
     )
 }
 
-/** Uma das quatro cores da paleta: bolinha da cor e o nome. */
+/** One of the palette's four colors: a color dot and the name. */
 @Composable
 fun SlotChip(
     label: String,
@@ -232,9 +232,9 @@ fun SlotChip(
     }
 }
 
-/** Valor de 0..1 como porcentagem, pros rótulos ao lado das barras. */
+/** A 0..1 value as a percentage, for the labels next to the bars. */
 fun percent(v: Float): String = "${(v * 100).roundToInt()}%"
 
-/** Espaço vertical padrão entre as linhas do editor. */
+/** Default vertical spacing between the editor's rows. */
 @Composable
 fun EditorGap(height: Dp = 12.dp) = Spacer(Modifier.height(height))

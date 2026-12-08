@@ -95,15 +95,15 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * Tela de jogo. Conecta no Service do core (outro processo), entrega a ROM,
- * a Surface e o canal de input.
+ * Game screen. Connects to the core's Service (another process), hands over
+ * the ROM, the Surface and the input channel.
  *
- * Toda chamada ao core passa por [coreThread]: chamadas binder são síncronas
- * e loadGame() pode demorar, então nada disso pode rodar na main thread.
- * Uma thread só também garante a ordem das chamadas.
+ * Every call to the core goes through [coreThread]: binder calls are synchronous
+ * and loadGame() can take a while, so none of this can run on the main thread.
+ * A single thread also keeps the calls in order.
  *
- * O input não usa binder: cada evento é escrito direto na shared memory
- * ([input]), na main thread, e o core lê uma vez por frame.
+ * Input doesn't use binder: each event is written straight into shared memory
+ * ([input]), on the main thread, and the core reads it once per frame.
  */
 class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnection {
 
@@ -117,25 +117,25 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     private lateinit var touchControls: TouchControlsView
     private lateinit var menuView: ComposeView
 
-    // ---- Menu do jogo (estado lido pelo Compose) ----
+    // ---- Game menu (state read by Compose) ----
     private var menuOpen by mutableStateOf(false)
     private var slots by mutableStateOf(emptyList<SaveStates.Slot>())
     private var touchShown by mutableStateOf(true)
     private var menuPage by mutableStateOf(MenuPage.MAIN)
     private var options by mutableStateOf(OptionsState())
     private var pad by mutableStateOf(PadState())
-    /** Salvar por cima ou carregar, esperando confirmação. */
+    /** Save over or load, waiting for confirmation. */
     private var confirm by mutableStateOf<SlotConfirm?>(null)
 
-    /** Vibração do jogo (API 7). Lê [core] de outra thread: por isso o @Volatile dele. */
+    /** Game vibration (API 7). Reads [core] from another thread: hence its @Volatile. */
     private val rumble by lazy { Rumble(this) { core.takeIf { apiVersion >= 7 && appSettings.rumble && !menuOpen } } }
-    /** Velocidade do jogo (1 normal); volta ao normal a cada jogo. */
+    /** Game speed (1 is normal); goes back to normal with each game. */
     private var speed = 1f
-    /** Discos do jogo (API 7), lidos ao abrir o menu. */
+    /** The game's discs (API 7), read when the menu opens. */
     private var discs by mutableStateOf<Discs?>(null)
     private var cheats by mutableStateOf(CheatsState())
     private var extras by mutableStateOf(ExtrasState())
-    /** Arquivo pra guardar o controle da tela ([TouchSettings.export]). */
+    /** File to save the on-screen controller to ([TouchSettings.export]). */
     private val exportTouchFile = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri == null) return@registerForActivityResult
         val text = touchSettings.export(touchControls.console, gameId)
@@ -153,9 +153,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         toast(getString(R.string.touch_imported))
     }
     private val cheatStore by lazy { CheatStore(this, gameId) }
-    /** O core aceitou trapaças da última vez (some quando recusa). */
+    /** The core accepted cheats last time (hidden when it refuses). */
     @Volatile private var cheatsSupported = true
-    /** Arquivo .cht escolhido no seletor do sistema. */
+    /** .cht file picked in the system picker. */
     private val importCht = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@registerForActivityResult
         val text = runCatching { contentResolver.openInputStream(uri)?.use { it.reader().readText() } }.getOrNull()
@@ -168,25 +168,25 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         toast(resources.getQuantityString(R.plurals.cheats_imported, found.size, found.size))
     }
 
-    // ---- RetroAchievements (API 7, com a conta entrada) ----
+    // ---- RetroAchievements (API 7, with the account signed in) ----
     private val cheevosAccount by lazy { Cheevos.Account(this) }
     @Volatile private var cheevos: CheevosSession? = null
-    /** Modo hardcore valendo neste jogo (fixo do começo ao fim). */
+    /** Hardcore mode in effect for this game (fixed from start to end). */
     @Volatile private var hardcore = false
-    /** O jogo tem conquistas (o core identificou): mostra o botão no menu. */
+    /** The game has achievements (the core identified it): shows the button in the menu. */
     private var cheevosOn by mutableStateOf(false)
-    /** A lista da página de conquistas; null carregando. */
+    /** The achievements page list; null while loading. */
     private var achievements by mutableStateOf<Cheevos.Achievements?>(null)
     private lateinit var banner: TextView
     private val bannerQueue = ArrayDeque<String>()
     private var bannerShowing = false
 
-    // ---- Contador de FPS (API 7): lê os contadores do core a cada segundo ----
+    // ---- FPS counter (API 7): reads the core's counters every second ----
     private lateinit var fpsView: TextView
     private val fpsMeter = FpsMeter()
     private val fpsHandler = Handler(Looper.getMainLooper())
     private var showFps = false
-    /** Uma leitura por vez na fila do [coreThread]. */
+    /** One read at a time in the [coreThread] queue. */
     private var fpsPending = false
     private val fpsTick = object : Runnable {
         override fun run() {
@@ -194,46 +194,46 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             fpsHandler.postDelayed(this, 1000)
         }
     }
-    /** Versão do contrato do core: 4 tem reset, 5 lista as opções. */
+    /** Core contract version: 4 has reset, 5 lists the options. */
     @Volatile private var apiVersion = 0
-    /** O core: o baixado, ou pacote/serviço do plugin. */
+    /** The core: the downloaded one, or the plugin's package/service. */
     private val coreKey by lazy {
         SaveStates.coreKey(intent.getStringExtra(EXTRA_RUNTIME), intent.getStringExtra(EXTRA_PACKAGE), intent.getStringExtra(EXTRA_SERVICE))
     }
-    /** A última tela do jogo, copiada ao abrir o menu: miniatura dos slots e captura de tela. */
+    /** The game's last screen, copied when the menu opens: slot thumbnail and screenshot. */
     @Volatile private var lastFrame: Bitmap? = null
-    /** O último salvar ou carregar, pra desfazer. */
+    /** The last save or load, for undo. */
     private var undo by mutableStateOf<SaveStates.Undo?>(null)
-    /** Saindo: o estado automático está sendo salvo. */
+    /** Leaving: the auto state is being saved. */
     private var leaving = false
     private val states by lazy { SaveStates(java.io.File(filesDir, "states"), intent.data.toString(), coreKey) }
     private val coreOptions by lazy { CoreOptionStore(this, coreKey) }
-    /** O jogo (mesmo id da biblioteca: o endereço da ROM). */
+    /** The game (same id as the library: the ROM's address). */
     private val gameId by lazy { intent.data.toString() }
-    /** Opções do core só deste jogo, por cima de [coreOptions]. */
+    /** Core options for this game only, on top of [coreOptions]. */
     private val gameCoreOptions by lazy { CoreOptionStore(this, coreKey, gameId) }
     private val appSettings by lazy { AppSettings(this) }
     private val touchSettings by lazy { TouchSettings(this) }
     private val padMapping by lazy {
         PadMapping(this, intent.getStringExtra(EXTRA_CONSOLE)?.takeIf { it.isNotEmpty() }, gameId)
     }
-    /** Onde a página do controle está editando. */
+    /** Where the controller page is editing. */
     private var padScope = PadMapping.Scope.ALL
-    /** keyCode -> bit do controle físico ([PadMapping]). */
+    /** keyCode -> physical controller bit ([PadMapping]). */
     private var keyMap: Map<Int, Int> = PadMapping.DEFAULT
 
-    /** Escrito só na main thread. */
+    /** Written only on the main thread. */
     private var input: InputChannel? = null
-    /** Cada controle físico num jogador, com o que ele aperta. */
+    /** Each physical controller on a player, with what it presses. */
     private val ports = PadPorts()
-    /** Controle na tela: do jogador 1, botões somados aos dele, analógicos no lugar dos físicos enquanto em uso. */
+    /** On-screen controller: player 1's, buttons added to theirs, sticks replacing the physical ones while in use. */
     private var touch = TouchTracker.Output()
-    /** Atalhos com Select ([AppSettings.hotkeys]). */
+    /** Select hotkeys ([AppSettings.hotkeys]). */
     private var hotkeysOn = true
-    /** Atalhos apertados (controle, tecla): soltar a tecla desfaz os de segurar. */
+    /** Hotkeys pressed (controller, key): releasing the key undoes the hold ones. */
     private val heldHotkeys = HashMap<Pair<Int, Int>, Hotkey>()
 
-    /** Controle desconectado: a vaga dele fica livre. */
+    /** Controller disconnected: its slot becomes free. */
     private val deviceListener = object : InputManager.InputDeviceListener {
         override fun onInputDeviceAdded(deviceId: Int) = Unit
         override fun onInputDeviceChanged(deviceId: Int) = Unit
@@ -245,7 +245,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
     }
 
-    // ---- Mira pelo giroscópio: soma no analógico direito ----
+    // ---- Gyro aiming: added to the right stick ----
     private var aimPrefs = AimPrefs()
     private val sensors by lazy { getSystemService(SENSOR_SERVICE) as SensorManager }
     private var gyroListening = false
@@ -254,9 +254,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     private val gyroListener = object : SensorEventListener {
         override fun onSensorChanged(e: SensorEvent) {
             val (sx, sy) = screenAxes(e.values[0], e.values[1])
-            // rad/s em volta dos eixos da tela. Virar o aparelho pra esquerda (em
-            // volta do eixo vertical) olha pra esquerda; inclinar o topo pra trás
-            // olha pra cima. Abaixo de GYRO_NOISE é a mão parada.
+            // rad/s around the screen axes. Turning the device to the left (around
+            // the vertical axis) looks left; tilting the top backward
+            // looks up. Below GYRO_NOISE it's a steady hand.
             fun rate(v: Float) = if (kotlin.math.abs(v) < GYRO_NOISE) 0f else v * aimPrefs.gyroSensitivity
             val (x, y) = AimCurve.shape(-rate(sy), -rate(sx), aimPrefs.antiDeadzone)
             gyroX = x
@@ -267,13 +267,13 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
     }
 
-    // ---- Inclinar pra virar: a gravidade no eixo X da tela vira o analógico esquerdo ----
+    // ---- Tilt to steer: gravity on the screen's X axis becomes the left stick ----
     private var tiltListening = false
     private var tiltX = 0f
     private val tiltListener = object : SensorEventListener {
         override fun onSensorChanged(e: SensorEvent) {
-            // m/s² no eixo X da tela: virar como volante pra direita abaixa a
-            // borda direita, e o eixo X (que aponta pra ela) mede gravidade negativa.
+            // m/s² on the screen's X axis: steering right like a wheel lowers the
+            // right edge, and the X axis (which points to it) measures negative gravity.
             val (sx, _) = screenAxes(e.values[0], e.values[1])
             val v = -sx / TILT_FULL
             tiltX = if (kotlin.math.abs(v) < TILT_DEADZONE) 0f else v.coerceIn(-1f, 1f)
@@ -335,10 +335,10 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             )
             onEditDone = { portrait, edits ->
                 touchSettings.saveEdits(console, portrait, edits, gameId)
-                // Volta pras opções, com o jogo ainda pausado.
+                // Back to the options, with the game still paused.
                 menuView.visibility = View.VISIBLE
             }
-            // Com controle físico conectado, o da tela começa escondido; volta no primeiro toque.
+            // With a physical controller connected, the on-screen one starts hidden; it comes back on the first touch.
             visibility = if (appSettings.autoHideTouch && hasGamepad()) View.GONE else View.VISIBLE
         }
         menuView = ComposeView(this).apply {
@@ -411,22 +411,22 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     override fun onStop() {
         super.onStop()
-        // Foi pro fundo: o sistema pode matar o app lá, então já fica salvo onde parou.
+        // Went to the background: the system may kill the app there, so save where it stopped now.
         val c = core
         if (c != null && !isFinishing && !leaving && !isChangingConfigurations) coreThread.execute { saveAuto(c) }
     }
 
     override fun onPause() {
         touchControls.release()
-        // Volta pro jogo pausado, com o menu aberto.
+        // Comes back to the game paused, with the menu open.
         if (core != null && !isFinishing) openMenu()
         updateLive()
         super.onPause()
     }
 
-    // ---- Menu do jogo ----
+    // ---- Game menu ----
 
-    /** Pausa (o core sem Surface para de emular e cala o áudio) e mostra o menu. */
+    /** Pauses (the core without a Surface stops emulating and mutes the audio) and shows the menu. */
     private fun openMenu() {
         if (menuOpen || core == null) return
         touchControls.release()
@@ -436,7 +436,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         menuOpen = true
         menuPage = MenuPage.MAIN
         confirm = null
-        // O jogo pausa: o tempo parado não entra na próxima leitura.
+        // The game pauses: the paused time doesn't count in the next reading.
         fpsMeter.reset()
         grabFrame()
         updateLive()
@@ -465,7 +465,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         if (s != null) onCore { it.setSurface(s) }
     }
 
-    /** Voltar no menu: da página de opções pra principal; da principal pro jogo. */
+    /** Back in the menu: from the options page to the main one; from the main one to the game. */
     private fun menuBack() {
         when {
             confirm != null -> confirm = null
@@ -477,7 +477,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
     }
 
-    /** Voltar no tempo enquanto o botão (da tela ou o atalho do controle) está apertado. */
+    /** Rewind while the button (on screen, or the controller hotkey) is held. */
     private var rewinding = false
 
     private fun setRewinding(on: Boolean) {
@@ -487,7 +487,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         onCore { it.setOption(ICore.OPTION_REWINDING, value) }
     }
 
-    /** Copia a tela do jogo (antes do menu tirar a Surface do core); depois chama [then], copiando ou não. */
+    /** Copies the game screen (before the menu takes the Surface from the core); then calls [then], whether it copied or not. */
     private fun grabFrame(then: (() -> Unit)? = null) {
         val w = surfaceView.width
         val h = surfaceView.height
@@ -510,14 +510,14 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
     }
 
-    /** Botões de acelerar e voltar no tempo da tela: apertou ou soltou. */
+    /** On-screen fast-forward and rewind buttons: pressed or released. */
     private fun touchActions(was: Int, now: Int) {
         val changed = was xor now
         if (changed and TouchLayout.ACTION_FAST != 0) setFastForward(now and TouchLayout.ACTION_FAST != 0)
         if (changed and TouchLayout.ACTION_REWIND != 0) setRewinding(now and TouchLayout.ACTION_REWIND != 0)
     }
 
-    /** Os botões de ação que a tela mostra: precisam da API 7 (e voltar no tempo, da opção ligada). */
+    /** The action buttons the screen shows: they need API 7 (and rewind needs the option on). */
     private fun updateTouchActions() {
         touchControls.actions = if (apiVersion < 7) {
             0
@@ -534,7 +534,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         )
     }
 
-    // ---- Atalhos do controle (Select + botão) ----
+    // ---- Controller hotkeys (Select + button) ----
 
     private fun hotkeyDown(hotkey: Hotkey) {
         when (hotkey) {
@@ -554,7 +554,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
     }
 
-    /** Solta acelerar e voltar no tempo (menu abrindo); a tecla solta depois não faz nada. */
+    /** Releases fast-forward and rewind (menu opening); releasing the key afterwards does nothing. */
     private fun stopHotkeyHolds() {
         setFastForward(false)
         setRewinding(false)
@@ -562,7 +562,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     private var fastForward = false
 
-    /** Acelerar enquanto o atalho está apertado; soltar volta pra velocidade escolhida no menu. */
+    /** Fast-forward while the hotkey is held; releasing goes back to the speed chosen in the menu. */
     private fun setFastForward(on: Boolean) {
         if (on == fastForward || apiVersion < 7) return
         fastForward = on
@@ -570,7 +570,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         onCore { it.setOption(ICore.OPTION_SPEED, value) }
     }
 
-    /** Salva o estado automático (continuar de onde parou). Na thread do core. */
+    /** Saves the auto state (continue where you left off). On the core thread. */
     private fun saveAuto(c: ICore) {
         if (!appSettings.autoSave) return
         try {
@@ -580,7 +580,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
     }
 
-    /** Captura de tela em Imagens/AnyConsole. */
+    /** Screenshot in Pictures/AnyConsole. */
     private fun saveScreenshot(frame: Bitmap) {
         val name = (displayName(intent.data!!)?.substringBeforeLast('.') ?: "AnyConsole") +
             " " + java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss", java.util.Locale.ROOT).format(java.util.Date())
@@ -602,7 +602,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
     }
 
-    /** Guarda as trapaças do jogo e manda as ligadas pro core. */
+    /** Stores the game's cheats and sends the enabled ones to the core. */
     private fun applyCheats(list: List<Cheat>) {
         cheatStore.save(list)
         cheats = cheats.copy(list = list)
@@ -614,7 +614,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
     }
 
-    /** Pede ao core a lista de opções (API 5) e mostra. */
+    /** Asks the core for the option list (API 5) and shows it. */
     private fun refreshCoreOptions() {
         if (apiVersion < 5) {
             options = options.copy(core = emptyList(), coreTooOld = true)
@@ -626,20 +626,20 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
     }
 
-    /** Muda imagem pra todos os jogos ou só pra este ([OptionsState.perGame]) e aplica na hora. */
+    /** Changes video for all games or just this one ([OptionsState.perGame]) and applies it right away. */
     private fun setView(view: GameView) {
         if (options.perGame) {
             val o = appSettings.overrides(gameId)
             appSettings.setOverrides(gameId, GameOverrides(view.scale, view.sharp, o.sound, view.aspect, view.zoom, view.align, view.effect))
         } else {
-            // O som fica de fora: vale a partir do próximo jogo.
+            // Audio is left out: it takes effect from the next game.
             appSettings.view = view.copy(sound = appSettings.view.sound)
         }
         options = options.copy(view = view)
         onCore { applyView(it, view) }
     }
 
-    /** Só a imagem: o som vale a partir do próximo jogo. */
+    /** Video only: audio takes effect from the next game. */
     private fun applyView(c: ICore, view: GameView) {
         if (apiVersion < 2) return
         for ((key, value) in view.options()) if (key != ICore.OPTION_AUDIO) c.setOption(key, value)
@@ -647,9 +647,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 
-    // ---- Conquistas ----
+    // ---- Achievements ----
 
-    /** Começa a buscar os pedidos e avisos das conquistas no core. */
+    /** Starts fetching the achievement requests and notices from the core. */
     private fun startCheevos(c: ICore) {
         if (isFinishing || isDestroyed) return
         cheevos?.stop()
@@ -680,7 +680,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             Cheevos.Kind.DISCONNECTED -> getString(R.string.cheevos_disconnected)
             Cheevos.Kind.RECONNECTED -> getString(R.string.cheevos_reconnected)
             Cheevos.Kind.CHALLENGE_SHOW -> getString(R.string.cheevos_challenge, e.title)
-            // Progresso muda muito: só aparece com a faixa livre, sem fila.
+            // Progress changes a lot: it only shows when the banner is free, no queue.
             Cheevos.Kind.PROGRESS -> {
                 if (!bannerShowing && e.extra.isNotEmpty()) showBanner(getString(R.string.cheevos_progress, e.title, e.extra), PROGRESS_MS)
                 null
@@ -711,7 +711,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     private val bannerDone = Runnable { nextBanner() }
 
-    /** Faixa dos avisos das conquistas: em cima, no meio; não pega toque. */
+    /** Achievement notice banner: top center; doesn't take touches. */
     private fun bannerOverlay(): TextView {
         val density = resources.displayMetrics.density
         val margin = (12 * density).toInt()
@@ -740,13 +740,13 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
     }
 
-    /** Bloqueado no modo hardcore: avisa e devolve true. */
+    /** Blocked in hardcore mode: shows a notice and returns true. */
     private fun blockedByHardcore(): Boolean {
         if (hardcore) toast(getString(R.string.cheevos_hardcore_blocked))
         return hardcore
     }
 
-    /** Texto pequeno no canto de cima, fora do recorte da câmera; não pega toque. */
+    /** Small text in the top corner, clear of the camera cutout; doesn't take touches. */
     private fun fpsOverlay(): TextView {
         val density = resources.displayMetrics.density
         val margin = (8 * density).toInt()
@@ -766,7 +766,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             ).apply { setMargins(margin, margin, margin, margin) }
             ViewCompat.setOnApplyWindowInsetsListener(this) { v, insets ->
                 val cut = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
-                // Em paisagem L e R do controle da tela ficam nos cantos de cima: o texto vai pra baixo deles.
+                // In landscape the on-screen controller's L and R sit in the top corners: the text goes below them.
                 val landscape = v.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
                 val top = if (landscape) (FPS_BELOW_SHOULDERS_DP * density).toInt() else margin
                 (v.layoutParams as FrameLayout.LayoutParams).setMargins(cut.left + margin, cut.top + top, margin, margin)
@@ -776,7 +776,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
     }
 
-    /** O que a página do controle físico mostra. */
+    /** What the physical controller page shows. */
     private fun padState(capturing: Int? = null) = PadState(
         map = padMapping.map(padScope),
         capturing = capturing,
@@ -788,19 +788,19 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         },
     )
 
-    /** Os controles mudaram de jogador: a vibração segue. */
+    /** Controllers changed players: vibration follows. */
     private fun syncPlayers() {
         rumble.pads = IntArray(InputChannel.PORTS) { ports.deviceAt(it) ?: -1 }
         if (menuOpen && menuPage == MenuPage.PAD) pad = padState(pad.capturing)
     }
 
-    /** Giroscópio e vibração: só com o jogo rodando. */
+    /** Gyro and vibration: only with the game running. */
     private fun updateLive() {
         updateGyro()
         if (!menuOpen && !isFinishing && core != null && appSettings.rumble) rumble.start() else rumble.stop()
     }
 
-    /** Giroscópio e inclinação só escutam com a opção ligada e o jogo rodando. */
+    /** Gyro and tilt only listen with the option on and the game running. */
     private fun updateGyro() {
         updateTilt()
         val want = aimPrefs.gyro && !menuOpen && !isFinishing && core != null
@@ -833,7 +833,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
     }
 
-    /** Eixos X e Y do aparelho nos eixos da tela (X pra direita, Y pra cima), pela rotação. */
+    /** The device's X and Y axes mapped to the screen axes (X right, Y up), by rotation. */
     private fun screenAxes(x: Float, y: Float): Pair<Float, Float> {
         val rotation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             display?.rotation ?: Surface.ROTATION_0
@@ -855,7 +855,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         fpsMeter.reset()
     }
 
-    /** Lê os contadores do core (só API 7, com o jogo rodando) e atualiza o texto. */
+    /** Reads the core's counters (API 7 only, with the game running) and updates the text. */
     private fun pollFps() {
         if (!showFps || menuOpen || apiVersion < 7 || fpsPending || core == null) return
         fpsPending = true
@@ -878,7 +878,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
     }
 
-    /** "38,5 °C · 85% · quente": bateria e, se esquentando, o aviso do sistema. */
+    /** "38,5 °C · 85% · quente": battery and, if heating up, the system's warning. */
     private fun batteryLine(): String? {
         val b = runCatching { registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }.getOrNull()
             ?: return null
@@ -1030,7 +1030,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
         override fun cycleSpeed() {
             speed = nextSpeed(speed)
-            // Hardcore: sem câmera lenta.
+            // Hardcore: no slow motion.
             while (hardcore && speed < 1f) speed = nextSpeed(speed)
             options = options.copy(speed = speed)
             val value = speed.toString()
@@ -1124,7 +1124,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
         override fun undo() {
             val what = undo ?: return
-            // Desfazer é carregar um estado.
+            // Undo means loading a state.
             if (blockedByHardcore()) return
             onCore { c ->
                 val ok = try {
@@ -1169,7 +1169,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             leaving = true
             val c = core
             if (c == null || !appSettings.autoSave) return finish()
-            // Salva onde parou antes de sair (o core morre junto com a tela).
+            // Saves where it stopped before leaving (the core dies along with the screen).
             coreThread.execute {
                 saveAuto(c)
                 runOnUiThread { finish() }
@@ -1202,7 +1202,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
         override fun setCoreOption(key: String, value: String) {
             (if (options.perGame) gameCoreOptions else coreOptions).put(key, value)
-            // Mostra já; a lista volta do core com o valor que ele aceitou.
+            // Shows it now; the list comes back from the core with the value it accepted.
             options = options.copy(core = options.core?.map { if (it.key == key) it.copy(value = value) else it })
             onCore { it.setOption(key, value) }
             refreshCoreOptions()
@@ -1225,7 +1225,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 options = options.copy(perGame = true)
                 return
             }
-            // Volta pras opções gerais: apaga o que o jogo mudou e reaplica o geral.
+            // Back to the general options: clears what the game changed and reapplies the general ones.
             val gameKeys = gameCoreOptions.saved().keys
             appSettings.clearOverrides(gameId)
             gameCoreOptions.clear()
@@ -1316,7 +1316,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         super.onDestroy()
     }
 
-    // ---- Conexão com o core ----
+    // ---- Connection to the core ----
 
     override fun onServiceConnected(name: ComponentName, binder: IBinder) {
         try {
@@ -1341,16 +1341,16 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                     runOnUiThread { fail(getString(R.string.error_api_version, version, ICore.API_VERSION)) }
                     return@execute
                 }
-                // Core baixado (versão GitHub): diz ao serviço do app qual carregar, antes de tudo.
+                // Downloaded core (GitHub build): tells the app's service which one to load, before anything else.
                 intent.getStringExtra(EXTRA_RUNTIME)?.let { c.setOption(ICore.OPTION_RUNTIME_CORE, it) }
                 if (version >= 2) {
                     displayName(rom)?.let { c.setOption(ICore.OPTION_ROM_NAME, it) }
-                    // Imagem e som deste jogo (core antigo ignora).
+                    // Video and audio for this game (an old core ignores it).
                     for ((key, value) in appSettings.viewFor(gameId).options()) c.setOption(key, value)
                     if (version >= 7) {
                         c.setOption(ICore.OPTION_REWIND, appSettings.rewind.toString())
                         c.setOption(ICore.OPTION_RUNAHEAD, appSettings.runahead.toString())
-                        // Conquistas: a conta vai antes do load (o core identifica o jogo nele).
+                        // Achievements: the account goes before the load (the core identifies the game during it).
                         val user = cheevosAccount.user
                         val token = cheevosAccount.token
                         if (!user.isNullOrEmpty() && !token.isNullOrEmpty()) {
@@ -1364,8 +1364,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                             runOnUiThread { startCheevos(c) }
                         }
                     }
-                    // O que o usuário escolheu nas opções deste core (ganha dos padrões do
-                    // plugin), e por cima o que mudou só pra este jogo.
+                    // What the user picked in this core's options (wins over the plugin's
+                    // defaults), and on top of that what changed just for this game.
                     for ((key, value) in coreOptions.saved() + gameCoreOptions.saved()) c.setOption(key, value)
                 }
                 val extras = extraFiles()
@@ -1382,13 +1382,13 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                     runOnUiThread { fail(getString(R.string.error_rom)) }
                     return@execute
                 }
-                // O binder duplica o descritor pro processo do core; o nosso fecha aqui.
+                // Binder duplicates the descriptor for the core process; ours is closed here.
                 pfd.use { c.loadGame(it) }
                 inputFd?.use { c.setInputChannel(it) }
-                // Continuar de onde parou: o estado salvo ao sair, se houver.
+                // Continue where you left off: the state saved on exit, if there is one.
                 if (intent.getBooleanExtra(EXTRA_RESUME, false) && appSettings.autoSave && states.hasAuto()) {
                     if (hardcore) {
-                        // Hardcore não carrega estado: o jogo começa do início.
+                        // Hardcore doesn't load states: the game starts from the beginning.
                         runOnUiThread { toast(getString(R.string.cheevos_resume_hardcore)) }
                     } else {
                         val resumed = runCatching { states.loadAuto(c, version) }.getOrDefault(false)
@@ -1396,12 +1396,12 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                     }
                 }
                 if (version >= 7 && !hardcore) {
-                    // Trapaças ligadas deste jogo, depois do load (antes o core não tem a memória).
+                    // This game's enabled cheats, after the load (before it the core has no memory).
                     val codes = Cheats.codes(cheatStore.load())
                     if (codes.isNotEmpty()) cheatsSupported = c.setCheats(codes.toTypedArray())
                 }
                 if (currentSurface != null) c.setSurface(currentSurface)
-                // O core só diz se vibra depois do load.
+                // The core only says whether it vibrates after the load.
                 runOnUiThread { updateLive() }
             } catch (e: IOException) {
                 Log.w(TAG, "Falha ao abrir a ROM $rom", e)
@@ -1413,8 +1413,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 Log.w(TAG, "Core morreu durante a inicialização", e)
                 runOnUiThread { fail(getString(R.string.core_crashed)) }
             } catch (e: RuntimeException) {
-                // O core recusou o jogo (falta BIOS, sem espaço, formato...):
-                // a exceção atravessa o binder com o motivo.
+                // The core refused the game (missing BIOS, no space, format...):
+                // the exception crosses binder with the reason.
                 Log.w(TAG, "Core não abriu $rom", e)
                 runOnUiThread { failWithDialog(e.message ?: getString(R.string.error_rom)) }
             } finally {
@@ -1449,7 +1449,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         finish()
     }
 
-    /** Como [fail], mas numa janela: o motivo pode ser longo (onde pôr a BIOS). */
+    /** Like [fail], but in a dialog: the reason can be long (where to put the BIOS). */
     private fun failWithDialog(message: String) {
         if (isFinishing || isDestroyed) return
         android.app.AlertDialog.Builder(this)
@@ -1464,7 +1464,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         surface = holder.surface
-        // Com o menu aberto o jogo fica pausado: a Surface volta ao fechar.
+        // With the menu open the game stays paused: the Surface comes back on close.
         if (!menuOpen) onCore { it.setSurface(holder.surface) }
     }
 
@@ -1473,18 +1473,18 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         surface = null
         val c = core ?: return
-        // A Surface deixa de valer quando este método retorna: espera o core
-        // soltar, com limite pra não travar a UI se ele não responder.
+        // The Surface stops being valid when this method returns: wait for the core
+        // to release it, with a limit so the UI doesn't hang if it doesn't respond.
         try {
             coreThread.submit { c.setSurface(null) }.get(250, TimeUnit.MILLISECONDS)
         } catch (e: Exception) {
-            // core lento ou morto; o deathRecipient cuida do resto
+            // slow or dead core; the deathRecipient handles the rest
         }
     }
 
     // ---- Input ----
 
-    /** Toque com o controle da tela escondido: mostra ele de volta. */
+    /** Touch with the on-screen controller hidden: shows it again. */
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN && touchControls.visibility != View.VISIBLE) {
             touchControls.visibility = View.VISIBLE
@@ -1493,18 +1493,18 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         return super.onTouchEvent(event)
     }
 
-    /** O evento vem de um controle (não do teclado nem da tela). */
+    /** The event comes from a controller (not from the keyboard or the screen). */
     private fun isPad(event: android.view.InputEvent): Boolean {
         if (event.isFromSource(InputDevice.SOURCE_GAMEPAD) || event.isFromSource(InputDevice.SOURCE_JOYSTICK)) return true
-        // O direcional de alguns controles chega como SOURCE_DPAD: vale o que o aparelho é.
+        // Some controllers' d-pad arrives as SOURCE_DPAD: what counts is what the device is.
         val sources = event.device?.sources ?: return false
         return sources and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD ||
             sources and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK
     }
 
     /**
-     * De qual jogador é o evento: cada controle fica com o seu na ordem em
-     * que aperta algo; teclado é o jogador 1. null: já tem 4 controles.
+     * Which player the event belongs to: each controller gets its own in the
+     * order it presses something; the keyboard is player 1. null: there are already 4 controllers.
      */
     private fun portFor(event: android.view.InputEvent, assign: Boolean = true): Int? {
         if (!isPad(event)) return 0
@@ -1516,7 +1516,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         return port
     }
 
-    /** Controle físico em uso: o da tela sai da frente. */
+    /** Physical controller in use: the on-screen one gets out of the way. */
     private fun physicalInput(event: android.view.InputEvent) {
         val fromPad = isPad(event)
         if (fromPad && appSettings.autoHideTouch && touchControls.visibility == View.VISIBLE) {
@@ -1532,13 +1532,13 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     }
 
     /**
-     * Com o menu aberto, o controle navega nele: A confirma (vira o
-     * DPAD_CENTER que o Compose entende) e B volta pro jogo. Fora do menu,
-     * o botão MODE (o do meio do controle) abre o menu.
+     * With the menu open, the controller navigates it: A confirms (becomes the
+     * DPAD_CENTER that Compose understands) and B goes back to the game. Outside the menu,
+     * the MODE button (the one in the middle of the controller) opens the menu.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_UP) {
-            // Soltou a tecla de um atalho: desfaz os de segurar, e a tecla não vai pro jogo nem pro menu.
+            // Released a hotkey's key: undoes the hold ones, and the key goes neither to the game nor to the menu.
             heldHotkeys.remove(event.deviceId to event.keyCode)?.let {
                 hotkeyUp(it)
                 return true
@@ -1552,7 +1552,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
         val capturing = pad.capturing
         if (menuOpen && capturing != null && !PadMapping.reserved(event.keyCode)) {
-            // Remapeando: a tecla vai pro botão escolhido, não pro menu.
+            // Remapping: the key goes to the chosen button, not to the menu.
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 padMapping.assign(padScope, capturing, event.keyCode)
                 keyMap = padMapping.map()
@@ -1569,7 +1569,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                     return true
                 }
             }
-            // Direcional e o resto: navegação do Compose, nunca o jogo.
+            // D-pad and the rest: Compose navigation, never the game.
             return super.dispatchKeyEvent(event)
         }
         return super.dispatchKeyEvent(event)
@@ -1584,7 +1584,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         val p = ports.pad(port)
         val hotkey = Hotkey.of(bit)
         if (hotkeysOn && hotkey != null && p.buttons and Hotkey.BUTTON != 0) {
-            // Select + botão: o atalho, e o jogo para de ver o Select.
+            // Select + button: the hotkey, and the game stops seeing Select.
             heldHotkeys[event.deviceId to keyCode] = hotkey
             p.buttons = p.buttons and Hotkey.BUTTON.inv()
             sendInput(port)
@@ -1621,7 +1621,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             )
             p.rx = event.getAxisValue(MotionEvent.AXIS_Z)
             p.ry = event.getAxisValue(MotionEvent.AXIS_RZ)
-            // Cada fabricante usa um eixo pros gatilhos; fica com o maior.
+            // Each manufacturer uses a different axis for the triggers; take the largest.
             p.l2 = maxOf(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE))
             p.r2 = maxOf(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS))
             sendInput(port)
@@ -1631,8 +1631,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     }
 
     /**
-     * Escreve o jogador [port] na shared memory; o core vê no próximo frame.
-     * Sem binder. O jogador 1 soma o controle da tela e o giroscópio.
+     * Writes player [port] into shared memory; the core sees it on the next frame.
+     * No binder. Player 1 adds the on-screen controller and the gyro.
      */
     private fun sendInput(port: Int = 0) {
         val p = ports.pad(port)
@@ -1662,14 +1662,14 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         for (port in 0 until InputChannel.PORTS) sendInput(port)
     }
 
-    /** Os outros arquivos do jogo (trilhas de um .cue, discos de um .m3u). */
+    /** The game's other files (tracks of a .cue, discs of a .m3u). */
     private fun extraFiles(): List<Uri> {
         val clip = intent.clipData ?: return emptyList()
-        // O item 0 do clip é a própria ROM (ver [intent]).
+        // Item 0 of the clip is the ROM itself (see [intent]).
         return (1 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
     }
 
-    /** Nome do arquivo (o core precisa da extensão; o fd não diz). */
+    /** File name (the core needs the extension; the fd doesn't say). */
     private fun displayName(uri: Uri): String? =
         runCatching {
             contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
@@ -1679,18 +1679,18 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     companion object {
         private const val TAG = "AnyConsole"
-        /** Velocidade do atalho de acelerar (Select + R1). */
+        /** Speed of the fast-forward hotkey (Select + R1). */
         private const val FAST_FORWARD_SPEED = 3f
-        /** Quanto cada aviso das conquistas fica na tela. */
+        /** How long each achievement notice stays on screen. */
         private const val BANNER_MS = 4000L
         private const val PROGRESS_MS = 1500L
-        /** Contador de FPS em paisagem: abaixo dos ombros do controle da tela (ver TouchLayout). */
+        /** FPS counter in landscape: below the on-screen controller's shoulders (see TouchLayout). */
         private const val FPS_BELOW_SHOULDERS_DP = 60
-        /** rad/s: abaixo disso o giroscópio é a mão parada. */
+        /** rad/s: below this the gyro is a steady hand. */
         private const val GYRO_NOISE = 0.03f
-        /** Gravidade no eixo da tela (m/s²) que é o analógico no fim: ~25° de inclinação. */
+        /** Gravity on the screen axis (m/s²) that means a fully pushed stick: ~25° of tilt. */
         private const val TILT_FULL = 4.15f
-        /** Abaixo disso (uns 2°) é a mão, não virada. */
+        /** Below this (about 2°) it's the hand, not steering. */
         private const val TILT_DEADZONE = 0.08f
         private const val EXTRA_PACKAGE = "com.anyconsole.extra.CORE_PACKAGE"
         private const val EXTRA_SERVICE = "com.anyconsole.extra.CORE_SERVICE"
@@ -1699,9 +1699,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         private const val EXTRA_RESUME = "com.anyconsole.extra.RESUME"
 
         /**
-         * `extras`: os outros arquivos do jogo, entregues ao core por
-         * [ICore.addFile]. Vão no ClipData (item 0 é a ROM) pra que a
-         * permissão de leitura passe junto com a de [rom].
+         * `extras`: the game's other files, handed to the core through
+         * [ICore.addFile]. They go in the ClipData (item 0 is the ROM) so the
+         * read permission passes along with [rom]'s.
          */
         fun intent(
             context: Context,
@@ -1709,7 +1709,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             rom: Uri,
             extras: List<Uri> = emptyList(),
             console: String = core.console,
-            /** Continuar de onde parou (o estado salvo ao sair), se houver. */
+            /** Continue where you left off (the state saved on exit), if there is one. */
             resume: Boolean = false,
         ): Intent =
             Intent(context, GameActivity::class.java)

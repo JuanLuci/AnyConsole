@@ -1,4 +1,4 @@
-//! As telas. Layout e tokens de `docs/design.md`; cada tela num arquivo.
+//! The screens. Layout and tokens from `docs/design.md`; each screen in its own file.
 
 mod cores;
 mod dialog;
@@ -26,7 +26,7 @@ pub fn icon<'a>(i: Icon, sz: f32, color: Color) -> El<'a> {
     svg(icons::handle(i)).width(sz).height(sz).style(move |_, _| svg::Style { color: Some(color) }).into()
 }
 
-/// Contorno de foco em volta de qualquer alvo.
+/// Focus outline around any target.
 pub fn ring<'a>(app: &App, t: &Target, radius: f32, content: impl Into<El<'a>>) -> El<'a> {
     container(content).padding(3).style(style::focus_ring(app.colors, app.focused(t), radius)).into()
 }
@@ -38,7 +38,7 @@ pub enum Kind {
     Danger,
 }
 
-/// Botão com ícone e texto, já com o contorno de foco.
+/// Button with icon and text, already with the focus outline.
 pub fn action<'a>(app: &App, t: Target, i: Option<Icon>, name: &'a str, kind: Kind) -> El<'a> {
     action_enabled(app, t, i, name, kind, true)
 }
@@ -66,7 +66,7 @@ pub fn action_enabled<'a>(app: &App, t: Target, i: Option<Icon>, name: &'a str, 
     ring(app, &t, style::RADIUS_BUTTON, b)
 }
 
-/// Cor com opacidade multiplicada (fades).
+/// Color with multiplied opacity (fades).
 pub fn alpha(c: Color, a: f32) -> Color {
     Color { a: c.a * a, ..c }
 }
@@ -81,8 +81,8 @@ pub fn view(app: &App) -> El<'_> {
                 Screen::Cores => cores::view(app),
                 Screen::Theme => themes::view(app),
             };
-            // Troca de tela: o conteúdo novo aparece por baixo de um véu na
-            // cor do fundo que some em 180 ms.
+            // Screen switch: the new content shows up under a veil in the
+            // background color that fades out in 180 ms.
             let t = app::progress(app.now, app.screen_at, app::SCREEN_FADE);
             let content: El = if t < 1.0 {
                 let veil = container(Space::new()).width(Length::Fill).height(Length::Fill).style(style::fill(alpha(c.background, 1.0 - t), 0.0));
@@ -153,7 +153,7 @@ fn rail(app: &App) -> El<'_> {
     .into()
 }
 
-/// Título e subtítulo de uma tela.
+/// Title and subtitle of a screen.
 pub fn header<'a>(c: Colors, title: &'a str, subtitle: &'a str) -> El<'a> {
     column![label(title, size::TITLE, style::EXTRA_BOLD, c.text), label(subtitle, size::BODY, MEDIUM, c.text_secondary)].spacing(6).into()
 }

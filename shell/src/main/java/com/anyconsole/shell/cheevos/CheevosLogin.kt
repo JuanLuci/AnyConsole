@@ -28,8 +28,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Entrar no RetroAchievements: o usuário digita a conta dele, o app troca por
- * um token e guarda só o token. [onDone] recebe o usuário (null: cancelou).
+ * Signing in to RetroAchievements: the user types their account, the app exchanges it
+ * for a token and stores only the token. [onDone] receives the username (null: cancelled).
  */
 @Composable
 fun CheevosLogin(onDone: (String?) -> Unit, onMessage: (String) -> Unit) {

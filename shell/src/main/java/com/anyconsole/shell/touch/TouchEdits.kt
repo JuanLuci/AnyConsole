@@ -3,18 +3,18 @@ package com.anyconsole.shell.touch
 import org.json.JSONObject
 
 /**
- * O que o usuário mudou num controle da tela: deslocamento (fração da largura
- * e da altura, pra servir em outra tela do mesmo formato) e tamanho.
+ * What the user changed on an on-screen control: offset (fraction of width
+ * and height, so it works on another screen of the same shape) and size.
  */
 data class ControlEdit(val dx: Float = 0f, val dy: Float = 0f, val scale: Float = 1f)
 
 /**
- * Como um controle da tela age, escolhido na edição. Vale pro console nas
- * duas orientações ([TouchSettings.modes]).
- * - [turbo]: aperta e solta sozinho enquanto o dedo está no botão;
- * - [toggle]: um toque aperta, outro solta (segurar a mira sem dedo);
- * - [aim]: o dedo que aperta também mira ao arrastar (atirar e mirar juntos);
- * - [hidden]: some da tela (na edição aparece apagado, pra voltar).
+ * How an on-screen control behaves, chosen while editing. Applies to the console in
+ * both orientations ([TouchSettings.modes]).
+ * - [turbo]: presses and releases by itself while the finger is on the button;
+ * - [toggle]: one tap presses, another releases (hold aim without a finger);
+ * - [aim]: the pressing finger also aims when dragging (shoot and aim together);
+ * - [hidden]: disappears from the screen (shown dimmed while editing, to bring it back).
  */
 data class ControlMode(
     val turbo: Boolean = false,
@@ -23,19 +23,19 @@ data class ControlMode(
     val hidden: Boolean = false,
 )
 
-/** Layout editado: mudanças por controle, por console e orientação ([TouchSettings]). */
+/** Edited layout: changes per control, per console and orientation ([TouchSettings]). */
 object TouchEdits {
 
     const val MIN_SCALE = 0.5f
     const val MAX_SCALE = 2f
 
-    /** Identidade estável de um controle dentro do layout de um console. */
+    /** Stable identity of a control within a console's layout. */
     fun key(c: TouchLayout.Control): String = "${c.kind}:${c.label}:${c.bits}:${c.stick}"
 
-    /** O menu não muda: é por onde se sai da edição. */
+    /** The menu doesn't change: it's the way out of editing. */
     fun editable(c: TouchLayout.Control) = c.kind != TouchLayout.Kind.MENU
 
-    /** O layout padrão com as mudanças; o centro nunca sai da tela. */
+    /** The default layout with the changes; the center never leaves the screen. */
     fun apply(controls: List<TouchLayout.Control>, edits: Map<String, ControlEdit>, w: Float, h: Float) =
         controls.map { c ->
             val e = edits[key(c)]?.takeIf { editable(c) } ?: return@map c
@@ -55,7 +55,7 @@ object TouchEdits {
         }
     }.toString()
 
-    /** Turbo, travar e mirar são só pra botões; esconder, pra tudo que dá pra editar. */
+    /** Turbo, lock and aim are for buttons only; hide, for everything that can be edited. */
     fun hasButtonModes(c: TouchLayout.Control) =
         (c.kind == TouchLayout.Kind.ROUND || c.kind == TouchLayout.Kind.PILL) && c.bits != 0
 

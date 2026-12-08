@@ -13,13 +13,13 @@ import com.anyconsole.shell.MainActivity
 import com.anyconsole.shell.library.Game
 import kotlin.math.absoluteValue
 
-/** Atalho de um jogo na tela inicial: abre o app direto no jogo. */
+/** Home screen shortcut to a game: opens the app straight into the game. */
 object Shortcuts {
 
-    /** Extra do [MainActivity]: id do jogo pra abrir. */
+    /** [MainActivity] extra: id of the game to open. */
     const val EXTRA_GAME = "com.anyconsole.extra.LAUNCH_GAME"
 
-    /** Pede ao launcher pra fixar o atalho; false se ele não aceita atalhos. */
+    /** Asks the launcher to pin the shortcut; false if it doesn't accept shortcuts. */
     fun pin(context: Context, game: Game): Boolean {
         if (!ShortcutManagerCompat.isRequestPinShortcutSupported(context)) return false
         val intent = Intent(context, MainActivity::class.java)
@@ -35,7 +35,7 @@ object Shortcuts {
         return ShortcutManagerCompat.requestPinShortcut(context, info, null)
     }
 
-    /** A capa cortada em quadrado; sem capa, a inicial num fundo de cor fixa pelo nome. */
+    /** The cover cropped to a square; with no cover, the initial on a background colored by the name. */
     private fun icon(game: Game): Bitmap {
         val size = 432
         val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)

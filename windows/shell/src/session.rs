@@ -1,7 +1,7 @@
-//! Um jogo rodando: o corehost (num Job Object, ver
-//! `anyconsole_winhost::spawn`), o canal de input, a região de frames e o
-//! evento de frame novo. Os frames chegam por uma thread que dorme no evento
-//! e manda cada um pronto pra virar imagem.
+//! A running game: the corehost (in a Job Object, see
+//! `anyconsole_winhost::spawn`), the input channel, the frame region and the
+//! new-frame event. Frames arrive through a thread that sleeps on the event
+//! and sends each one ready to become an image.
 
 use std::ffi::OsStr;
 use std::fs::File;
@@ -18,21 +18,21 @@ use anyconsole_ipc::Channel;
 use anyconsole_winhost::protocol;
 use anyconsole_winhost::spawn::CoreProcess;
 
-/// Tamanho máximo de frame da região. Cobre os consoles 2D e o PS1
-/// (até 1024x512); core com frame maior hoje perde o frame (pendência:
-/// recriar a região com o tamanho que o core pede).
+/// Maximum frame size of the region. Covers the 2D consoles and the PS1
+/// (up to 1024x512); a core with a bigger frame loses the frame today (to do:
+/// recreate the region with the size the core asks for).
 pub const MAX_FRAME: (u32, u32) = (1024, 1024);
 
-/// Um frame já em RGBA, pronto pro `image::Handle`.
+/// A frame already in RGBA, ready for `image::Handle`.
 pub struct Frame {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
 }
 
-/// O que o `load` respondeu.
+/// What `load` replied.
 #[derive(Clone, Debug, Default)]
-#[allow(dead_code)] // o que o corehost respondeu; vai pro log e pra tela de detalhes
+#[allow(dead_code)] // what the corehost replied; goes to the log and to the details screen
 pub struct LoadInfo {
     pub core: String,
     pub width: u32,
@@ -46,21 +46,21 @@ pub struct Session {
     stdin: File,
     replies: Receiver<String>,
     channel: Arc<Channel>,
-    /// A região e o evento ficam com a thread dos frames até [`Session::take_feed`].
+    /// The region and the event are kept for the frame thread until [`Session::take_feed`].
     feed: Option<Feed>,
-    /// Últimas linhas de log do core (stderr), pra mostrar num erro.
+    /// Last log lines from the core (stderr), to show on an error.
     pub log: Arc<Mutex<Vec<String>>>,
     pub info: LoadInfo,
 }
 
-/// Região de frames + evento, entregues à thread que lê os frames.
+/// Frame region + event, handed to the thread that reads the frames.
 pub struct Feed {
     frames: SharedFrames,
     event: Event,
 }
 
-// SAFETY: a região é mapeada no processo e só é lida por quem tem o Feed;
-// o evento é um handle, utilizável de qualquer thread.
+// SAFETY: the region is mapped in the process and only read by whoever holds
+// the Feed; the event is a handle, usable from any thread.
 unsafe impl Send for Feed {}
 
 pub struct Paths<'a> {
@@ -68,15 +68,15 @@ pub struct Paths<'a> {
     pub core: &'a Path,
     pub save_dir: &'a Path,
     pub system_dir: &'a Path,
-    /// Opções libretro mandadas antes do `load` (`catalog::CoreSpec::options`).
+    /// Libretro options sent before `load` (`catalog::CoreSpec::options`).
     pub options: &'a [(&'a str, &'a str)],
 }
 
 const LOG_LINES: usize = 200;
 
 impl Session {
-    /// Sobe o corehost, carrega a ROM e põe pra rodar. Bloqueia até o `load`
-    /// responder (rode fora da thread da interface).
+    /// Starts the corehost, loads the ROM and sets it running. Blocks until
+    /// `load` replies (run it off the UI thread).
     pub fn start(paths: Paths, rom: &Path) -> Result<Session, String> {
         let channel = Channel::create().ok_or("não consegui criar o canal de input")?;
         let frames = SharedFrames::create(MAX_FRAME.0, MAX_FRAME.1).ok_or("não consegui criar a região de frames")?;
@@ -183,12 +183,12 @@ impl Session {
         }
     }
 
-    /// Entrega a região e o evento pra thread dos frames (uma vez só).
+    /// Hands the region and the event to the frame thread (only once).
     pub fn take_feed(&mut self) -> Option<Feed> {
         self.feed.take()
     }
 
-    /// O canal de input, pra thread dos controles (`input::run`).
+    /// The input channel, for the controller thread (`input::run`).
     pub fn channel(&self) -> Arc<Channel> {
         self.channel.clone()
     }
@@ -213,13 +213,13 @@ impl Session {
         self.cmd("reset", Duration::from_secs(5)).map(|_| ())
     }
 
-    /// O core morreu?
+    /// Did the core die?
     pub fn exited(&self) -> bool {
         matches!(self.process.try_wait(), Ok(Some(_)))
     }
 
-    /// Fim limpo: `quit` grava o SRAM; se o core não sair em 3 s, o Drop
-    /// (job fechado) mata.
+    /// Clean shutdown: `quit` writes the SRAM; if the core doesn't exit within
+    /// 3 s, the Drop (job closed) kills it.
     pub fn quit(mut self) {
         if self.cmd("quit", Duration::from_secs(3)).is_ok() {
             let _ = self.process.wait();
@@ -228,8 +228,8 @@ impl Session {
 }
 
 impl Feed {
-    /// Dorme no evento e chama `send` com cada frame novo, até `stop` ou o
-    /// `send` devolver falso. Roda numa thread própria.
+    /// Sleeps on the event and calls `send` with each new frame, until `stop`
+    /// or `send` returns false. Runs on its own thread.
     pub fn run(mut self, stop: Arc<AtomicBool>, mut send: impl FnMut(Frame) -> bool) {
         while !stop.load(Ordering::Relaxed) {
             if !self.event.wait(100) {
@@ -248,7 +248,7 @@ impl Feed {
     }
 }
 
-/// XRGB8888 (BGRA na memória) pra RGBA opaco.
+/// XRGB8888 (BGRA in memory) to opaque RGBA.
 pub fn xrgb_to_rgba(src: &[u8], w: usize, h: usize, pitch: usize) -> Vec<u8> {
     let mut out = Vec::with_capacity(w * h * 4);
     for row in src.chunks(pitch).take(h) {
@@ -263,8 +263,8 @@ pub fn xrgb_to_rgba(src: &[u8], w: usize, h: usize, pitch: usize) -> Vec<u8> {
 mod tests {
     use super::*;
 
-    /// Jogo de verdade, sem janela: corehost + Stella + a ROM de teste do
-    /// repo. Precisa do corehost em release e da DLL do buildbot
+    /// A real game, without a window: corehost + Stella + the repo's test
+    /// ROM. Needs the release corehost and the buildbot DLL
     /// (`cargo test -- --ignored real_core`).
     #[test]
     #[ignore = "precisa do corehost e da DLL do Stella"]
@@ -311,14 +311,14 @@ mod tests {
         s.quit();
         stop.store(true, Ordering::Relaxed);
         t.join().unwrap();
-        // Processo do core não ficou pra trás.
+        // The core process wasn't left behind.
         let out = std::process::Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/NH"]).output().unwrap();
         assert!(!String::from_utf8_lossy(&out.stdout).contains("anyconsole-corehost"));
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
-    /// As opções do catálogo chegam antes do `load`: o Nestopia liga o filtro
-    /// NTSC por padrão (602 de largura); com a nossa opção sai em 256.
+    /// The catalog options arrive before `load`: Nestopia turns the NTSC
+    /// filter on by default (602 wide); with our option it comes out at 256.
     #[test]
     #[ignore = "precisa do corehost, da DLL do Nestopia e da ROM 240p"]
     fn catalog_options_reach_the_core() {
@@ -338,7 +338,7 @@ mod tests {
 
     #[test]
     fn converts_bgra_rows_with_pitch() {
-        // 2x2, pitch de 12 (4 bytes de sobra por linha).
+        // 2x2, pitch of 12 (4 spare bytes per line).
         let src = [
             0x01, 0x02, 0x03, 0x00, 0x04, 0x05, 0x06, 0x00, 9, 9, 9, 9, //
             0x07, 0x08, 0x09, 0x00, 0x0A, 0x0B, 0x0C, 0x00, 9, 9, 9, 9,

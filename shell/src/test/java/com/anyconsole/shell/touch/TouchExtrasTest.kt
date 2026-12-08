@@ -7,7 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Botões de ação, combinados, curva da mira e exportar/importar o controle. */
+/** Action buttons, combos, aim curve and controller export/import. */
 class TouchExtrasTest {
 
     private val w = 2400f
@@ -22,11 +22,11 @@ class TouchExtrasTest {
         val t = TouchTracker().apply { controls = cs }
         t.down(1, fast.cx, fast.cy)
         assertEquals(TouchLayout.ACTION_FAST, t.output().actions)
-        // Não vai pro jogo.
+        // Doesn't go to the game.
         assertEquals(0, t.output().bits)
         t.up(1)
         assertEquals(0, t.output().actions)
-        // Travar: um toque liga, outro desliga.
+        // Lock: one tap turns it on, another turns it off.
         t.config = t.config.copy(modes = mapOf(TouchEdits.key(rewind) to ControlMode(toggle = true)))
         t.down(2, rewind.cx, rewind.cy)
         t.up(2)
@@ -40,7 +40,7 @@ class TouchExtrasTest {
     fun combinadoApertaOsDois() {
         val bits = ICore.BUTTON_A or ICore.BUTTON_B
         val extras = TouchLayout.extras("nes", listOf(bits), w, h, dp)
-        // No NES o "B" é o BUTTON_A e o "A" é o BUTTON_B.
+        // On the NES "B" is BUTTON_A and "A" is BUTTON_B.
         assertEquals("B+A", extras.single().label)
         val t = TouchTracker().apply { controls = TouchLayout.layout("nes", w, h, dp) + extras }
         val c = extras.single()
@@ -56,7 +56,7 @@ class TouchExtrasTest {
         val (strong, _) = AimCurve.shape(0.3f, 0f, 0f, 2f)
         assertEquals(0.3f, linear, 0.001f)
         assertEquals(0.09f, strong, 0.001f)
-        // No fim do curso as duas chegam em 1.
+        // At the end of the travel both reach 1.
         assertEquals(1f, AimCurve.shape(1f, 0f, 0f, 2f).first, 0.001f)
         assertEquals(1.5f, AimPrefs().nextCurve().curve)
         assertEquals(1.25f, AimPrefs().nextVertical().verticalRatio)
@@ -79,7 +79,7 @@ class TouchExtrasTest {
         assertEquals(0.25f, t.output(40).ry, 0.01f)
     }
 
-    /** SharedPreferences em memória. */
+    /** In-memory SharedPreferences. */
     private class Prefs : SharedPreferences {
         val data = HashMap<String, Any>()
         override fun getAll(): Map<String, *> = data
@@ -111,7 +111,7 @@ class TouchExtrasTest {
         val s = TouchSettings(Prefs())
         val moved = mapOf("ROUND:A:16:0" to ControlEdit(dx = 0.1f))
         s.saveEdits("snes", false, moved)
-        // Sem layout próprio, o jogo usa o do console.
+        // Without its own layout, the game uses the console's.
         assertEquals(moved, s.edits("snes", false, "jogo"))
         s.setOwnLayout("snes", "jogo", true)
         val own = mapOf("ROUND:A:16:0" to ControlEdit(dy = 0.2f))

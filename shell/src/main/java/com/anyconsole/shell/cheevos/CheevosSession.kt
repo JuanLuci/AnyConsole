@@ -9,9 +9,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * As conquistas de um jogo aberto: busca os pedidos e avisos do core a cada
- * [POLL_MS], faz os pedidos HTTP no lugar dele e devolve as respostas. Os
- * avisos chegam em [onEvent] na main thread.
+ * The achievements of an open game: fetches the core's requests and notices every
+ * [POLL_MS], makes the HTTP requests on its behalf and returns the responses. The
+ * notices arrive in [onEvent] on the main thread.
  */
 class CheevosSession(private val core: ICore, private val onEvent: (Cheevos.Event) -> Unit) {
 
@@ -19,7 +19,7 @@ class CheevosSession(private val core: ICore, private val onEvent: (Cheevos.Even
     private val net = Executors.newFixedThreadPool(2) { Thread(it, "cheevos-net") }
     private val main = Handler(Looper.getMainLooper())
 
-    /** O core identificou o jogo e está acompanhando as conquistas. */
+    /** The core identified the game and is tracking the achievements. */
     @Volatile
     var active = false
         private set
@@ -55,7 +55,7 @@ class CheevosSession(private val core: ICore, private val onEvent: (Cheevos.Even
         for (e in poll.events) main.post { onEvent(e) }
     }
 
-    /** As conquistas do jogo agora (bloqueia: chamar fora da main thread). */
+    /** The game's achievements right now (blocks: call it off the main thread). */
     fun list(): Cheevos.Achievements? = try {
         Cheevos.parseList(core.getCheevos())
     } catch (e: RemoteException) {
@@ -66,7 +66,7 @@ class CheevosSession(private val core: ICore, private val onEvent: (Cheevos.Even
 
     fun stop() {
         poller.shutdownNow()
-        // Os pedidos já saindo terminam (um desbloqueio a caminho chega no servidor).
+        // Requests already in flight finish (an unlock on its way reaches the server).
         net.shutdown()
     }
 

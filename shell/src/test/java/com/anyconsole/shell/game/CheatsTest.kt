@@ -53,7 +53,7 @@ class CheatsTest {
         assertEquals(1, d.index)
         assertEquals(3, d.count)
         assertEquals(listOf("Disc 1", null, null), d.labels)
-        // Sem rótulos: todos null.
+        // No labels: all null.
         assertEquals(listOf(null, null), Discs.parse("""{"index":0,"count":2}""")!!.labels)
         assertNull(Discs.parse("{}"))
         assertNull(Discs.parse(null))

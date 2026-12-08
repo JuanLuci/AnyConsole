@@ -13,9 +13,9 @@ import com.anyconsole.core.ICore
 import kotlin.math.hypot
 
 /**
- * Controle na tela, por cima do jogo. Multitoque: cada dedo fica com o que
- * pegou ao encostar (ver [TouchTracker]). A cada mudança chama [onChange] com
- * os bits do [ICore] apertados e os dois analógicos.
+ * On-screen controller, over the game. Multitouch: each finger keeps what it
+ * grabbed on touch-down (see [TouchTracker]). On each change it calls [onChange]
+ * with the pressed [ICore] bits and both sticks.
  */
 class TouchControlsView(context: Context) : View(context) {
 
@@ -27,55 +27,55 @@ class TouchControlsView(context: Context) : View(context) {
 
     var onChange: (TouchTracker.Output) -> Unit = {}
 
-    /** O botão de menu foi tocado. */
+    /** The menu button was tapped. */
     var onMenu: () -> Unit = {}
 
-    /** Vibrar ao apertar (ver [TouchSettings]). */
+    /** Vibrate on press (see [TouchSettings]). */
     var haptics = true
 
-    /** Layout editado de um console numa orientação (ver [TouchSettings.edits]). */
+    /** Edited layout of a console in one orientation (see [TouchSettings.edits]). */
     var editsFor: (console: String, portrait: Boolean) -> Map<String, ControlEdit> = { _, _ -> emptyMap() }
 
-    /** Saiu da edição com "Pronto": guardar o layout desta orientação. */
+    /** Left editing with "Done": save this orientation's layout. */
     var onEditDone: (portrait: Boolean, edits: Map<String, ControlEdit>) -> Unit = { _, _ -> }
 
-    /** Textos da barra de edição: diminuir, aumentar, grade, restaurar, pronto. */
+    /** Edit bar labels: shrink, grow, grid, restore, done. */
     var editLabels = listOf("−", "+", "Grade", "Restaurar", "Pronto")
 
-    /** Textos da segunda barra, a do controle escolhido: turbo, travar, mirar, esconder. */
+    /** Labels of the second bar, the selected control's: turbo, lock, aim, hide. */
     var modeLabels = listOf("Turbo", "Travar", "Mirar", "Esconder")
 
-    /** Modos por controle de um console ([TouchSettings.modes]). */
+    /** Per-control modes of a console ([TouchSettings.modes]). */
     var modesFor: (console: String) -> Map<String, ControlMode> = { emptyMap() }
 
-    /** Um modo mudou na edição: guardar já. */
+    /** A mode changed while editing: save right away. */
     var onModesChange: (console: String, modes: Map<String, ControlMode>) -> Unit = { _, _ -> }
 
-    /** Mira e analógicos ([TouchSettings.aim]). */
+    /** Aim and sticks ([TouchSettings.aim]). */
     var aim = AimPrefs()
         set(value) {
             field = value
             tracker.config = config()
         }
 
-    /** Botões combinados de um console ([TouchSettings.extras]). */
+    /** Combo buttons of a console ([TouchSettings.extras]). */
     var extrasFor: (console: String) -> List<Int> = { emptyList() }
 
-    /** Tamanho de todo o controle ([TouchSettings.size]). */
+    /** Size of the whole controller ([TouchSettings.size]). */
     var size = 1f
         set(value) {
             field = value
             relayout()
         }
 
-    /** Botões de ação que valem com este core ([TouchLayout.ACTION_FAST] e [TouchLayout.ACTION_REWIND]). */
+    /** Action buttons that apply with this core ([TouchLayout.ACTION_FAST] and [TouchLayout.ACTION_REWIND]). */
     var actions = 0
         set(value) {
             field = value
             relayout()
         }
 
-    /** Some quando ninguém toca ([TouchSettings.fade]). */
+    /** Fades out when nobody touches it ([TouchSettings.fade]). */
     var fade = false
         set(value) {
             field = value
@@ -83,7 +83,7 @@ class TouchControlsView(context: Context) : View(context) {
             invalidate()
         }
 
-    /** A área livre aponta (Wii, pistola; [TouchSettings.pointer] do console). */
+    /** The free area points (Wii, light gun; the console's [TouchSettings.pointer]). */
     var pointer = false
         set(value) {
             field = value
@@ -92,11 +92,11 @@ class TouchControlsView(context: Context) : View(context) {
 
     private fun config() = aim.config(dp, modes).copy(pointer = pointer)
 
-    /** Modo de edição: arrastar move, a barra no alto muda o tamanho. */
+    /** Edit mode: dragging moves, the bar at the top changes the size. */
     var editing = false
         private set
 
-    /** Layout padrão (sem as mudanças) e as mudanças do usuário. */
+    /** Default layout (without the changes) and the user's changes. */
     private var base: List<TouchLayout.Control> = emptyList()
     private var edits: Map<String, ControlEdit> = emptyMap()
     private var modes: Map<String, ControlMode> = emptyMap()
@@ -107,7 +107,7 @@ class TouchControlsView(context: Context) : View(context) {
     private var dragStart = ControlEdit()
     private val toolbar = ArrayList<RectF>()
     private val modeBar = ArrayList<RectF>()
-    /** Arrastar na edição encaixa numa grade ([GRID_DP]). */
+    /** Dragging while editing snaps to a grid ([GRID_DP]). */
     private var grid = false
     private var lastTouch = 0L
 
@@ -136,7 +136,7 @@ class TouchControlsView(context: Context) : View(context) {
     private val rect = RectF()
 
     init {
-        // O jogo fica embaixo e aparece por trás.
+        // The game sits underneath and shows through.
         setWillNotDraw(false)
     }
 
@@ -144,7 +144,7 @@ class TouchControlsView(context: Context) : View(context) {
 
     private val portrait get() = height > width
 
-    /** Lê de novo layout, modos e combinados (mudaram fora daqui: importar, layout do jogo). */
+    /** Reloads layout, modes and combos (changed elsewhere: import, per-game layout). */
     fun reload() = relayout()
 
     private fun relayout() {
@@ -159,7 +159,7 @@ class TouchControlsView(context: Context) : View(context) {
         tracker.config = config()
         applyEdits()
         update()
-        // Botões novos (acelerar, combinados) aparecem já, sem esperar um toque.
+        // New buttons (fast-forward, combos) show up right away, without waiting for a touch.
         invalidate()
     }
 
@@ -172,7 +172,7 @@ class TouchControlsView(context: Context) : View(context) {
         tracker.height = height.toFloat()
     }
 
-    /** Liga ou desliga um modo do controle escolhido ([modeLabels], na mesma ordem). */
+    /** Turns a mode of the selected control on or off ([modeLabels], in the same order). */
     private fun modeAction(i: Int) {
         val c = controls.firstOrNull { TouchEdits.key(it) == selected } ?: return
         val key = TouchEdits.key(c)
@@ -191,7 +191,7 @@ class TouchControlsView(context: Context) : View(context) {
         invalidate()
     }
 
-    /** Entra no modo de edição (o jogo deve estar pausado). */
+    /** Enters edit mode (the game should be paused). */
     fun startEditing() {
         tracker.clear()
         update()
@@ -201,7 +201,7 @@ class TouchControlsView(context: Context) : View(context) {
         invalidate()
     }
 
-    /** Sai da edição guardando o layout. */
+    /** Leaves editing, saving the layout. */
     fun finishEditing() {
         if (!editing) return
         editing = false
@@ -256,7 +256,7 @@ class TouchControlsView(context: Context) : View(context) {
                 var dx = dragStart.dx + (event.getX(i) - dragX) / width
                 var dy = dragStart.dy + (event.getY(i) - dragY) / height
                 base.firstOrNull { TouchEdits.key(it) == key }?.takeIf { grid }?.let { b ->
-                    // Encaixa o centro na grade da tela.
+                    // Snaps the center to the screen grid.
                     val step = GRID_DP * dp
                     dx = (Math.round((b.cx + dx * width) / step) * step - b.cx) / width
                     dy = (Math.round((b.cy + dy * height) / step) * step - b.cy) / height
@@ -284,7 +284,7 @@ class TouchControlsView(context: Context) : View(context) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = event.actionIndex
                 if (TouchLayout.menuAt(controls, event.getX(i), event.getY(i)) != null) {
-                    // O dedo do menu não vira botão: o tracker nem fica sabendo dele.
+                    // The menu finger doesn't become a button: the tracker never even hears about it.
                     buzz()
                     onMenu()
                     return true
@@ -301,7 +301,7 @@ class TouchControlsView(context: Context) : View(context) {
         return true
     }
 
-    /** Solta tudo, até os botões travados (a tela some ou o jogo pausa). */
+    /** Releases everything, even locked buttons (the screen goes away or the game pauses). */
     fun release() {
         tracker.clear()
         tracker.unlatch()
@@ -310,7 +310,7 @@ class TouchControlsView(context: Context) : View(context) {
 
     private var ticking = false
 
-    /** Mira e turbo mudam sem evento de toque: recalcula a cada quadro da tela enquanto precisar. */
+    /** Aim and turbo change without a touch event: recomputes on every display frame while needed. */
     private val tick = Runnable {
         ticking = false
         update()
@@ -325,7 +325,7 @@ class TouchControlsView(context: Context) : View(context) {
         val nextPressed = tracker.pressedControls()
         val sticksMoving = tracker.activeSticks().isNotEmpty() || state.lx != 0f || state.ly != 0f || state.rx != 0f || state.ry != 0f
         if (next != state) {
-            // Vibra só quando entra botão novo (ou botão C), não quando solta nem no analógico.
+            // Vibrates only when a new button (or C button) comes in, not on release nor on the stick.
             val newBits = next.bits and state.bits.inv() != 0
             val newC = (nextPressed - pressedControls).any { it.bits == 0 }
             if (newBits || newC) buzz()
@@ -338,7 +338,7 @@ class TouchControlsView(context: Context) : View(context) {
         }
     }
 
-    /** Com [fade], ninguém tocou faz [FADE_MS]. */
+    /** With [fade], nobody has touched it for [FADE_MS]. */
     private fun faded() = fade && !editing && SystemClock.uptimeMillis() - lastTouch > FADE_MS
 
     private val fadeTick = Runnable { invalidate() }
@@ -355,7 +355,7 @@ class TouchControlsView(context: Context) : View(context) {
             if (editing && c.kind == TouchLayout.Kind.MENU) continue
             val hide = hidden(c)
             if (hide && !editing) continue
-            // Escondido, na edição: apagado, pra dar pra escolher e mostrar de novo.
+            // Hidden, while editing: dimmed, so it can be selected and shown again.
             val layer = if (hide) canvas.saveLayerAlpha(null, 70) else -1
             drawControl(canvas, c, active)
             if (!hide) drawBadges(canvas, c)
@@ -381,7 +381,7 @@ class TouchControlsView(context: Context) : View(context) {
         stroke.color = old
     }
 
-    /** Marquinhas no canto do botão: T turbo, ● travar, ⌖ mirar. */
+    /** Small marks in the button's corner: T turbo, ● lock, ⌖ aim. */
     private fun drawBadges(canvas: Canvas, c: TouchLayout.Control) {
         val m = modes[TouchEdits.key(c)] ?: return
         val badge = buildString {
@@ -428,7 +428,7 @@ class TouchControlsView(context: Context) : View(context) {
         color = 0xFFFFC107.toInt()
     }
 
-    /** Contorno no controle escolhido e a barra de botões no alto. */
+    /** Outline on the selected control and the button bar at the top. */
     private fun drawEditing(canvas: Canvas) {
         highlight.strokeWidth = 3 * dp
         controls.firstOrNull { TouchEdits.key(it) == selected }?.let { c ->
@@ -451,7 +451,7 @@ class TouchControlsView(context: Context) : View(context) {
         for ((i, label) in editLabels.withIndex()) {
             val r = RectF(x, top, x + widths[i], top + h)
             toolbar += r
-            // Pronto (o último) e a grade ligada acesos.
+            // Done (the last one) and the grid, when on, are lit.
             val lit = i == editLabels.lastIndex || (i == 2 && grid)
             fill.color = if (lit) 0xE6FFC107.toInt() else 0xCC202020.toInt()
             canvas.drawRoundRect(r, h / 2, h / 2, fill)
@@ -463,7 +463,7 @@ class TouchControlsView(context: Context) : View(context) {
             x += widths[i] + gap
         }
 
-        // Segunda barra: os modos do controle escolhido (acesos quando ligados).
+        // Second bar: the selected control's modes (lit when on).
         modeBar.clear()
         val c = controls.firstOrNull { TouchEdits.key(it) == selected } ?: return
         val m = modes[TouchEdits.key(c)] ?: ControlMode()
@@ -476,7 +476,7 @@ class TouchControlsView(context: Context) : View(context) {
         val mw = usable.map { maxOf(text.measureText(modeLabels[it]) + 2 * pad, h) }
         x = (width - mw.sum() - gap * (mw.size - 1)) / 2
         val top2 = top + h + gap
-        // Os índices de [modeBar] são os de [modeLabels]; o que não vale fica com retângulo vazio.
+        // [modeBar]'s indices are [modeLabels]'s; those that don't apply get an empty rectangle.
         repeat(modeLabels.size) { modeBar += RectF() }
         for ((k, i) in usable.withIndex()) {
             val r = RectF(x, top2, x + mw[k], top2 + h)
@@ -492,7 +492,7 @@ class TouchControlsView(context: Context) : View(context) {
         }
     }
 
-    /** Base e alavanca; com dedo, a base vai pra onde ele encostou. */
+    /** Base and knob; with a finger down, the base moves to where it touched. */
     private fun drawStick(canvas: Canvas, c: TouchLayout.Control, s: TouchTracker.ActiveStick?) {
         val bx = s?.ax ?: c.cx
         val by = s?.ay ?: c.cy
@@ -511,7 +511,7 @@ class TouchControlsView(context: Context) : View(context) {
         }
     }
 
-    /** Círculo com três traços (≡). */
+    /** Circle with three lines (≡). */
     private fun drawMenu(canvas: Canvas, c: TouchLayout.Control) {
         fill.color = 0x26FFFFFF
         canvas.drawCircle(c.cx, c.cy, c.r, fill)
@@ -527,9 +527,9 @@ class TouchControlsView(context: Context) : View(context) {
     }
 
     private companion object {
-        /** Passo da grade da edição. */
+        /** Grid step while editing. */
         const val GRID_DP = 16f
-        /** Sem toque por isso, com [fade], o controle some. */
+        /** With no touch for this long, with [fade], the controller fades out. */
         const val FADE_MS = 4000L
     }
 
@@ -537,7 +537,7 @@ class TouchControlsView(context: Context) : View(context) {
         fill.color = 0x1AFFFFFF
         canvas.drawCircle(c.cx, c.cy, c.r, fill)
         canvas.drawCircle(c.cx, c.cy, c.r, stroke)
-        // Uma seta por direção, acesa quando apertada.
+        // One arrow per direction, lit when pressed.
         val dirs = listOf(
             ICore.BUTTON_UP to (0f to -1f),
             ICore.BUTTON_DOWN to (0f to 1f),

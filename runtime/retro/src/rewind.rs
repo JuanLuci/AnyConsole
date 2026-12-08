@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: MIT
-//! Voltar no tempo: uma fita com os estados recentes do jogo.
+//! Rewind: a tape with the game's recent states.
 //!
-//! Guardar o estado inteiro a cada frame não cabe (300 KB de um SNES são 18
-//! MB por segundo). Como de um frame pro outro quase toda a memória fica
-//! igual, a fita guarda o último estado inteiro e, pra trás, só a diferença
-//! de cada um pro seguinte: o XOR dos dois, com as sequências de zeros
-//! contadas em vez de escritas. Voltar um passo aplica a diferença no estado
-//! atual e tira ela da fita. Quando a fita passa do orçamento, as diferenças
-//! mais antigas saem. É o esquema do RetroArch.
+//! Storing the whole state every frame doesn't fit (300 KB of a SNES is 18
+//! MB per second). Since almost all memory stays the same from one frame to
+//! the next, the tape keeps the last state whole and, going back, only the
+//! difference from each one to the next: the XOR of the two, with runs of zeros
+//! counted instead of written. Stepping back applies the difference to the
+//! current state and removes it from the tape. When the tape goes over budget,
+//! the oldest differences are dropped. It's RetroArch's scheme.
 
 use std::collections::VecDeque;
 
-/// De quantos em quantos frames guardar, pelo tamanho do estado: estado
-/// grande custa mais pra serializar e comparar. None: grande demais (PS2,
-/// GameCube), a fita fica desligada.
+/// Every how many frames to store, by state size: a large state costs more
+/// to serialize and compare. None: too large (PS2, GameCube), the tape stays
+/// off.
 pub fn interval_for(size: usize) -> Option<u32> {
     match size {
         0 => None,
@@ -25,9 +25,9 @@ pub fn interval_for(size: usize) -> Option<u32> {
 }
 
 pub struct Rewind {
-    /// O último estado guardado, inteiro.
+    /// The last stored state, whole.
     current: Vec<u8>,
-    /// Cada uma refaz o estado anterior a partir do seguinte; a mais nova no fim.
+    /// Each one rebuilds the previous state from the next; the newest at the end.
     deltas: VecDeque<Vec<u8>>,
     bytes: usize,
     budget: usize,
@@ -38,7 +38,7 @@ impl Rewind {
         Rewind { current: Vec::new(), deltas: VecDeque::new(), bytes: 0, budget }
     }
 
-    /// Passos que dá pra voltar.
+    /// Steps that can be rewound.
     pub fn len(&self) -> usize {
         self.deltas.len()
     }
@@ -47,19 +47,19 @@ impl Rewind {
         self.deltas.is_empty()
     }
 
-    /// Bytes das diferenças guardadas.
+    /// Bytes of the stored differences.
     pub fn bytes(&self) -> usize {
         self.bytes
     }
 
-    /// Esvazia a fita (jogo novo).
+    /// Empties the tape (new game).
     pub fn clear(&mut self) {
         self.current.clear();
         self.deltas.clear();
         self.bytes = 0;
     }
 
-    /// Guarda um estado novo (o do frame que acabou de rodar).
+    /// Stores a new state (the one from the frame that just ran).
     pub fn push(&mut self, state: &[u8]) {
         if !self.current.is_empty() && self.current.len() == state.len() {
             let delta = encode(&self.current, state);
@@ -72,7 +72,7 @@ impl Rewind {
                 }
             }
         } else {
-            // Primeiro estado, ou o core mudou de tamanho: a fita recomeça.
+            // First state, or the core changed size: the tape starts over.
             self.deltas.clear();
             self.bytes = 0;
         }
@@ -80,7 +80,7 @@ impl Rewind {
         self.current.extend_from_slice(state);
     }
 
-    /// Volta um passo: o estado anterior, pra carregar no core. None no começo da fita.
+    /// Steps back once: the previous state, to load into the core. None at the start of the tape.
     pub fn step_back(&mut self) -> Option<&[u8]> {
         let delta = self.deltas.pop_back()?;
         self.bytes -= delta.len();
@@ -89,10 +89,10 @@ impl Rewind {
     }
 }
 
-/// Diferença de `a` pra `b` (mesmo tamanho): sequência de (zeros, n, n bytes
-/// do XOR), com os números em varint. Aplicada em `b`, dá `a`.
+/// Difference from `a` to `b` (same size): a sequence of (zeros, n, n bytes
+/// of XOR), with the numbers as varints. Applied to `b`, it gives `a`.
 fn encode(a: &[u8], b: &[u8]) -> Vec<u8> {
-    /// Iguais seguidos que ainda entram no literal: cada token custa uns bytes.
+    /// Consecutive equal bytes that still go into the literal: each token costs a few bytes.
     const GAP: usize = 8;
     let mut out = Vec::new();
     let n = a.len().min(b.len());
@@ -106,7 +106,7 @@ fn encode(a: &[u8], b: &[u8]) -> Vec<u8> {
             break;
         }
         let lit = i;
-        // Fim do último byte diferente (exclusivo).
+        // End of the last differing byte (exclusive).
         let mut end = i;
         while i < n {
             if a[i] != b[i] {
@@ -126,7 +126,7 @@ fn encode(a: &[u8], b: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Aplica uma diferença de [encode] (XOR no lugar).
+/// Applies a difference from [encode] (XOR in place).
 fn apply(state: &mut [u8], delta: &[u8]) {
     let (mut pos, mut d) = (0usize, 0usize);
     while d < delta.len() {
@@ -185,7 +185,7 @@ mod tests {
         let mut x = b.clone();
         apply(&mut x, &d);
         assert_eq!(x, a);
-        // Iguais: diferença vazia.
+        // Equal: empty difference.
         assert!(encode(&a, &a).is_empty());
     }
 

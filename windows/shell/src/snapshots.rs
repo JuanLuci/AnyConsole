@@ -1,6 +1,6 @@
-//! Telas renderizadas sem janela (iced_test), pra conferir o layout:
-//! `cargo test -- --ignored snapshots` grava PNGs em `target/snapshots`
-//! (com `ICED_TEST_BACKEND=tiny-skia` não precisa de GPU).
+//! Screens rendered without a window (iced_test), to check the layout:
+//! `cargo test -- --ignored snapshots` writes PNGs to `target/snapshots`
+//! (with `ICED_TEST_BACKEND=tiny-skia` no GPU is needed).
 
 use std::time::Duration;
 
@@ -24,7 +24,7 @@ fn shoot(app: &App, name: &str) {
     assert!(snap.matches_image(dir.join(format!("{name}.png"))).expect("png"));
 }
 
-/// Animações já terminadas (o app "abriu" há um tempo).
+/// Animations already finished (the app "opened" a while ago).
 fn settle(app: &mut App) {
     app.now += Duration::from_secs(5);
 }
@@ -36,7 +36,7 @@ fn snapshots() {
     settle(&mut app);
     shoot(&app, "library");
 
-    // Teclado: foco no Jogar, depois num tile da segunda fileira.
+    // Keyboard: focus on Play, then on a tile in the second row.
     app.cursor = Some(Target::Play);
     shoot(&app, "library-play");
     app.cursor = Some(Target::Tile(app.rows()[1].1[0].path.clone()));
@@ -46,7 +46,7 @@ fn snapshots() {
     app.toast = None;
     app.cursor = None;
 
-    // Cross-fade no meio.
+    // Cross-fade halfway.
     app.hero_prev = Some(app.library.games[0].path.clone());
     app.selected = Some(app.library.games[3].path.clone());
     app.hero_at = app.now - Duration::from_millis(110);
@@ -64,7 +64,7 @@ fn snapshots() {
     app.screen = Screen::Theme;
     shoot(&app, "theme");
 
-    // Paleta do usuário em uso, com o editor aberto em cima dela.
+    // User palette in use, with the editor open on top of it.
     let mine = app.store.put(Palette { id: String::new(), name: "Minha paleta 1".into(), ..theme::presets()[3].clone() });
     app.colors = theme::derive(&app.store.active);
     app.cursor = Some(Target::Palette(mine.id.clone()));
@@ -95,7 +95,7 @@ fn snapshots() {
     empty.cores.clear();
     shoot(&empty, "no-cores");
 
-    // Menu do jogo, com a fileira de slots aberta (um ocupado, um pedindo confirmação).
+    // Game menu, with the slots row open (one occupied, one asking for confirmation).
     let mut game = testing::app("graphite", true);
     running(&mut game, true);
     settle(&mut game);

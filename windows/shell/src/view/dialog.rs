@@ -1,4 +1,4 @@
-//! Diálogos: detalhes do jogo e confirmação de excluir paleta.
+//! Dialogs: game details and palette delete confirmation.
 
 use iced::widget::{Space, button, column, container, row};
 use iced::{Alignment, Length};

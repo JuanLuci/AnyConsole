@@ -1,4 +1,4 @@
-//! Cores: os conhecidos, instalados ou não, e onde pôr as DLLs.
+//! Cores: the known ones, installed or not, and where to put the DLLs.
 
 use iced::widget::{Space, column, container, row, scrollable};
 use iced::{Alignment, Length};
@@ -23,7 +23,7 @@ pub fn view(app: &App) -> El<'_> {
     ]
     .spacing(8)
     .padding(page_padding());
-    // Instalados primeiro, na ordem da tabela.
+    // Installed first, in table order.
     for spec in app.core_order() {
         let installed = app.cores.iter().find(|k| k.file == spec.file);
         let mut consoles: Vec<&str> = Vec::new();
@@ -47,7 +47,7 @@ pub fn view(app: &App) -> El<'_> {
             .align_y(Alignment::Center)
             .into(),
             None if app.installing.contains(&spec.file) => label("Baixando…", size::LABEL, BOLD, c.text_secondary).into(),
-            // Baixa a DLL do buildbot do libretro pra pasta do usuário (ver store.rs).
+            // Downloads the DLL from the libretro buildbot into the user's folder (see store.rs).
             None => action(app, Target::InstallCore(spec.file), Some(Icon::Add), "Baixar", Kind::Primary),
         };
         col = col.push(

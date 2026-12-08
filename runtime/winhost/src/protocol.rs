@@ -1,60 +1,60 @@
 // SPDX-License-Identifier: MIT
-//! Protocolo de controle entre o shell e o `anyconsole-corehost.exe`.
+//! Control protocol between the shell and `anyconsole-corehost.exe`.
 //!
-//! # Processo
+//! # Process
 //!
-//! O shell cria o canal de input ([`anyconsole_ipc::Channel`]) e a região de
-//! frames ([`anyconsole_ipc::frame::SharedFrames`]), duplica os handles como
-//! herdáveis e sobe o corehost:
+//! The shell creates the input channel ([`anyconsole_ipc::Channel`]) and the
+//! frame region ([`anyconsole_ipc::frame::SharedFrames`]), duplicates the handles
+//! as inheritable and starts the corehost:
 //!
 //! ```text
 //! anyconsole-corehost.exe --core <dll> [--input-handle <n>] [--frame-handle <n>]
-//!                         [--frame-event <n>] [--save-dir <pasta>] [--system-dir <pasta>]
+//!                         [--frame-event <n>] [--save-dir <dir>] [--system-dir <dir>]
 //!                         [--no-audio]
-//! anyconsole-corehost.exe --audio-probe     (abre o WASAPI sem tocar nada e sai)
+//! anyconsole-corehost.exe --audio-probe     (opens WASAPI without playing anything and exits)
 //! ```
 //!
-//! Os handles vão em decimal (ou hex com `0x`). Sem `--input-handle`, o core
-//! vê o controle solto; sem `--frame-handle`, os frames são descartados.
-//! `--frame-event` é um evento de reset automático
-//! ([`anyconsole_ipc::shm::Event`], só com `EVENT_MODIFY_STATE`) que o core
-//! sinaliza a cada frame publicado na região: o shell espera nele em vez de
-//! consultar a região. Vários frames antes da espera viram um sinal só, então
-//! o shell lê sempre o mais recente.
+//! Handles are given in decimal (or hex with `0x`). Without `--input-handle`, the
+//! core sees an idle controller; without `--frame-handle`, frames are discarded.
+//! `--frame-event` is an auto-reset event
+//! ([`anyconsole_ipc::shm::Event`], with `EVENT_MODIFY_STATE` only) that the core
+//! signals for every frame published to the region: the shell waits on it instead
+//! of polling the region. Several frames before the wait turn into a single signal,
+//! so the shell always reads the most recent one.
 //!
-//! # Linhas
+//! # Lines
 //!
-//! O shell escreve um comando por linha no stdin do corehost (UTF-8, `\n`); o
-//! corehost responde cada comando com exatamente uma linha no stdout, que
-//! começa com `ok` ou `err <mensagem>`. Logs vão pro stderr. Fechar o stdin
-//! (ou o shell morrer) equivale a `quit`. Argumentos de caminho vão até o fim
-//! da linha (podem ter espaço).
+//! The shell writes one command per line to the corehost's stdin (UTF-8, `\n`);
+//! the corehost answers each command with exactly one line on stdout, which
+//! starts with `ok` or `err <message>`. Logs go to stderr. Closing stdin
+//! (or the shell dying) is the same as `quit`. Path arguments run to the end
+//! of the line (they can contain spaces).
 //!
-//! | Comando | Resposta | O que faz |
+//! | Command | Reply | What it does |
 //! |---|---|---|
-//! | `option <chave> <valor>` | `ok` | Opção da sessão (o `ICore.setOption` do Android): variável do core (ex.: `mgba_skip_bios ON`) ou do contrato (`anyconsole.audio off`). Antes do `load` vale já na carga do jogo; depois, o core vê a mudança no próximo frame (GET_VARIABLE_UPDATE). Valor fora da lista do core: fica o padrão dele. |
-//! | `load <rom>` | `ok core=<nome> version=<v> width=<w> height=<h> max_width=<w> max_height=<h> fps=<f> rate=<hz> render=<software/opengl>` | Carrega a ROM. A emulação fica **pausada**. `render=opengl`: o core desenha por OpenGL (`hw.rs`) e o frame chega à região já lido de volta, no mesmo formato. |
-//! | `resume` | `ok` | Roda em tempo real (no ritmo do áudio ou, com `--no-audio`, do timer no fps do core). |
-//! | `pause` | `ok frame=<n>` | Pausa e grava o SRAM. |
-//! | `step <n>` | `ok frame=<n>` | Só pausado: roda `n` frames o mais rápido possível e responde com o total de frames rodados. O frame `n` já está na região de frames quando a resposta chega. |
-//! | `save-state <arquivo>` | `ok bytes=<n>` | Grava o save state (gravação atômica). |
-//! | `load-state <arquivo>` | `ok` | Carrega um save state. |
-//! | `save-sram` | `ok` ou `ok sram=none` | Grava o save de bateria agora. |
+//! | `option <key> <value>` | `ok` | Session option (Android's `ICore.setOption`): a core variable (e.g. `mgba_skip_bios ON`) or a contract one (`anyconsole.audio off`). Before `load` it already applies when the game loads; after that, the core sees the change on the next frame (GET_VARIABLE_UPDATE). A value not in the core's list: the core's default stays. |
+//! | `load <rom>` | `ok core=<name> version=<v> width=<w> height=<h> max_width=<w> max_height=<h> fps=<f> rate=<hz> render=<software/opengl>` | Loads the ROM. Emulation stays **paused**. `render=opengl`: the core draws with OpenGL (`hw.rs`) and the frame reaches the region already read back, in the same format. |
+//! | `resume` | `ok` | Runs in real time (paced by audio or, with `--no-audio`, by a timer at the core's fps). |
+//! | `pause` | `ok frame=<n>` | Pauses and writes the SRAM. |
+//! | `step <n>` | `ok frame=<n>` | Paused only: runs `n` frames as fast as possible and replies with the total frames run. Frame `n` is already in the frame region when the reply arrives. |
+//! | `save-state <file>` | `ok bytes=<n>` | Writes the save state (atomic write). |
+//! | `load-state <file>` | `ok` | Loads a save state. |
+//! | `save-sram` | `ok` or `ok sram=none` | Writes the battery save now. |
 //! | `reset` | `ok` | `retro_reset`. |
 //! | `status` | `ok frame=<n> running=<0/1> loaded=<0/1>` | |
-//! | `quit` | `ok` | Grava o SRAM, descarrega o jogo e sai com código 0. |
+//! | `quit` | `ok` | Writes the SRAM, unloads the game and exits with code 0. |
 //!
-//! Valores de `core=` e `version=` trocam espaço por `_`.
+//! Values of `core=` and `version=` have spaces replaced by `_`.
 //!
-//! O número de frame conta os `retro_run` desde o `load`, começando em 1, e
-//! vai junto de cada frame na região de frames ([`anyconsole_ipc::frame::FrameMeta`]).
+//! The frame number counts the `retro_run` calls since `load`, starting at 1, and
+//! goes along with each frame in the frame region ([`anyconsole_ipc::frame::FrameMeta`]).
 //!
-//! Input escrito no canal entre dois `step` vale a partir do próximo frame.
+//! Input written to the channel between two `step`s applies from the next frame on.
 
-/// Um comando já separado em nome e argumento.
+/// A command already split into name and argument.
 #[derive(Debug, PartialEq)]
 pub enum Command<'a> {
-    /// Chave e valor (o valor vai até o fim da linha).
+    /// Key and value (the value runs to the end of the line).
     Option(&'a str, &'a str),
     Load(&'a str),
     Resume,
@@ -98,12 +98,12 @@ pub fn parse(line: &str) -> Result<Command<'_>, String> {
     })
 }
 
-/// Lê `chave=valor` de uma resposta `ok ...`.
+/// Reads `key=value` from an `ok ...` reply.
 pub fn field<'a>(reply: &'a str, key: &str) -> Option<&'a str> {
     reply.split(' ').skip(1).find_map(|kv| kv.strip_prefix(key)?.strip_prefix('='))
 }
 
-/// Número de handle da linha de comando: decimal ou hex com `0x`.
+/// Handle number from the command line: decimal or hex with `0x`.
 pub fn parse_handle(s: &str) -> Result<isize, String> {
     let v = match s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
         Some(hex) => isize::from_str_radix(hex, 16),

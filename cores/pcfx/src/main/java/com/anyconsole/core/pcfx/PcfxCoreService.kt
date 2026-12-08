@@ -4,11 +4,11 @@ package com.anyconsole.core.pcfx
 import com.anyconsole.retro.LibretroCoreService
 import java.io.File
 
-/** PC-FX pelo Beetle PC-FX (libretro). Precisa da BIOS do PC-FX (pcfx.rom). */
+/** PC-FX through Beetle PC-FX (libretro). Needs the PC-FX BIOS (pcfx.rom). */
 class PcfxCoreService : LibretroCoreService() {
     override val coreLibrary = "libmednafen_pcfx_libretro.so"
 
-    // Sem BIOS o core só recusa o jogo, sem dizer por quê.
+    // Without the BIOS the core just rejects the game, without saying why.
     override fun prepareSystem() {
         super.prepareSystem()
         val bios = File(systemDir, "pcfx.rom")

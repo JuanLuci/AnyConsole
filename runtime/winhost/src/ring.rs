@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
-//! Cópia de `runtime/retro/src/ring.rs`, que outra frente está mexendo agora.
-//! TODO: unificar quando o adaptador Android e o do Windows dividirem a
-//! sessão libretro (provavelmente num crate comum).
+//! Copy of `runtime/retro/src/ring.rs`, which another workstream is changing right now.
+//! TODO: unify when the Android and Windows adapters share the libretro
+//! session (probably in a common crate).
 //!
-//! Fila circular de amostras com um produtor (thread de emulação) e um
-//! consumidor (thread de tempo real do áudio). Sem lock nem alocação do
-//! lado do consumidor, que não pode bloquear.
+//! Circular sample queue with one producer (emulation thread) and one
+//! consumer (real-time audio thread). No locks or allocation on the
+//! consumer side, which must not block.
 
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicUsize, Ordering::*};
@@ -13,18 +13,18 @@ use core::sync::atomic::{AtomicUsize, Ordering::*};
 pub struct Ring {
     buf: Box<[UnsafeCell<i16>]>,
     mask: usize,
-    /// Total de amostras já escritas (só o produtor altera).
+    /// Total samples written so far (only the producer changes it).
     head: AtomicUsize,
-    /// Total de amostras já lidas (só o consumidor altera).
+    /// Total samples read so far (only the consumer changes it).
     tail: AtomicUsize,
 }
 
-// SAFETY: produtor e consumidor tocam em posições disjuntas do buffer; a
-// posse de cada posição passa de um pro outro pelos contadores atômicos.
+// SAFETY: producer and consumer touch disjoint positions of the buffer;
+// ownership of each position passes from one to the other via the atomic counters.
 unsafe impl Sync for Ring {}
 
 impl Ring {
-    /// `capacity` em amostras, arredondada pra potência de 2.
+    /// `capacity` in samples, rounded up to a power of 2.
     pub fn new(capacity: usize) -> Ring {
         let size = capacity.next_power_of_two().max(2);
         Ring {
@@ -39,30 +39,30 @@ impl Ring {
         self.mask + 1
     }
 
-    /// Amostras esperando pra tocar.
+    /// Samples waiting to be played.
     pub fn len(&self) -> usize {
         self.head.load(Acquire).wrapping_sub(self.tail.load(Acquire))
     }
 
-    /// Produtor: escreve o que couber e devolve quantas amostras entraram.
+    /// Producer: writes whatever fits and returns how many samples went in.
     pub fn push(&self, data: &[i16]) -> usize {
         let head = self.head.load(Relaxed);
         let free = self.capacity() - head.wrapping_sub(self.tail.load(Acquire));
         let n = data.len().min(free);
         for (i, &s) in data[..n].iter().enumerate() {
-            // SAFETY: posição livre: o consumidor não lê além de `head`.
+            // SAFETY: free position: the consumer doesn't read past `head`.
             unsafe { *self.buf[(head + i) & self.mask].get() = s };
         }
         self.head.store(head.wrapping_add(n), Release);
         n
     }
 
-    /// Consumidor: lê o que houver e devolve quantas amostras saíram.
+    /// Consumer: reads whatever is there and returns how many samples came out.
     pub fn pop(&self, out: &mut [i16]) -> usize {
         let tail = self.tail.load(Relaxed);
         let n = out.len().min(self.head.load(Acquire).wrapping_sub(tail));
         for (i, o) in out[..n].iter_mut().enumerate() {
-            // SAFETY: posição publicada pelo produtor e ainda não liberada.
+            // SAFETY: position published by the producer and not yet released.
             *o = unsafe { *self.buf[(tail + i) & self.mask].get() };
         }
         self.tail.store(tail.wrapping_add(n), Release);

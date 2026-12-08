@@ -1,35 +1,35 @@
-# ARMSX2 (plugin libretro)
+# ARMSX2 (libretro plugin)
 
-Plugin do AnyConsole pra PS2, usando o core libretro do
-[ARMSX2](https://github.com/ARMSX2/ARMSX2) (`armsx2_libretro`, um fork do
-PCSX2 feito pra ARM, com recompiladores arm64 nativos e correções pra GPU de
-celular) através do [`libretro-host`](../../libretro-host).
+AnyConsole plugin for PS2, using the
+[ARMSX2](https://github.com/ARMSX2/ARMSX2) libretro core (`armsx2_libretro`, a fork of
+PCSX2 made for ARM, with native arm64 recompilers and fixes for phone
+GPUs) through [`libretro-host`](../../libretro-host).
 
-- Só Vulkan: o core usa o Vulkan do adaptador (`runtime/retro/src/hwvk.rs`)
-  pela interface de negociação do libretro.
-- Precisa da BIOS do PS2 do usuário em `pcsx2/bios` na pasta de sistema.
-- A pasta `resources` do ARMSX2 (shaders, `GameIndex.yaml`, fontes) vem no APK
-  e é copiada pra `pcsx2/resources` antes do primeiro jogo.
+- Vulkan only: the core uses the adapter's Vulkan (`runtime/retro/src/hwvk.rs`)
+  through the libretro negotiation interface.
+- Needs the user's PS2 BIOS in `pcsx2/bios` in the system folder.
+- ARMSX2's `resources` folder (shaders, `GameIndex.yaml`, fonts) comes in the APK
+  and is copied to `pcsx2/resources` before the first game.
 
-**Ainda não rodou num aparelho.** O próprio ARMSX2 marca o core libretro como experimental.
+**Not yet run on a device.** ARMSX2 itself marks the libretro core as experimental.
 
-## Licenças
+## Licenses
 
-- O código deste módulo (Kotlin, manifesto, scripts) é MIT, ver [LICENSE](LICENSE).
-- O ARMSX2 é de seus autores (equipe do PCSX2 e do ARMSX2), sob a **GNU General Public License 3.0**
-  (GPL-3.0). O APK distribui o `libarmsx2_libretro.so` e a pasta `resources`, compilados sem
-  modificações de <https://github.com/ARMSX2/ARMSX2> no commit `7bca8f4e6487115fb4305c0cb93794537a909382`
-  (fixado em `build-core.ps1`, com a receita Android do `.gitlab-ci.yml` do próprio ARMSX2).
-  Quem distribuir o APK precisa oferecer o código-fonte correspondente (esse endereço e commit) e
-  manter este aviso.
-- O core roda em outro processo e fala com o shell só pelo contrato AIDL; o
-  shell não é obra derivada do ARMSX2.
+- The code in this module (Kotlin, manifest, scripts) is MIT, see [LICENSE](LICENSE).
+- ARMSX2 belongs to its authors (the PCSX2 and ARMSX2 teams), under the **GNU General Public License 3.0**
+  (GPL-3.0). The APK ships `libarmsx2_libretro.so` and the `resources` folder, built without
+  modifications from <https://github.com/ARMSX2/ARMSX2> at commit `7bca8f4e6487115fb4305c0cb93794537a909382`
+  (pinned in `build-core.ps1`, with the Android recipe from ARMSX2's own `.gitlab-ci.yml`).
+  Anyone distributing the APK must offer the corresponding source code (that address and commit) and
+  keep this notice.
+- The core runs in a separate process and talks to the shell only through the AIDL contract; the
+  shell is not a derivative work of ARMSX2.
 
-## Compilar
+## Building
 
-Build grande (dependências do zero, depois o PCSX2): roda no CI do GitHub, no
-Linux, e o `.so` sai no artefato `core-armsx2` do workflow Android. Fora do
-CI: Linux, git, CMake, Ninja, o Android NDK 29.0 e PowerShell 7.
+Large build (dependencies from scratch, then PCSX2): runs on GitHub CI, on
+Linux, and the `.so` comes out in the `core-armsx2` artifact of the Android workflow. Outside
+CI: Linux, git, CMake, Ninja, Android NDK 29.0 and PowerShell 7.
 
 ```powershell
 pwsh -File cores/armsx2/build-core.ps1 -Jobs 4

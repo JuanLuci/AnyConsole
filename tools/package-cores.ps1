@@ -1,13 +1,13 @@
-# Pacotes de core pra versão GitHub do Android: um .zip por plugin + catalog.json.
+# Core packages for the GitHub build of Android: one .zip per plugin + catalog.json.
 #
-# Cada pacote sai do próprio plugin (cores/<nome>), sem dado repetido:
-#   core.json   console, extensões, opções e variáveis do AndroidManifest.xml
-#   lib/        o .so do core (src/main/jniLibs/arm64-v8a, que o build-core.ps1 gera)
-#   system/     src/main/assets/system, se houver (fontes e tabelas, não BIOS)
-#   README.md   a licença do core e onde está o código-fonte
+# Each package comes from the plugin itself (cores/<name>), with no repeated data:
+#   core.json   console, extensions, options and variables from AndroidManifest.xml
+#   lib/        the core's .so (src/main/jniLibs/arm64-v8a, which build-core.ps1 generates)
+#   system/     src/main/assets/system, if present (fonts and tables, not BIOS)
+#   README.md   the core's license and where the source code is
 #
-# O app baixa o catalog.json e os .zip do mesmo lugar (ver CoreStore.catalogUrl)
-# e confere o SHA-256 de cada pacote.
+# The app downloads catalog.json and the .zip files from the same place (see
+# CoreStore.catalogUrl) and checks the SHA-256 of each package.
 #
 #   pwsh tools/package-cores.ps1 -Out out/cores [-Only mgba,dolphin]
 param(
@@ -15,7 +15,7 @@ param(
     [string[]]$Only = @()
 )
 $ErrorActionPreference = "Stop"
-# Com -File, "-Only a,b" chega como um texto só.
+# With -File, "-Only a,b" arrives as a single string.
 $Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -70,21 +70,22 @@ foreach ($dir in Get-ChildItem $cores -Directory | Sort-Object Name) {
     }
     if ($services.Count -eq 0) { Write-Host "sem serviço: $id"; continue }
 
-    # Versão: a do plugin + o começo do hash do .so (core recompilado = versão nova).
+    # Version: the plugin's + the start of the .so hash (rebuilt core = new version).
     $gradle = Get-Content -Raw (Join-Path $dir.FullName "build.gradle.kts")
     $base = if ($gradle -match 'versionName\s*=\s*"([^"]+)"') { $Matches[1] } else { "0" }
     $libSha = Sha256 $lib.FullName
     $version = "$base+$($libSha.Substring(0, 8))"
 
-    # Licença e fonte, do README (seção Licenças), só pra mostrar na loja.
+    # License and source, from the README (Licenses section), only to show in the store.
     $readme = Join-Path $dir.FullName "README.md"
     $license = ""
     $source = ""
     if (Test-Path $readme) {
         $text = Get-Content -Raw -Encoding UTF8 $readme
         $sec = if ($text -match '(?s)## Licen\S*\s*(.*?)(\n## |\z)') { $Matches[1] } else { "" }
-        # (o "." no lugar do "ó": o PowerShell 5 lê este script como ANSI)
-        $lines = $sec -split '\n' | Where-Object { $_ -notmatch 'deste m.dulo' }
+        # Skips the line about this module's own license (older READMEs say "deste módulo";
+        # the "." instead of "ó" is there because PowerShell 5 reads this script as ANSI)
+        $lines = $sec -split '\n' | Where-Object { $_ -notmatch 'this module|deste m.dulo' }
         if (($lines -join "`n") -match '\*\*([^*]+)\*\*') { $license = ($Matches[1] -replace '\s+', ' ').Trim() }
         if ($text -match '(https://github\.com/[\w.-]+/[\w.-]+)') { $source = $Matches[1] }
     }

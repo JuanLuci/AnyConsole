@@ -12,21 +12,21 @@ import java.net.URL
 import java.security.MessageDigest
 
 /**
- * Cores baixados pela versão GitHub: rodam no serviço de core do próprio app
- * (`RuntimeCoreService`, processo `:core`), sem APK extra. A versão da Play
- * não baixa código (política da loja) e usa os plugins APK.
+ * Cores downloaded by the GitHub build: they run in the app's own core service
+ * (`RuntimeCoreService`, process `:core`), with no extra APK. The Play build
+ * doesn't download code (store policy) and uses the APK plugins.
  *
- * Pastas, dentro dos arquivos do app:
- * - `cores/<id>/`: o pacote (core.json, lib/, system/);
- * - `system/`: BIOS e arquivos de sistema, uma pasta pra todos os cores;
- * - `saves/<id>/`: saves de bateria e dados do core.
+ * Folders, inside the app's files:
+ * - `cores/<id>/`: the package (core.json, lib/, system/);
+ * - `system/`: BIOS and system files, one folder for all cores;
+ * - `saves/<id>/`: battery saves and core data.
  */
 object CoreStore {
 
-    /** A versão GitHub baixa e roda cores; a da Play não. */
+    /** The GitHub build downloads and runs cores; the Play one doesn't. */
     val enabled: Boolean get() = BuildConfig.RUNTIME_CORES
 
-    /** Onde fica o catálogo (os pacotes ficam ao lado). */
+    /** Where the catalog lives (the packages sit next to it). */
     val catalogUrl: String get() = BuildConfig.CORE_CATALOG_URL
 
     const val RUNTIME_SERVICE = "com.anyconsole.shell.runtime.RuntimeCoreService"
@@ -38,7 +38,7 @@ object CoreStore {
     fun installed(context: Context): List<CoreManifest> =
         if (enabled) CorePackage.installed(coresDir(context)) else emptyList()
 
-    /** Os cores baixados como [CoreInfo], um por console. */
+    /** The downloaded cores as [CoreInfo], one per console. */
     fun coreInfos(context: Context): List<CoreInfo> = installed(context).flatMap { infos(context.packageName, it) }
 
     internal fun infos(packageName: String, m: CoreManifest): List<CoreInfo> = m.services.map { s ->
@@ -56,8 +56,8 @@ object CoreStore {
     fun fetchCatalog(url: String = catalogUrl): CoreCatalog = CoreCatalog.parse(String(download(url) { _, _ -> }))
 
     /**
-     * Baixa o pacote, confere o SHA-256 do catálogo e instala. [progress]
-     * recebe (baixado, total); total é -1 se o servidor não disser.
+     * Downloads the package, checks the catalog's SHA-256 and installs it. [progress]
+     * receives (downloaded, total); total is -1 if the server doesn't say.
      */
     fun install(
         context: Context,
@@ -81,7 +81,7 @@ object CoreStore {
 
     fun remove(context: Context, id: String) = CorePackage.remove(coresDir(context), id)
 
-    /** Baixa pra [out] conferindo o hash; arquivo errado é apagado. */
+    /** Downloads to [out] checking the hash; a wrong file is deleted. */
     fun downloadTo(url: String, out: File, sha256: String, expectedSize: Long, progress: (Long, Long) -> Unit) {
         val digest = MessageDigest.getInstance("SHA-256")
         open(url).use { (input, length) ->
@@ -110,7 +110,7 @@ object CoreStore {
         input.readBytes().also { progress(it.size.toLong(), it.size.toLong()) }
     }
 
-    /** Resposta HTTP de erro (404: o catálogo ainda não foi publicado). */
+    /** HTTP error response (404: the catalog hasn't been published yet). */
     class HttpError(val code: Int, url: String) : IOException("HTTP $code em $url")
 
     private class Opened(val input: java.io.InputStream, val length: Long, val close: () -> Unit) : AutoCloseable {

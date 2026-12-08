@@ -37,7 +37,7 @@ dependencies {
     implementation(project(":libretro-host"))
 }
 
-// O libmupen64plus_next_gles3_libretro.so não é versionado: sai do build-core.ps1 (build do buildbot do libretro).
+// libmupen64plus_next_gles3_libretro.so is not checked in: it comes from build-core.ps1 (libretro buildbot's build).
 val coreSo = file("src/main/jniLibs/arm64-v8a/libmupen64plus_next_gles3_libretro.so")
 tasks.named("preBuild") {
     doFirst {

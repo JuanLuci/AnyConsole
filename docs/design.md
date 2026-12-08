@@ -1,201 +1,201 @@
-# AnyConsole — design do shell
+# AnyConsole — shell design
 
-Direção escolhida pelo Juan em 05/12/2026: **"Destaque"**, um layout limpo, em paisagem, pensado primeiro pra controle e funcionando bem no toque.
-Antes dele foram descartadas três direções mais conceituais (Phosphor, Label, Archive), por serem "viajadas" demais.
+Direction chosen by Juan on 2026-12-05: **"Spotlight"** ("Destaque"), a clean layout, in landscape, designed for controllers first and working well with touch.
+Before it, three more conceptual directions were ruled out (Phosphor, Label, Archive), for being too "far out".
 
-## Princípios
+## Principles
 
-1. **Paisagem sempre.** O celular já fica de lado pra jogar; a biblioteca também. Uma tela, um eixo de leitura: o jogo em foco em cima, fileiras horizontais embaixo.
-2. **Controle primeiro, toque junto.** Tudo é alcançável com D-pad e A/B. O foco é sempre visível (contorno + leve aumento). No toque, o primeiro toque seleciona e o segundo abre, igual ao A do controle.
-3. **O jogo é o protagonista.** O que estiver em foco ocupa o topo da tela. A interface ao redor é grafite e discreta.
-4. **Limpo.** Uma família tipográfica, uma cor de destaque, nada de gradiente decorativo (só o fade que dá leitura ao texto sobre a arte), nada de sombra.
-5. **Identidade própria.** Não copia o dashboard de Xbox, PlayStation, Switch ou Steam: sem blades, sem tiles coloridos de sistema, sem ícones nem cores de marca.
+1. **Always landscape.** The phone is already held sideways to play; the library is too. One screen, one reading axis: the game in focus at the top, horizontal rows below.
+2. **Controller first, touch alongside.** Everything is reachable with the D-pad and A/B. Focus is always visible (outline + slight scale-up). With touch, the first tap selects and the second opens, like A on the controller.
+3. **The game is the star.** Whatever is in focus takes the top of the screen. The surrounding UI is graphite and unobtrusive.
+4. **Clean.** One typeface family, one accent color, no decorative gradients (only the fade that makes text readable over the art), no shadows.
+5. **Its own identity.** It doesn't copy the Xbox, PlayStation, Switch or Steam dashboards: no blades, no colorful system tiles, no brand icons or colors.
 
 ## Tokens
 
-Os tokens ficam em `shell/src/main/java/com/anyconsole/shell/ui/theme/`. Nenhuma tela usa cor, fonte ou raio solto.
+The tokens live in `shell/src/main/java/com/anyconsole/shell/ui/theme/`. No screen uses a loose color, font or radius.
 
-### Cor
+### Color
 
-As cores vêm de uma **paleta** (`ui/theme/Palette.kt`). O usuário escolhe só quatro cores; o resto sai delas, pra que qualquer paleta continue coerente:
+Colors come from a **palette** (`ui/theme/Palette.kt`). The user picks only four colors; the rest is derived from them, so any palette stays coherent:
 
-| Token | De onde vem | Grafite (padrão) | Uso |
+| Token | Where it comes from | Graphite (default) | Use |
 |---|---|---|---|
-| `background` | escolhida | `#101216` | fundo da tela |
-| `surface` | escolhida ("Cartões") | `#171A20` | cartões, diálogos |
-| `accent` | escolhida ("Destaque") | `#EEF0F4` | botão principal, contorno de foco, item ativo do trilho |
-| `text` | escolhida | `#EEF0F4` | texto principal |
-| `surfaceRaised` | `surface` + 3,5% de `text` | `#1F2127` | cartão em foco, campos |
-| `line` | `surface` + 9% de `text` | `#2A2D33` | divisórias de 1 dp |
-| `textSecondary` | `text` + 33% de `background` | `#A5A7AB` | texto de apoio |
-| `textMuted` | `text` + 58% de `background` | `#6D6F73` | metadados, ícones inativos |
-| `onAccent` | `background` ou `text`, o que tiver mais contraste com `accent`; preto/branco se nenhum chegar a 4,5:1 | `#101216` | texto sobre `accent` |
-| `ghost` | `text` a 12% (20% pressionado) | | botão secundário |
-| `danger` / `success` | fixos, mais escuros em paleta clara | `#FF6B6B` / `#4FD18B` | remover, erro / core pronto |
+| `background` | picked | `#101216` | screen background |
+| `surface` | picked ("Cards") | `#171A20` | cards, dialogs |
+| `accent` | picked ("Accent") | `#EEF0F4` | main button, focus outline, active rail item |
+| `text` | picked | `#EEF0F4` | main text |
+| `surfaceRaised` | `surface` + 3.5% of `text` | `#1F2127` | focused card, fields |
+| `line` | `surface` + 9% of `text` | `#2A2D33` | 1 dp dividers |
+| `textSecondary` | `text` + 33% of `background` | `#A5A7AB` | supporting text |
+| `textMuted` | `text` + 58% of `background` | `#6D6F73` | metadata, inactive icons |
+| `onAccent` | `background` or `text`, whichever has more contrast with `accent`; black/white if neither reaches 4.5:1 | `#101216` | text on `accent` |
+| `ghost` | `text` at 12% (20% pressed) | | secondary button |
+| `danger` / `success` | fixed, darker on a light palette | `#FF6B6B` / `#4FD18B` | remove, error / core ready |
 
-Os cinzas da Grafite eram levemente azulados à mão; derivados, ficam neutros (até 16 tons a menos de azul). A diferença é pequena e o ganho é que toda paleta segue a mesma regra.
+Graphite's grays used to be slightly bluish by hand; derived, they come out neutral (up to 16 steps less blue). The difference is small and the gain is that every palette follows the same rule.
 
-A cor de destaque do produto **ainda não foi escolhida** (o Juan vai buscar referências). Enquanto isso a Grafite usa o próprio branco da interface. Trocar o padrão é mudar `Presets.Graphite`.
+The product's accent color **hasn't been chosen yet** (Juan is going to look for references). Meanwhile Graphite uses the UI's own white. Changing the default means changing `Presets.Graphite`.
 
-As capas que ainda não existem são geradas a partir do título: uma cor de uma paleta fixa de 8 tons escuros e dessaturados (escolhida pelo hash do título), com formas geométricas simples e o nome do console. Quando houver arte real, ela entra no mesmo lugar.
+Covers that don't exist yet are generated from the title: a color from a fixed palette of 8 dark, desaturated tones (picked by the title's hash), with simple geometric shapes and the console name. When there is real art, it goes in the same place.
 
-### Tipografia
+### Typography
 
-Uma família só: **Manrope** (SIL OFL; licença em `assets/licenses/OFL-Manrope.txt`). Vai embutida em três pesos estáticos (`res/font/manrope_medium|bold|extrabold.ttf`), gerados da fonte variável com fontTools, porque o Compose não aplicava a variação de peso em fonte de recurso e tudo saía no peso mais fino. O Juan achou as quatro candidatas equivalentes; a Manrope ficou por ser compacta, o que ajuda em títulos longos de jogo.
+A single family: **Manrope** (SIL OFL; license in `assets/licenses/OFL-Manrope.txt`). It is bundled in three static weights (`res/font/manrope_medium|bold|extrabold.ttf`), generated from the variable font with fontTools, because Compose didn't apply the weight variation to a resource font and everything came out in the thinnest weight. Juan found the four candidates equivalent; Manrope stayed because it's compact, which helps with long game titles.
 
-| Estilo | Tamanho / peso | Uso |
+| Style | Size / weight | Use |
 |---|---|---|
-| `display` | 34 sp / 800 | título do jogo em destaque |
-| `title` | 22 sp / 800 | título de tela, estado vazio |
-| `heading` | 15 sp / 700 | título de fileira |
-| `body` | 14 sp / 500 | texto corrido |
-| `label` | 13 sp / 700 | botões, nome no tile |
-| `overline` | 11 sp / 700, espaçamento 1.2 sp, caixa alta | console · última vez |
-| `caption` | 12 sp / 500 | metadados |
+| `display` | 34 sp / 800 | spotlighted game title |
+| `title` | 22 sp / 800 | screen title, empty state |
+| `heading` | 15 sp / 700 | row title |
+| `body` | 14 sp / 500 | running text |
+| `label` | 13 sp / 700 | buttons, name on the tile |
+| `overline` | 11 sp / 700, letter spacing 1.2 sp, uppercase | console · last played |
+| `caption` | 12 sp / 500 | metadata |
 
-### Forma e espaço
+### Shape and space
 
-- Raios: 8 dp (chips, botões), 12 dp (tiles e cartões), 16 dp (diálogos, painéis do overlay).
-- Grade de 4 dp. Margem lateral do conteúdo: 24 dp depois do trilho de 72 dp.
-- Contorno de foco: 2 dp em `accent`, afastado 3 dp do tile.
+- Radii: 8 dp (chips, buttons), 12 dp (tiles and cards), 16 dp (dialogs, overlay panels).
+- 4 dp grid. Side margin of the content: 24 dp after the 72 dp rail.
+- Focus outline: 2 dp in `accent`, 3 dp away from the tile.
 
-### Movimento
+### Motion
 
-| O quê | Como |
+| What | How |
 |---|---|
-| Foco em tile | escala 1.00 → 1.06, mola sem quique (`dampingRatio 1`, rigidez média); contorno aparece em 120 ms |
-| Troca do destaque | cross-fade de 220 ms na arte e no texto |
-| Troca de tela | fade de 180 ms |
-| Pressionar | escala 0.96 enquanto pressionado |
+| Tile focus | scale 1.00 → 1.06, spring with no bounce (`dampingRatio 1`, medium stiffness); outline appears in 120 ms |
+| Spotlight change | 220 ms cross-fade on the art and the text |
+| Screen change | 180 ms fade |
+| Press | scale 0.96 while pressed |
 
-Nada se mexe sozinho: sem carrossel automático nem animação em loop.
+Nothing moves by itself: no auto-carousel and no looping animation.
 
-### Tom
+### Tone
 
-Curto, direto e em segunda pessoa ("Seus jogos", "Adicione seu primeiro jogo"). Botões são verbos ("Jogar", "Adicionar jogo"). Erros dizem o que aconteceu e o que fazer. Strings em inglês por padrão, com tradução em `values-pt-rBR`.
+Short, direct and in the second person ("Your games", "Add your first game"). Buttons are verbs ("Play", "Add game"). Errors say what happened and what to do. Strings in English by default, with a translation in `values-pt-rBR`.
 
-## Telas
+## Screens
 
-### Biblioteca (início)
+### Library (home)
 
 ```
 ┌────┬──────────────────────────────────────────────────────────┐
-│ ▦  │  PS2 · JOGADO ONTEM                              21:40   │
-│ ⌁  │  Lunar Drift                       (arte do jogo         │
-│    │  ARMSX2                              ocupa o topo)       │
-│ ＋ │  [ Jogar ]  [ Detalhes ]                                 │
+│ ▦  │  PS2 · PLAYED YESTERDAY                          21:40   │
+│ ⌁  │  Lunar Drift                       (game art             │
+│    │  ARMSX2                              fills the top)      │
+│ ＋ │  [ Play ]  [ Details ]                                   │
 │    │                                                          │
-│    │  Jogados recentemente                                    │
+│    │  Recently played                                         │
 │    │  [▣▣▣▣]  [▢▢▢]  [▢▢▢]  [▢▢▢]  [▢▢▢]  →                  │
 │    │  PlayStation 2                                           │
 └────┴──────────────────────────────────────────────────────────┘
 ```
 
-- **Trilho** (72 dp): Jogos, Cores, Tema, e "Adicionar jogo" separado embaixo. O item ativo tem uma barra de 3 dp em `accent`.
-- **Destaque**: mostra o jogo em foco (D-pad) ou o último tocado. Por padrão, o último jogado. Overline com console e "jogado há X", título grande, nome do core, botões **Jogar** e **Detalhes**.
-- **Fileiras**: "Jogados recentemente" (se houver) e depois uma fileira por console, em ordem alfabética. Tiles em 16:9, de 176 × 99 dp.
-- **Detalhes** (botão, ou Y no controle): diálogo com arquivo, console, core e **Remover da biblioteca**.
-- **Controle:** a primeira tecla de direção leva o foco pro botão principal (Jogar/Continuar), não pro trilho. A fileira em foco sempre encosta no topo da lista, com o título dela à vista.
-- **Adicionar jogo**: seletor de arquivos do sistema. O shell guarda a permissão persistente da URI e escolhe o core pela extensão (`library/CoreMatch`): o core que declara a extensão ganha do genérico (`*`). Se mais de um específico abrir o arquivo, pergunta qual usar. Se nenhum abrir, explica qual extensão faltou. Na hora de jogar, a escolha é refeita: se o core gravado foi desinstalado, ou era genérico e agora há um específico, o jogo abre no melhor candidato.
+- **Rail** (72 dp): Games, Cores, Theme, and "Add game" separately at the bottom. The active item has a 3 dp bar in `accent`.
+- **Spotlight**: shows the game in focus (D-pad) or the last one tapped. By default, the last one played. Overline with the console and "played X ago", a large title, the core name, **Play** and **Details** buttons.
+- **Rows**: "Recently played" (if any) and then one row per console, in alphabetical order. 16:9 tiles, 176 × 99 dp.
+- **Details** (button, or Y on the controller): dialog with file, console, core and **Remove from library**.
+- **Controller:** the first direction key takes focus to the main button (Play/Continue), not to the rail. The focused row always sits against the top of the list, with its title in view.
+- **Add game**: the system file picker. The shell keeps the URI's persistent permission and picks the core by extension (`library/CoreMatch`): the core that declares the extension wins over the generic one (`*`). If more than one specific core opens the file, it asks which to use. If none opens it, it explains which extension was missing. At play time, the choice is made again: if the stored core was uninstalled, or it was generic and now there is a specific one, the game opens in the best candidate.
 
 ### Cores
 
-Lista dos cores instalados em cartões largos: sigla do console, nome do core, versão, extensões aceitas e o estado ("Pronto"). Cada cartão tem **Informações do app**, que abre a tela do sistema, onde dá pra desinstalar. No fim, um cartão explicando o que é um core e por que ele é um app separado.
+List of installed cores in wide cards: console abbreviation, core name, version, accepted extensions and the state ("Ready"). Each card has **App info**, which opens the system screen, where it can be uninstalled. At the end, a card explaining what a core is and why it's a separate app.
 
-### Tema
+### Theme
 
-Terceiro destino do trilho ("Tema", ícone de paleta de pintor). Uma lista vertical:
+Third destination on the rail ("Theme", painter's palette icon). A vertical list:
 
-1. **Em uso**: cartão com a miniatura e o nome da paleta atual e as ações que valem pra ela: **Personalizar** (pronta: abre o editor com uma cópia), **Editar** e **Excluir** (do usuário) e **Voltar ao padrão** (quando não é a Grafite). Personalizar/Editar é o botão principal, que recebe o foco na primeira tecla do controle.
-2. **Prontas**: Grafite, Meia-noite, Brasa, Musgo, Fliperama e Papel (a única clara). Cada cartão é uma miniatura da biblioteca pintada com a paleta: trilho, destaque com botões, um cartão em `surface` e a fileira de tiles com o primeiro em foco.
-3. **Suas paletas**: "Nova paleta" (parte da paleta em uso) e as criadas pelo usuário.
+1. **In use**: a card with the thumbnail and name of the current palette and the actions that apply to it: **Customize** (ready-made: opens the editor with a copy), **Edit** and **Delete** (user's) and **Restore default** (when it isn't Graphite). Customize/Edit is the main button, which gets focus on the controller's first key press.
+2. **Ready-made**: Graphite, Midnight, Ember, Moss, Arcade and Paper (the only light one). Each card is a thumbnail of the library painted with the palette: rail, spotlight with buttons, a card in `surface` and the row of tiles with the first one in focus.
+3. **Your palettes**: "New palette" (starts from the palette in use) and the ones the user created.
 
-Tocar num cartão (ou A) **aplica na hora**, no app inteiro: o resultado é a própria tela. Y num cartão abre o editor dele direto. Excluir pede confirmação; se a paleta excluída estava em uso, volta pra Grafite.
+Tapping a card (or A) **applies it right away**, to the whole app: the result is the screen itself. Y on a card opens its editor directly. Delete asks for confirmation; if the deleted palette was in use, it goes back to Graphite.
 
-**Editor de paleta** (ocupa a área de conteúdo; voltar cancela):
+**Palette editor** (takes the content area; back cancels):
 
-- À esquerda: nome (vazio vira "Minha paleta N"), as quatro cores como bolinhas (Fundo, Cartões, Destaque, Texto; começa no Destaque) e, pra cor escolhida, barras de **matiz, saturação e brilho** e um campo **hex**. As barras funcionam com toque (tocar ou arrastar) e controle (esquerda/direita, segurar repete).
-- À direita: **prévia** com texto de verdade (biblioteca em miniatura e um cartão de detalhes), aviso de leitura e **Salvar** / **Cancelar**.
-- Os controles do editor ficam no tema em uso; só a prévia usa o rascunho. Assim uma paleta ruim nunca deixa o editor ilegível.
-- **Leitura** (contraste WCAG): texto contra fundo e cartões abaixo de 3:1 **impede salvar** ("O texto não dá pra ler..."); entre 3 e 4,5:1 só avisa; destaque contra o fundo abaixo de 2:1 avisa que o contorno de foco vai sumir.
+- On the left: name (empty becomes "My palette N"), the four colors as dots (Background, Cards, Accent, Text; starts on Accent) and, for the chosen color, **hue, saturation and brightness** bars and a **hex** field. The bars work with touch (tap or drag) and the controller (left/right, holding repeats).
+- On the right: a **preview** with real text (a miniature library and a details card), a readability notice and **Save** / **Cancel**.
+- The editor's controls use the theme in use; only the preview uses the draft. That way a bad palette never makes the editor unreadable.
+- **Readability** (WCAG contrast): text against background and cards below 3:1 **blocks saving** ("Text can't be read..."); between 3 and 4.5:1 it only warns; accent against the background below 2:1 warns that the focus outline will disappear.
 
-Guardado em `SharedPreferences` "theme" (id da paleta em uso + paletas do usuário em JSON, cores em hex). O fundo da janela acompanha a paleta, pra não piscar a Grafite atrás do recorte da câmera.
+Stored in `SharedPreferences` "theme" (id of the palette in use + the user's palettes as JSON, colors in hex). The window background follows the palette, so Graphite doesn't flash behind the camera cutout.
 
-### Estados vazios
+### Empty states
 
-| Situação | Título | Ação |
+| Situation | Title | Action |
 |---|---|---|
-| Nenhum core | "Instale seu primeiro core" + explicação de que cada emulador é um app à parte | **Procurar de novo** |
-| Cores, mas nenhum jogo | "Adicione seu primeiro jogo" + extensões aceitas pelos cores instalados | **Adicionar jogo** |
+| No core | "Install your first core" + an explanation that each emulator is a separate app | **Search again** |
+| Cores, but no game | "Add your first game" + extensions accepted by the installed cores | **Add game** |
 
-No lugar da arte do destaque, o estado vazio mostra uma ilustração geométrica (três formas sobrepostas: cartucho, disco e portátil, só em contorno).
+In place of the spotlight art, the empty state shows a geometric illustration (three overlapping shapes: cartridge, disc and handheld, outline only).
 
-## Dentro do jogo (desenhado, ainda não implementado)
+## In game (designed, not implemented yet)
 
-O input e a `GameActivity` são de outra sessão. Esta seção define só a aparência e o comportamento. O mockup está em [`docs/design/ingame.html`](design/ingame.html).
+Input and `GameActivity` belong to another session. This section defines only the look and behavior. The mockup is in [`docs/design/ingame.html`](design/ingame.html).
 
-### Overlay de pausa
+### Pause overlay
 
-- **Como abre:** botão de menu do controle (`KEYCODE_BUTTON_MODE`), Start + Select juntos, gesto de voltar, ou a alça discreta no centro superior da tela (pílula de 40 × 6 dp a 30% de opacidade).
-- **Layout:** o quadro do jogo encolhe pra uns 58% e desliza pra direita, escurecido a 60%, pra que dê pra ver onde parou. À esquerda, um painel de 320 dp em `surface` com:
-  - título do jogo, console · core;
-  - **Continuar** (foco inicial), **Salvar estado**, **Carregar estado**, **Trocar core**, **Controle**, **Sair do jogo**.
-- **Save states:** ao focar em Salvar ou Carregar, abre à direita do menu uma fileira de 4 slots com miniatura (capturada da Surface com `PixelCopy`, do lado do shell), horário e "vazio". Salvar num slot ocupado pede confirmação no próprio slot ("Substituir?", A de novo).
-- **Trocar core:** lista os cores que abrem a extensão do jogo, com o atual marcado. Trocar reinicia o jogo, e o aviso diz isso antes. Save state não migra entre cores.
-- **Movimento:** abre em 200 ms (o quadro encolhe e o painel entra pela esquerda); fecha em 160 ms.
+- **How it opens:** the controller's menu button (`KEYCODE_BUTTON_MODE`), Start + Select together, the back gesture, or the discreet handle at the top center of the screen (a 40 × 6 dp pill at 30% opacity).
+- **Layout:** the game frame shrinks to about 58% and slides to the right, dimmed to 60%, so you can see where you stopped. On the left, a 320 dp panel in `surface` with:
+  - game title, console · core;
+  - **Resume** (initial focus), **Save state**, **Load state**, **Switch core**, **Controller**, **Quit game**.
+- **Save states:** when focusing Save or Load, a row of 4 slots opens to the right of the menu with a thumbnail (captured from the Surface with `PixelCopy`, on the shell side), time and "empty". Saving to an occupied slot asks for confirmation on the slot itself ("Replace?", A again).
+- **Switch core:** lists the cores that open the game's extension, with the current one marked. Switching restarts the game, and the notice says so beforehand. Save states don't migrate between cores.
+- **Motion:** opens in 200 ms (the frame shrinks and the panel comes in from the left); closes in 160 ms.
 
-Dependências para a sessão de IPC/input (não editei nada disso):
-- o contrato não tem `pause()`/`resume()`; o overlay precisa pausar o core;
-- miniatura do save via `PixelCopy` na `SurfaceView` (dá pra fazer só no shell);
-- trocar de core = desligar o atual e reconectar com outro `CoreInfo` usando a mesma URI.
+Dependencies for the IPC/input session (I didn't edit any of this):
+- the contract has no `pause()`/`resume()`; the overlay needs to pause the core;
+- save thumbnail via `PixelCopy` on the `SurfaceView` (can be done in the shell alone);
+- switching core = shutting down the current one and reconnecting with another `CoreInfo` using the same URI.
 
-### Controle na tela
+### On-screen controller
 
-Pensado para 20:9 em paisagem, com margem de 24 dp das bordas e fora da área do furo da câmera.
+Designed for 20:9 in landscape, with a 24 dp margin from the edges and outside the camera hole area.
 
 ```
  [L2][L1]                    ═                    [R1][R2]
 
                                                      (Y)
    ┌─┐                                           (X)     (B)
- ┌─┘ └─┐   ( ◯ analógico flutuante )                (A)
+ ┌─┘ └─┐   ( ◯ floating analog stick )              (A)
  └─┐ ┌─┘
    └─┘              [select] [start]
 ```
 
-- **Esquerda:** D-pad em cruz (132 dp) no canto inferior. O analógico é **flutuante**: nasce onde o polegar toca, na metade inferior esquerda fora do D-pad, com raio de 56 dp.
-- **Direita:** losango de botões de 60 dp. A posição segue a máscara `BUTTON_*` (A embaixo, B à direita, X à esquerda, Y em cima). O rótulo pode mudar por core, sem usar símbolo de marca.
-- **Ombros:** L1/L2 e R1/R2 como pílulas de 72 × 40 dp nos cantos superiores.
-- **Centro:** Select e Start como pílulas pequenas embaixo; a alça do menu em cima.
-- **Visual:** contorno de 1.5 dp em branco a 35%, preenchimento branco a 8%, rótulo em Manrope 700. Pressionado: preenchimento a 30%, escala 0.94 e um tique háptico curto.
-- **Ajustes:** opacidade geral (padrão 70%), tamanho (80–130%) e modo de edição (arrastar pra mover, pinçar pra redimensionar), salvo por console.
-- **Some sozinho** quando um controle físico é usado e volta no próximo toque na tela.
+- **Left:** cross D-pad (132 dp) in the bottom corner. The analog stick is **floating**: it appears where the thumb touches, in the lower-left half outside the D-pad, with a 56 dp radius.
+- **Right:** diamond of 60 dp buttons. The position follows the `BUTTON_*` mask (A at the bottom, B on the right, X on the left, Y at the top). The label may change per core, without using brand symbols.
+- **Shoulders:** L1/L2 and R1/R2 as 72 × 40 dp pills in the top corners.
+- **Center:** Select and Start as small pills at the bottom; the menu handle at the top.
+- **Look:** 1.5 dp outline in white at 35%, white fill at 8%, label in Manrope 700. Pressed: fill at 30%, scale 0.94 and a short haptic tick.
+- **Settings:** overall opacity (default 70%), size (80–130%) and an edit mode (drag to move, pinch to resize), saved per console.
+- **Hides by itself** when a physical controller is used and comes back on the next touch on the screen.
 
-## Onde está no código
+## Where it is in the code
 
-| Arquivo | O quê |
+| File | What |
 |---|---|
-| `ui/theme/Theme.kt` | `AcColors`, `AcType`, `AcShapes`, `AcMotion` e `AnyConsoleTheme` |
-| `ui/theme/Palette.kt` | paletas prontas, derivação dos tokens, contraste, hex e HSV (Kotlin puro, testado em `PaletteTest`) |
-| `ui/theme/ThemeStore.kt` | paleta em uso e paletas do usuário |
-| `ui/appearance/` | tela Tema, editor de paleta, barras de cor, miniaturas e prévia |
-| `ui/components/` | trilho, tile, botões, capa gerada, ícones, modificador de foco |
-| `ui/library/` | biblioteca, destaque, diálogos de detalhes e escolha de core |
-| `ui/cores/` | tela de cores |
-| `ui/empty/` | estados vazios e ilustração |
-| `library/` | `GameLibrary` (jogos adicionados, em `SharedPreferences`) e catálogo de consoles |
+| `ui/theme/Theme.kt` | `AcColors`, `AcType`, `AcShapes`, `AcMotion` and `AnyConsoleTheme` |
+| `ui/theme/Palette.kt` | ready-made palettes, token derivation, contrast, hex and HSV (pure Kotlin, tested in `PaletteTest`) |
+| `ui/theme/ThemeStore.kt` | palette in use and the user's palettes |
+| `ui/appearance/` | Theme screen, palette editor, color bars, thumbnails and preview |
+| `ui/components/` | rail, tile, buttons, generated cover, icons, focus modifier |
+| `ui/library/` | library, spotlight, details and core choice dialogs |
+| `ui/cores/` | cores screen |
+| `ui/empty/` | empty states and illustration |
+| `library/` | `GameLibrary` (added games, in `SharedPreferences`) and the console catalog |
 
-## Screenshots (POCO F6 Pro, 05/12/2026)
+## Screenshots (POCO F6 Pro, 2026-12-05)
 
-Em `docs/design/screens/`. A biblioteca usa jogos de teste (arquivos falsos abertos pelo core `testpattern`, com o console trocado no seed só pra mostrar as fileiras).
+In `docs/design/screens/`. The library uses test games (fake files opened by the `testpattern` core, with the console swapped in the seed just to show the rows).
 
-| Arquivo | Tela |
+| File | Screen |
 |---|---|
-| `00-no-cores.png` | estado vazio sem nenhum core |
-| `01-no-games.png` | estado vazio com core, sem jogos |
-| `02-library.png` | biblioteca, com o jogo mais recente no destaque |
-| `03-cores.png` | tela de cores |
-| `04-details.png` | diálogo de detalhes do jogo |
-| `05-dpad-focus.png` | navegação por D-pad: foco na segunda fileira, alinhada no topo |
-| `06-library-mgba.png` | biblioteca com a ROM de teste adicionada pelo seletor e o mGBA escolhido pela extensão |
-| `07-mgba-running.png` | o mesmo jogo aberto no core mGBA a partir da biblioteca |
+| `00-no-cores.png` | empty state with no core at all |
+| `01-no-games.png` | empty state with a core, no games |
+| `02-library.png` | library, with the most recent game in the spotlight |
+| `03-cores.png` | cores screen |
+| `04-details.png` | game details dialog |
+| `05-dpad-focus.png` | D-pad navigation: focus on the second row, aligned at the top |
+| `06-library-mgba.png` | library with the test ROM added through the picker and mGBA chosen by extension |
+| `07-mgba-running.png` | the same game opened in the mGBA core from the library |

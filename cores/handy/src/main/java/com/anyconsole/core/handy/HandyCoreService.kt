@@ -4,11 +4,11 @@ package com.anyconsole.core.handy
 import com.anyconsole.retro.LibretroCoreService
 import java.io.File
 
-/** Atari Lynx pelo Handy (libretro). Precisa da BIOS do Atari Lynx (lynxboot.img). */
+/** Atari Lynx through Handy (libretro). Needs the Atari Lynx BIOS (lynxboot.img). */
 class HandyCoreService : LibretroCoreService() {
     override val coreLibrary = "libhandy_libretro.so"
 
-    // Sem BIOS o core só recusa o jogo, sem dizer por quê.
+    // Without the BIOS the core just rejects the game, without saying why.
     override fun prepareSystem() {
         super.prepareSystem()
         val bios = File(systemDir, "lynxboot.img")

@@ -38,7 +38,7 @@ fun AcButton(
         AcButtonStyle.Danger -> Color.Transparent to c.danger
     }
     FocusSurface(
-        // Desabilitado continua focável, pra quem usa controle ler o porquê ao lado.
+        // Disabled stays focusable, so controller users can read the reason next to it.
         onClick = { if (enabled) onClick() },
         cornerRadius = 8.dp,
         growOnFocus = false,

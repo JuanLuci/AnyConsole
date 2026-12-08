@@ -2,14 +2,14 @@ package com.anyconsole.shell.library
 
 import com.anyconsole.shell.CoreInfo
 
-/** Qual core abre qual arquivo, pela extensão declarada em META_EXTENSIONS. */
+/** Which core opens which file, by the extension declared in META_EXTENSIONS. */
 object CoreMatch {
 
     private const val ANY = "*"
 
     fun extensionOf(fileName: String): String = fileName.substringAfterLast('.', "").lowercase()
 
-    /** Extensões que mais de um console usa: só essas passam por [sniff]. */
+    /** Extensions used by more than one console: only these go through [sniff]. */
     val AMBIGUOUS = setOf("exe", "iso", "pbp", "elf", "zip", "cue")
 
     private fun ByteArray.text(n: Int) = if (size >= n) String(this, 0, n, Charsets.ISO_8859_1) else ""
@@ -17,28 +17,28 @@ object CoreMatch {
     private fun ByteArray.u32le(i: Int) = (u16le(i).toLong()) or (u16le(i + 2).toLong() shl 16)
 
     /**
-     * Console de um arquivo cuja extensão serve a mais de um console, pelo
-     * conteúdo; [read] lê `n` bytes a partir de `offset` (null se não der).
-     * O mesmo `catalog::sniff_with` do Windows:
-     * - `.exe`: "PS-X EXE" é PlayStation, "MZ" é DOS;
-     * - `.iso`: número mágico do GameCube/Wii no cabeçalho; senão o
-     *   identificador de sistema do volume ISO 9660 (byte 0x8008), "PSP GAME"
-     *   no PSP e "PLAYSTATION" no PS1 e no PS2 (o do PS2 tem "BOOT2" no
+     * Console of a file whose extension serves more than one console, by
+     * content; [read] reads `n` bytes starting at `offset` (null if it can't).
+     * The same as Windows' `catalog::sniff_with`:
+     * - `.exe`: "PS-X EXE" is PlayStation, "MZ" is DOS;
+     * - `.iso`: GameCube/Wii magic number in the header; otherwise the
+     *   ISO 9660 volume's system identifier (byte 0x8008), "PSP GAME"
+     *   on PSP and "PLAYSTATION" on PS1 and PS2 (the PS2 one has "BOOT2" in
      *   SYSTEM.CNF);
-     * - `.pbp` (EBOOT): o `DATA.PSAR` de um jogo de PS1 convertido começa com
-     *   "PSISOIMG" ou "PSTITLEIMG"; sem isso é de PSP;
-     * - `.elf`: PowerPC é GameCube; MIPS é PS2 se o e_flags diz R5900 (o
-     *   EE), senão PSP;
-     * - `.zip`: com .exe/.com/.bat é DOS; só chips é romset de arcade.
+     * - `.pbp` (EBOOT): the `DATA.PSAR` of a converted PS1 game starts with
+     *   "PSISOIMG" or "PSTITLEIMG"; without that it's PSP;
+     * - `.elf`: PowerPC is GameCube; MIPS is PS2 if e_flags says R5900 (the
+     *   EE), otherwise PSP;
+     * - `.zip`: with .exe/.com/.bat it's DOS; chips only is an arcade romset.
      *
-     * Só no Android:
-     * - `.cue`: o tipo da primeira faixa. Disco de PS1 é todo MODE2 (XA), o
-     *   de Saturn começa pela faixa de dados MODE1 e o de PC Engine CD por
-     *   uma faixa de áudio (o aviso de "use num CD-ROM²"). O Windows lê a
-     *   trilha de dados (`catalog::cue_console`); aqui a folha chega por URI,
-     *   sem acesso à trilha.
+     * Android only:
+     * - `.cue`: the type of the first track. A PS1 disc is all MODE2 (XA), a
+     *   Saturn one starts with the MODE1 data track and a PC Engine CD one with
+     *   an audio track (the "use a CD-ROM²" warning). Windows reads the
+     *   data track (`catalog::cue_console`); here the sheet arrives by URI,
+     *   without access to the track.
      *
-     * Outras extensões, ou conteúdo desconhecido, dão null.
+     * Other extensions, or unknown content, give null.
      */
     fun sniff(fileName: String, read: (offset: Long, n: Int) -> ByteArray?): String? {
         return when (extensionOf(fileName)) {
@@ -61,7 +61,7 @@ object CoreMatch {
                 }
                 when (machine) {
                     0x14 -> "gc"
-                    // e_flags: máquina 0x92 é o R5900 do PS2; o Allegrex do PSP é 0xA2.
+                    // e_flags: machine 0x92 is the PS2's R5900; the PSP's Allegrex is 0xA2.
                     8 -> if (h[5].toInt() != 2 && (h[0x26].toInt() and 0xff) == 0x92) "ps2" else "psp"
                     else -> null
                 }
@@ -77,7 +77,7 @@ object CoreMatch {
             }
             "iso" -> {
                 segaDisc(read)?.let { return it }
-                // Disco de GameCube/Wii não é ISO 9660: número mágico no cabeçalho.
+                // A GameCube/Wii disc isn't ISO 9660: magic number in the header.
                 read(0x18, 8)?.let { h ->
                     if (h.u32le(4) == 0x3D9F33C2L) return "gc"
                     if (h.u32le(0) == 0xA39E1C5DL) return "wii"
@@ -101,13 +101,13 @@ object CoreMatch {
         }
     }
 
-    /** PS1 ou PS2 num volume que já se sabe ser de PlayStation: o do PS2 tem "BOOT2" no SYSTEM.CNF. */
+    /** PS1 or PS2 on a volume already known to be PlayStation: the PS2 one has "BOOT2" in SYSTEM.CNF. */
     private fun playstation(read: (Long, Int) -> ByteArray?): String {
         val cnf = isoFile(read, "SYSTEM.CNF")
         return if (cnf != null && "BOOT2" in String(cnf, Charsets.ISO_8859_1)) "ps2" else "ps1"
     }
 
-    /** Mega CD e Saturn: o setor 0 do disco começa com o nome do sistema. */
+    /** Mega CD and Saturn: sector 0 of the disc starts with the system name. */
     private fun segaDisc(read: (Long, Int) -> ByteArray?): String? {
         val h = read(0, 16) ?: return null
         return when {
@@ -118,16 +118,16 @@ object CoreMatch {
     }
 
     /**
-     * Console de um disco pelo conteúdo da primeira trilha de dados de um
-     * `.cue`. [sheet] é o texto da folha; [openTrack] abre um arquivo citado
-     * nela, pelo nome (null se não tiver). [read] de [discConsole] vê os
-     * setores de 2048 bytes da trilha, sem o cabeçalho dos setores brutos:
-     * - setor 0 com "SEGADISCSYSTEM" é Mega CD; com "SEGA SEGASATURN", Saturn;
-     * - setor 0 com "PC-FX:Hu_CD-ROM" é PC-FX;
-     * - setor 1 com "PC Engine CD-ROM SYSTEM" em 0x20 é PC Engine CD;
-     * - volume ISO 9660 "PLAYSTATION" é PS1 ou PS2;
-     * - volume com IPL.TXT na raiz é Neo Geo CD.
-     * Null se a folha não tem trilha de dados ou se não deu pra ler.
+     * Console of a disc by the content of the first data track of a
+     * `.cue`. [sheet] is the sheet's text; [openTrack] opens a file listed
+     * in it, by name (null if missing). [read] in [discConsole] sees the
+     * track's 2048-byte sectors, without the raw sectors' header:
+     * - sector 0 with "SEGADISCSYSTEM" is Mega CD; with "SEGA SEGASATURN", Saturn;
+     * - sector 0 with "PC-FX:Hu_CD-ROM" is PC-FX;
+     * - sector 1 with "PC Engine CD-ROM SYSTEM" at 0x20 is PC Engine CD;
+     * - ISO 9660 volume "PLAYSTATION" is PS1 or PS2;
+     * - volume with IPL.TXT at the root is Neo Geo CD.
+     * Null if the sheet has no data track or it couldn't be read.
      */
     fun sniffCueData(sheet: String, openTrack: (String) -> ((Long, Int) -> ByteArray?)?): String? {
         val track = cueDataTrack(sheet) ?: return null
@@ -145,7 +145,7 @@ object CoreMatch {
         return null
     }
 
-    /** A trilha de dados de uma folha: arquivo, modo (ex.: "MODE1/2352") e onde começa no arquivo, em setores. */
+    /** A sheet's data track: file, mode (e.g. "MODE1/2352") and where it starts in the file, in sectors. */
     private data class CueTrack(val file: String, val mode: String, val start: Long)
 
     private fun cueDataTrack(sheet: String): CueTrack? {
@@ -179,9 +179,9 @@ object CoreMatch {
     private val WHITESPACE = Regex("""\s+""")
 
     /**
-     * Os dados de 2048 bytes por setor de uma trilha, a partir do setor
-     * [start] do arquivo. Setor bruto de 2352 bytes tem 16 bytes de cabeçalho
-     * no MODE1 e 24 no MODE2 (XA); 2336 é MODE2 sem a sincronia.
+     * A track's 2048-bytes-per-sector data, starting at the file's sector
+     * [start]. A 2352-byte raw sector has a 16-byte header in MODE1
+     * and 24 in MODE2 (XA); 2336 is MODE2 without the sync.
      */
     private fun cooked(raw: (Long, Int) -> ByteArray?, mode: String, start: Long): (Long, Int) -> ByteArray? {
         val size = mode.substringAfter('/', "2048").toIntOrNull() ?: 2048
@@ -211,8 +211,8 @@ object CoreMatch {
     private val CUE_TRACK = Regex("""(?im)^\s*TRACK\s+\d+\s+(\S+)""")
 
     /**
-     * Começo de um arquivo de texto, até [max] bytes. [read] só devolve
-     * pedaços inteiros, então no fim do arquivo os pedaços vão diminuindo.
+     * Start of a text file, up to [max] bytes. [read] only returns
+     * whole chunks, so at the end of the file the chunks get smaller.
      */
     private fun readText(read: (Long, Int) -> ByteArray?, max: Int): String {
         val out = StringBuilder()
@@ -230,7 +230,7 @@ object CoreMatch {
         return out.toString()
     }
 
-    /** Arquivo na raiz de um volume ISO 9660 (até 4 KB), pelo nome sem a versão (";1"). */
+    /** File at the root of an ISO 9660 volume (up to 4 KB), by name without the version (";1"). */
     private fun isoFile(read: (Long, Int) -> ByteArray?, name: String): ByteArray? {
         val sector = 2048L
         val root = read(16 * sector + 156, 34) ?: return null
@@ -241,7 +241,7 @@ object CoreMatch {
         while (i + 33 < dir.size) {
             val rec = dir[i].toInt() and 0xff
             if (rec == 0) {
-                // Registros não cruzam setor: pula pro próximo.
+                // Records don't cross sectors: skip to the next one.
                 i = (i / sector.toInt() + 1) * sector.toInt()
                 continue
             }
@@ -258,15 +258,15 @@ object CoreMatch {
     }
 
     /**
-     * Zip de DOS (tem .exe/.com/.bat) ou romset de arcade (só chips). Percorre
-     * os cabeçalhos locais; com tamanhos no descritor de dados (bit 3), desiste.
+     * DOS zip (has .exe/.com/.bat) or arcade romset (chips only). Walks
+     * the local headers; with sizes in the data descriptor (bit 3), gives up.
      */
     private fun zipConsole(read: (Long, Int) -> ByteArray?): String? {
         var off = 0L
         repeat(256) {
             val h = read(off, 30) ?: return null
             if (h.text(4) != "PK\u0003\u0004") {
-                // Fim dos arquivos (diretório central): nenhum executável de DOS.
+                // End of the files (central directory): no DOS executable.
                 return if (off > 0 && h.text(4) == "PK\u0001\u0002") "arcade" else null
             }
             val flags = h.u16le(6)
@@ -282,9 +282,9 @@ object CoreMatch {
     }
 
     /**
-     * Cores que abrem o arquivo. Os que declaram a extensão vêm antes e, se
-     * houver algum, os genéricos ("*") ficam de fora. Com [console] (o
-     * resultado de [sniff]), só os cores daquele console.
+     * Cores that open the file. Those that declare the extension come first and,
+     * if there are any, the generic ones ("*") are left out. With [console] (the
+     * result of [sniff]), only that console's cores.
      */
     fun candidates(fileName: String, cores: List<CoreInfo>, console: String? = null): List<CoreInfo> {
         val ext = extensionOf(fileName)
@@ -297,9 +297,9 @@ object CoreMatch {
     }
 
     /**
-     * Core pra abrir [game] agora. Fica com o core gravado enquanto ele for
-     * uma boa escolha. Se ele foi desinstalado, ou se era um genérico e agora
-     * existe um core específico pra extensão, troca pelo melhor candidato.
+     * Core to open [game] now. Keeps the stored core while it's still
+     * a good choice. If it was uninstalled, or it was a generic one and now
+     * there is a specific core for the extension, switches to the best candidate.
      */
     fun resolve(game: Game, cores: List<CoreInfo>): CoreInfo? {
         val candidates = candidates(game.fileName, cores)

@@ -5,13 +5,13 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Desenha o controle de cada console em SVG, numa página só (`index.html`),
- * pra conferir o layout sem o celular. Só roda com a variável
- * ANYCONSOLE_TOUCH_PREVIEW (a pasta de saída):
+ * Draws each console's controller as SVG, on a single page (`index.html`),
+ * to check the layout without the phone. Only runs with the
+ * ANYCONSOLE_TOUCH_PREVIEW variable (the output folder):
  *
  *   $env:ANYCONSOLE_TOUCH_PREVIEW = "C:\tmp\touch"; .\gradlew.bat :shell:testPlayDebugUnitTest --tests "*TouchPreviewTest*"
  *
- * O círculo azul em volta de um analógico é a área onde o dedo pega ele.
+ * The blue circle around a stick is the area where the finger grabs it.
  */
 class TouchPreviewTest {
 
@@ -24,7 +24,7 @@ class TouchPreviewTest {
         val html = StringBuilder("<!DOCTYPE html><meta charset=utf-8><body style='background:#111;color:#ccc;font:14px sans-serif'>")
         for (console in consoles) {
             html.append("<h3>$console</h3><div style='display:flex;gap:16px;align-items:flex-start'>")
-            // Celular de 2400 x 1080 a 2,75 px por dp.
+            // 2400 x 1080 phone at 2.75 px per dp.
             for ((w, h) in listOf(2400f to 1080f, 1080f to 2400f)) {
                 html.append(svg(console, w, h, if (w > h) 600 else 270))
             }

@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: MIT
-//! Canal de input no Windows: mesmo layout do Android ([`InputBlock`]) num
-//! mapeamento de arquivo anônimo. O shell cria; o core abre a partir de um
-//! HANDLE herdado ou duplicado (ver [`crate::shm`]).
+//! Input channel on Windows: same layout as Android ([`InputBlock`]) in an
+//! anonymous file mapping. The shell creates it; the core opens it from an
+//! inherited or duplicated HANDLE (see [`crate::shm`]).
 
 use crate::shm::{FILE_MAP_READ, HANDLE, SharedMemory};
 use crate::{InputBlock, PORTS, PadState, REGION_SIZE};
 
 pub struct Channel {
     shm: SharedMemory,
-    /// Último estado lido com `poll`, por canal (cada canal tem um leitor só).
+    /// Last state read with `poll`, per channel (each channel has a single reader).
     last: PadState,
 }
 
 impl Channel {
-    /// Lado do shell: cria a região e preenche o cabeçalho.
+    /// Shell side: creates the region and fills in the header.
     pub fn create() -> Option<Box<Channel>> {
         let shm = SharedMemory::create(REGION_SIZE)?;
         let channel = Box::new(Channel { shm, last: PadState::default() });
@@ -21,24 +21,24 @@ impl Channel {
         Some(channel)
     }
 
-    /// Lado do core: abre a região recebida do shell, só pra leitura.
-    /// Duplica o handle, então quem chamou pode fechar o dele.
+    /// Core side: opens the region received from the shell, read-only.
+    /// Duplicates the handle, so the caller can close its own.
     pub fn open(handle: HANDLE) -> Option<Box<Channel>> {
         let shm = SharedMemory::open(handle, REGION_SIZE, false)?;
         let channel = Box::new(Channel { shm, last: PadState::default() });
         channel.block().is_valid().then_some(channel)
     }
 
-    /// Handle pra entregar ao core: somente leitura e, com `inheritable`,
-    /// herdável pelo próximo processo criado. Quem chamou fecha com
-    /// [`crate::shm::close_handle`] depois do `CreateProcess`.
+    /// Handle to hand to the core: read-only and, with `inheritable`,
+    /// inheritable by the next process created. The caller closes it with
+    /// [`crate::shm::close_handle`] after `CreateProcess`.
     pub fn share_read_only(&self, inheritable: bool) -> Option<HANDLE> {
         self.shm.share(FILE_MAP_READ, inheritable)
     }
 
     fn block(&self) -> &InputBlock {
-        // SAFETY: a view tem pelo menos REGION_SIZE bytes, alinhada em página,
-        // e vive enquanto `self` existir. Todos os campos são atômicos.
+        // SAFETY: the view has at least REGION_SIZE bytes, is page-aligned,
+        // and lives as long as `self` exists. All fields are atomic.
         unsafe { &*(self.shm.as_ptr() as *const InputBlock) }
     }
 
@@ -54,7 +54,7 @@ impl Channel {
         true
     }
 
-    /// Lê a porta e guarda o resultado em [`Channel::last`].
+    /// Reads the port and stores the result in [`Channel::last`].
     pub fn poll(&mut self, port: usize) -> bool {
         if port >= PORTS {
             return false;
@@ -89,7 +89,7 @@ mod tests {
         assert!(shell.write(1, &state));
         assert!(core.poll(1));
         assert_eq!(*core.last(), state);
-        // O core não escreve, e porta inexistente é recusada.
+        // The core doesn't write, and a nonexistent port is refused.
         assert!(!core.write(1, &state));
         assert!(!core.poll(PORTS));
     }

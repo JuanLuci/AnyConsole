@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** Console de um disco pela trilha de dados do .cue ([CoreMatch.sniffCueData]). */
+/** Console of a disc by the .cue's data track ([CoreMatch.sniffCueData]). */
 class CueDataTest {
 
     private fun mem(data: ByteArray): (Long, Int) -> ByteArray? = { offset, n ->
@@ -15,7 +15,7 @@ class CueDataTest {
         for (k in 0 until 4) this[at + k] = (v ushr (8 * k)).toByte()
     }
 
-    /** Setores de 2048 bytes em setores brutos (2352), com [header] bytes antes dos dados e [lead] setores antes. */
+    /** 2048-byte sectors inside raw sectors (2352), with [header] bytes before the data and [lead] sectors before. */
     private fun raw(cooked: ByteArray, header: Int, lead: Int = 0): ByteArray {
         val sectors = cooked.size / 2048
         val out = ByteArray((lead + sectors) * 2352)
@@ -23,10 +23,10 @@ class CueDataTest {
         return out
     }
 
-    /** Setores de dados com [text] em [at] (deslocamento nos dados). */
+    /** Data sectors with [text] at [at] (offset in the data). */
     private fun data(sectors: Int, at: Int, text: String) = ByteArray(sectors * 2048).also { text.toByteArray().copyInto(it, at) }
 
-    /** ISO 9660 mínimo com um arquivo na raiz (e "PLAYSTATION" no volume, se [ps]). */
+    /** Minimal ISO 9660 with one file at the root (and "PLAYSTATION" in the volume, if [ps]). */
     private fun iso(file: String, content: String, ps: Boolean): ByteArray {
         val d = ByteArray(22 * 2048)
         if (ps) "PLAYSTATION".toByteArray().copyInto(d, 0x8008)
@@ -62,7 +62,7 @@ class CueDataTest {
     fun pcEngineEPcFxComAudioAntes() {
         val sheet = "FILE \"a.bin\" BINARY\r\n  TRACK 01 AUDIO\r\n    INDEX 01 00:00:00\r\n" +
             "FILE \"b.bin\" BINARY\r\n  TRACK 02 MODE1/2352\r\n    INDEX 00 00:00:00\r\n    INDEX 01 00:02:00\r\n"
-        // INDEX 01 em 00:02:00: os dados começam 150 setores dentro do arquivo.
+        // INDEX 01 at 00:02:00: the data starts 150 sectors into the file.
         assertEquals("pce", sniff(sheet, "b.bin" to raw(data(2, 2048 + 0x20, "PC Engine CD-ROM SYSTEM"), 16, lead = 150)))
         assertEquals("pcfx", sniff(sheet, "b.bin" to raw(data(1, 0, "PC-FX:Hu_CD-ROM "), 16, lead = 150)))
     }

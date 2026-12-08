@@ -4,13 +4,13 @@ import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONArray
 
-/** Uma opção que o core oferece ([com.anyconsole.core.ICore.getOptions]). */
+/** An option the core offers ([com.anyconsole.core.ICore.getOptions]). */
 data class CoreOption(val key: String, val desc: String, val value: String, val values: List<String>) {
-    /** O valor depois deste, voltando ao primeiro no fim. */
+    /** The value after this one, wrapping to the first at the end. */
     fun next(): String = values.getOrNull((values.indexOf(value) + 1) % values.size.coerceAtLeast(1)) ?: value
 
     companion object {
-        /** O JSON do getOptions; lixo ou formato desconhecido vira lista vazia. */
+        /** The getOptions JSON; garbage or an unknown format becomes an empty list. */
         fun parse(json: String?): List<CoreOption> = runCatching {
             val array = JSONArray(json ?: return emptyList())
             (0 until array.length()).mapNotNull { i ->
@@ -25,9 +25,9 @@ data class CoreOption(val key: String, val desc: String, val value: String, val 
 }
 
 /**
- * Valores que o usuário escolheu pras opções de um core, guardados por core
- * (ou por jogo e core, com [game]) e reaplicados (setOption) antes de cada
- * jogo: primeiro os do core, depois os do jogo por cima.
+ * Values the user picked for a core's options, stored per core
+ * (or per game and core, with [game]) and reapplied (setOption) before each
+ * game: first the core's, then the game's on top.
  */
 class CoreOptionStore(private val prefs: SharedPreferences, core: String, game: String? = null) {
 
@@ -42,7 +42,7 @@ class CoreOptionStore(private val prefs: SharedPreferences, core: String, game: 
 
     fun put(key: String, value: String) = prefs.edit().putString(prefix + key, value).apply()
 
-    /** Volta tudo pro padrão do core. */
+    /** Resets everything to the core's defaults. */
     fun clear() {
         val edit = prefs.edit()
         prefs.all.keys.filter { it.startsWith(prefix) }.forEach(edit::remove)
@@ -53,15 +53,15 @@ class CoreOptionStore(private val prefs: SharedPreferences, core: String, game: 
         private fun prefsOf(context: Context, perGame: Boolean): SharedPreferences =
             context.getSharedPreferences(if (perGame) "core_options_game" else "core_options", Context.MODE_PRIVATE)
 
-        /** Quantas opções de core o jogo guarda (de qualquer core). */
+        /** How many core options the game stores (from any core). */
         fun countForGame(context: Context, game: String): Int =
             prefsOf(context, true).all.keys.count { it.startsWith("$game\n") }
 
-        /** Jogos com opção de core própria. */
+        /** Games with their own core options. */
         fun gamesWithOptions(context: Context): Set<String> =
             prefsOf(context, true).all.keys.map { it.substringBefore('\n') }.toSet()
 
-        /** Apaga as opções de core próprias do jogo, de todos os cores. */
+        /** Deletes the game's own core options, for all cores. */
         fun clearGame(context: Context, game: String) {
             val prefs = prefsOf(context, true)
             val edit = prefs.edit()

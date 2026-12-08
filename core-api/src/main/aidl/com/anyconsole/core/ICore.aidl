@@ -4,62 +4,62 @@ package com.anyconsole.core;
 import android.os.ParcelFileDescriptor;
 import android.view.Surface;
 
-// Contrato entre o shell e cada core (plugin APK).
+// Contract between the shell and each core (plugin APK).
 //
-// O core expõe um Service exportado com <action android:name="com.anyconsole.CORE"/>
-// e devolve uma implementação desta interface em onBind(). O shell encontra os
-// cores com PackageManager.queryIntentServices(ACTION) e se conecta via bindService().
+// The core exposes an exported Service with <action android:name="com.anyconsole.CORE"/>
+// and returns an implementation of this interface in onBind(). The shell finds the
+// cores with PackageManager.queryIntentServices(ACTION) and connects via bindService().
 //
-// Compatibilidade binária: métodos novos só entram NO FIM da interface, e
-// API_VERSION sobe junto. Nunca reordenar nem remover métodos.
+// Binary compatibility: new methods only go AT THE END of the interface, and
+// API_VERSION goes up with them. Never reorder or remove methods.
 interface ICore {
-    // ---- Constantes compartilhadas (geradas pra Java, Kotlin e C++/NDK) ----
+    // ---- Shared constants (generated for Java, Kotlin and C++/NDK) ----
 
     const int API_VERSION = 7;
 
     const String ACTION = "com.anyconsole.CORE";
 
-    // Chaves de <meta-data> dentro do <service> do core.
-    const String META_CONSOLE = "com.anyconsole.core.CONSOLE";       // ex.: "ps2", "gba"
-    const String META_EXTENSIONS = "com.anyconsole.core.EXTENSIONS"; // ex.: "iso,chd,bin" ou "*"
-    // Opcionais, lidas pelo próprio core (LibretroCoreService) e pelo pacote
-    // de core baixado (tools/package-cores.ps1).
-    // Opções libretro com valor nosso, "chave=valor;chave=valor".
+    // <meta-data> keys inside the core's <service>.
+    const String META_CONSOLE = "com.anyconsole.core.CONSOLE";       // e.g. "ps2", "gba"
+    const String META_EXTENSIONS = "com.anyconsole.core.EXTENSIONS"; // e.g. "iso,chd,bin" or "*"
+    // Optional, read by the core itself (LibretroCoreService) and by the
+    // downloaded core package (tools/package-cores.ps1).
+    // libretro options with our own value, "key=value;key=value".
     const String META_OPTIONS = "com.anyconsole.core.OPTIONS";
-    // Variáveis de ambiente antes do load, "NOME=valor;...". $saves e $system
-    // viram as pastas do core.
+    // Environment variables before the load, "NAME=value;...". $saves and $system
+    // become the core's folders.
     const String META_ENV = "com.anyconsole.core.ENV";
 
-    // Chaves de setOption (API_VERSION 2) definidas pelo contrato.
+    // setOption keys (API_VERSION 2) defined by the contract.
     const String OPTION_AUDIO = "anyconsole.audio";
     const String OPTION_THROTTLE = "anyconsole.throttle";
     const String OPTION_CAPTURE = "anyconsole.capture";
     const String OPTION_ROM_NAME = "anyconsole.rom_name";
     const String OPTION_SCALE = "anyconsole.scale";
     const String OPTION_FILTER = "anyconsole.filter";
-    // API_VERSION 7: proporção, zoom e posição da imagem.
+    // API_VERSION 7: image aspect ratio, zoom and position.
     const String OPTION_ASPECT = "anyconsole.aspect";
     const String OPTION_ZOOM = "anyconsole.zoom";
     const String OPTION_ALIGN = "anyconsole.align";
-    // API_VERSION 7: efeito de tela, "none", "scanlines" (TV de tubo) ou
-    // "lcd" (grade do portátil). Sem efeito com Vulkan.
+    // API_VERSION 7: screen effect, "none", "scanlines" (CRT TV) or
+    // "lcd" (handheld grid). No effect with Vulkan.
     const String OPTION_EFFECT = "anyconsole.effect";
-    // API_VERSION 7: velocidade do jogo, "1" normal, "2" acelerado, "0.5"
-    // câmera lenta (0.1 a 16). Fora de 1 o som fica mudo.
+    // API_VERSION 7: game speed, "1" normal, "2" fast-forward, "0.5"
+    // slow motion (0.1 to 16). Away from 1 the sound is muted.
     const String OPTION_SPEED = "anyconsole.speed";
-    // API_VERSION 7: voltar no tempo. REWIND "on" liga a fita (guarda os
-    // estados recentes); REWINDING "on" enquanto o botão de voltar está
-    // apertado. Estado maior que 16 MB não entra na fita.
+    // API_VERSION 7: rewind. REWIND "on" turns on the tape (keeps the
+    // recent states); REWINDING "on" while the rewind button is
+    // held. A state larger than 16 MB does not go on the tape.
     const String OPTION_REWIND = "anyconsole.rewind";
     const String OPTION_REWINDING = "anyconsole.rewinding";
-    // API_VERSION 7: run-ahead, "0" a "4" frames. Tira atraso de controle
-    // rodando frames à frente; custa (n + 1) vezes o processamento.
+    // API_VERSION 7: run-ahead, "0" to "4" frames. Removes input lag by
+    // running frames ahead; costs (n + 1) times the processing.
     const String OPTION_RUNAHEAD = "anyconsole.runahead";
-    // Só o serviço de core do próprio shell (versão GitHub) entende: qual core
-    // baixado carregar. Vem antes de tudo.
+    // Only the shell's own core service (GitHub build) understands it: which
+    // downloaded core to load. Comes before everything else.
     const String OPTION_RUNTIME_CORE = "anyconsole.runtime_core";
 
-    // Bitmask de botões do canal de input (InputChannel / anyconsole_ipc.h).
+    // Button bitmask of the input channel (InputChannel / anyconsole_ipc.h).
     const int BUTTON_UP     = 1;
     const int BUTTON_DOWN   = 2;
     const int BUTTON_LEFT   = 4;
@@ -77,146 +77,146 @@ interface ICore {
     const int BUTTON_START  = 16384;
     const int BUTTON_SELECT = 32768;
 
-    // ---- Métodos (API_VERSION 1) ----
+    // ---- Methods (API_VERSION 1) ----
 
-    // Versão do contrato que o core implementa. O shell recusa cores com
-    // versão maior que a sua.
+    // Contract version the core implements. The shell rejects cores with a
+    // version higher than its own.
     int getApiVersion();
 
-    // O shell abre o arquivo e passa o descritor; o core não precisa de
-    // permissão de armazenamento. O core é dono do descritor e deve fechá-lo.
+    // The shell opens the file and passes the descriptor; the core does not need
+    // storage permission. The core owns the descriptor and must close it.
     void loadGame(in ParcelFileDescriptor rom);
 
-    // Surface onde o core renderiza direto. Recebe null quando a view do
-    // shell é destruída: o core deve parar de desenhar e soltar a anterior.
+    // Surface the core renders to directly. Receives null when the shell's
+    // view is destroyed: the core must stop drawing and release the previous one.
     void setSurface(in Surface surface);
 
     byte[] saveState();
     void loadState(in byte[] state);
 
-    // Região de shared memory com o estado dos controles, escrita pelo shell
-    // a cada evento e somente leitura pro core. O core abre com
-    // InputChannel.open() (Kotlin) ou aci_input_open() (C), lê uma vez por
-    // frame, e fecha este descritor. Nenhuma chamada binder por evento.
+    // Shared memory region with the controller state, written by the shell
+    // on every event and read-only for the core. The core opens it with
+    // InputChannel.open() (Kotlin) or aci_input_open() (C), reads it once per
+    // frame, and closes this descriptor. No binder call per event.
     void setInputChannel(in ParcelFileDescriptor channel);
 
     // ---- API_VERSION 2 ----
 
-    // Opção chave/valor, chamada antes de loadGame. Chaves "anyconsole.*" são
-    // do contrato (abaixo); as outras vão pro core (ex.: opções de core
-    // libretro, "mgba_skip_bios" = "ON"). Chave desconhecida é ignorada.
-    //   anyconsole.audio    "on" (padrão) | "off": sem saída de som
-    //   anyconsole.throttle "on" (padrão) | "off": roda o mais rápido possível
-    //   anyconsole.capture  "off" (padrão) | "on": a Surface é de captura
-    //                       (ImageReader RGBX_8888): frame sem tarjas, sempre RGBX
-    //   anyconsole.rom_name nome do arquivo do jogo (ex.: "Jogo.nes"). O fd
-    //                       não diz a extensão, e alguns cores precisam dela.
-    //   anyconsole.scale    "fit" (padrão) | "integer" | "stretch": a imagem
-    //                       cabe na tela com tarjas, em múltiplo inteiro, ou
-    //                       esticada. Vale também com o jogo rodando.
-    //   anyconsole.filter   "smooth" (padrão) | "sharp": pixels suaves ou
-    //                       nítidos ao ampliar. Vale também com o jogo rodando.
-    //   anyconsole.aspect   "core" (padrão: a do core) | "square" (pixels
-    //                       quadrados) | "L:A" (ex.: "4:3", "16:9"). Vale na hora.
-    //   anyconsole.zoom     "100" (padrão) a "300": % de zoom, cortando as
-    //                       bordas do frame. Vale na hora.
-    //   anyconsole.align    "center" (padrão) | "top" | "bottom": onde a imagem
-    //                       fica quando sobra tela na vertical. Vale na hora.
+    // Key/value option, called before loadGame. "anyconsole.*" keys belong to
+    // the contract (below); the others go to the core (e.g. libretro core
+    // options, "mgba_skip_bios" = "ON"). An unknown key is ignored.
+    //   anyconsole.audio    "on" (default) | "off": no sound output
+    //   anyconsole.throttle "on" (default) | "off": runs as fast as possible
+    //   anyconsole.capture  "off" (default) | "on": the Surface is a capture one
+    //                       (ImageReader RGBX_8888): frame without bars, always RGBX
+    //   anyconsole.rom_name file name of the game (e.g. "Game.nes"). The fd
+    //                       does not tell the extension, and some cores need it.
+    //   anyconsole.scale    "fit" (default) | "integer" | "stretch": the image
+    //                       fits the screen with bars, at an integer multiple, or
+    //                       stretched. Also applies while the game is running.
+    //   anyconsole.filter   "smooth" (default) | "sharp": smooth or sharp
+    //                       pixels when scaling up. Also applies while the game is running.
+    //   anyconsole.aspect   "core" (default: the core's) | "square" (square
+    //                       pixels) | "W:H" (e.g. "4:3", "16:9"). Applies immediately.
+    //   anyconsole.zoom     "100" (default) to "300": zoom %, cropping the
+    //                       frame's borders. Applies immediately.
+    //   anyconsole.align    "center" (default) | "top" | "bottom": where the image
+    //                       sits when there is spare vertical screen. Applies immediately.
     void setOption(String key, String value);
 
     // ---- API_VERSION 3 ----
 
-    // Outro arquivo do mesmo jogo, chamado antes de loadGame, um por arquivo:
-    // as trilhas de um .cue, os .cue de um .m3u, a .sub de um .img. O jogo
-    // principal continua indo por loadGame (com o nome em anyconsole.rom_name).
-    // `name` é só o nome do arquivo, como o .cue/.m3u se refere a ele (ex.:
-    // "Jogo (Track 2).bin"); o core enxerga todos os arquivos na mesma pasta.
-    // O core é dono do descritor e deve fechá-lo. Valem até o próximo loadGame.
+    // Another file of the same game, called before loadGame, one per file:
+    // the tracks of a .cue, the .cue files of a .m3u, the .sub of an .img. The main
+    // game still goes through loadGame (with its name in anyconsole.rom_name).
+    // `name` is just the file name, as the .cue/.m3u refers to it (e.g.
+    // "Game (Track 2).bin"); the core sees all the files in the same folder.
+    // The core owns the descriptor and must close it. They last until the next loadGame.
     void addFile(String name, in ParcelFileDescriptor file);
 
     // ---- API_VERSION 4 ----
 
-    // Reinicia o jogo, como o botão de reset do console. False se o core não
-    // tem como (sem jogo, ou sem retro_reset).
+    // Restarts the game, like the console's reset button. False if the core
+    // cannot (no game, or no retro_reset).
     boolean reset();
 
     // ---- API_VERSION 5 ----
 
-    // Opções que o próprio core oferece, pro menu do shell, depois de
-    // loadGame. JSON: [{"key","desc","value","values":["a","b"]}], na ordem
-    // do core; "value" é o atual. Mudar uma é setOption(key, valor) — vale na
-    // hora ou só no próximo jogo, conforme o core. "[]" se não tem nenhuma.
+    // Options the core itself offers, for the shell's menu, after
+    // loadGame. JSON: [{"key","desc","value","values":["a","b"]}], in the core's
+    // order; "value" is the current one. Changing one is setOption(key, value) — it applies
+    // immediately or only on the next game, depending on the core. "[]" if there are none.
     String getOptions();
 
     // ---- API_VERSION 6 ----
 
-    // Save state por arquivo. O de saveState()/loadState() vai inteiro numa
-    // chamada binder, que não passa de ~1 MB: o estado de PS2, PSP, N64 ou
-    // Dreamcast tem dezenas de MB. O shell abre o arquivo e passa o
-    // descritor; o core é dono dele e deve fechá-lo.
-    // Grava o estado em `file` (aberto pra escrita, vazio). False se o core
-    // não salva estado.
+    // File-based save state. The saveState()/loadState() one goes whole in a
+    // single binder call, which cannot exceed ~1 MB: a PS2, PSP, N64 or
+    // Dreamcast state is tens of MB. The shell opens the file and passes the
+    // descriptor; the core owns it and must close it.
+    // Writes the state to `file` (open for writing, empty). False if the core
+    // does not save state.
     boolean saveStateTo(in ParcelFileDescriptor file);
-    // Lê o estado de `file` (aberto pra leitura). False se o core recusou.
+    // Reads the state from `file` (open for reading). False if the core refused.
     boolean loadStateFrom(in ParcelFileDescriptor file);
 
     // ---- API_VERSION 7 ----
 
-    // Contadores desde o loadGame, pro contador de FPS do shell, que lê de
-    // tempos em tempos e divide a diferença pelo tempo. JSON:
+    // Counters since loadGame, for the shell's FPS counter, which reads them from
+    // time to time and divides the difference by the elapsed time. JSON:
     //   {"runs": N, "frames": N, "fps": 59.94}
-    //   runs   frames emulados (retro_run)
-    //   frames frames novos entregues à tela (sem os repetidos)
-    //   fps    taxa nativa do console; runs/s dividido por ela é a velocidade
-    // Campo que o core não conhece fica de fora; "{}" sem jogo.
+    //   runs   emulated frames (retro_run)
+    //   frames new frames delivered to the screen (without the repeated ones)
+    //   fps    the console's native rate; runs/s divided by it is the speed
+    // A field the core does not know is left out; "{}" without a game.
     String getStats();
 
-    // Vibração que o jogo pede agora na porta (0 a 3): (forte << 8) | fraca,
-    // cada motor de 0 a 255. -1 se o core não vibra (não pediu a interface
-    // de vibração do libretro): o shell para de perguntar até o próximo jogo.
+    // Rumble the game is requesting right now on the port (0 to 3): (strong << 8) | weak,
+    // each motor from 0 to 255. -1 if the core does not rumble (it did not request the
+    // libretro rumble interface): the shell stops asking until the next game.
     int getRumble(int port);
 
-    // Discos do jogo, pra trocar de disco. JSON:
-    //   {"index": 0, "count": 2, "labels": ["Disco 1", null]}
-    // Rótulo null: o shell mostra "Disco N". "{}" se o core não troca disco.
+    // The game's discs, for swapping discs. JSON:
+    //   {"index": 0, "count": 2, "labels": ["Disc 1", null]}
+    // null label: the shell shows "Disc N". "{}" if the core does not swap discs.
     String getDiscs();
 
-    // Troca pro disco `index` (abre a bandeja, troca e fecha). False se recusou.
+    // Switches to disc `index` (opens the tray, swaps and closes it). False if refused.
     boolean setDisc(int index);
 
-    // Trapaças ligadas, no formato do core (Game Genie, Action Replay,
-    // GameShark...). Substitui as anteriores; vazio desliga todas. False se o
-    // core não tem trapaças.
+    // Enabled cheats, in the core's format (Game Genie, Action Replay,
+    // GameShark...). Replaces the previous ones; empty turns them all off. False if
+    // the core has no cheats.
     boolean setCheats(in String[] codes);
 
-    // RetroAchievements. O shell passa a conta por setOption antes do
-    // loadGame (CHEEVOS_*); o core identifica o jogo e acompanha a memória.
-    // O core não tem rede: os pedidos HTTP saem em pollCheevos, o shell faz
-    // e devolve a resposta com answerCheevos. Em hardcore o core recusa
-    // carregar estado, trapaça, voltar no tempo e câmera lenta.
+    // RetroAchievements. The shell passes the account through setOption before
+    // loadGame (CHEEVOS_*); the core identifies the game and watches its memory.
+    // The core has no network: the HTTP requests come out in pollCheevos, the shell
+    // makes them and returns the response with answerCheevos. In hardcore the core
+    // refuses loading state, cheats, rewind and slow motion.
     const String OPTION_CHEEVOS_USER = "anyconsole.cheevos_user";
     const String OPTION_CHEEVOS_TOKEN = "anyconsole.cheevos_token";
     const String OPTION_CHEEVOS_HARDCORE = "anyconsole.cheevos_hardcore"; // "on" | "off"
-    // Id do console no RetroAchievements (rc_consoles.h); "0": pela extensão.
+    // RetroAchievements console id (rc_consoles.h); "0": by the extension.
     const String OPTION_CHEEVOS_CONSOLE = "anyconsole.cheevos_console";
 
-    // Pedidos e eventos desde a última chamada. JSON:
+    // Requests and events since the last call. JSON:
     //   {"active": true,
     //    "requests": [{"id": 1, "url": "...", "post": "...", "type": "..."}],
     //    "events": [{"kind": 1, "id", "title", "description", "points", "badge", "extra"}]}
-    // kind: 1 conquista, 2/3/4 placar começou/falhou/enviado, 5 jogo
-    // completo, 6 jogo identificado (extra "feitas/total pontos/total"),
-    // 7 falhou (login ou jogo), 8 erro do servidor, 9 sem conexão,
-    // 10 reconectou, 11 progresso (extra "3/10"), 12/13 desafio aparece/some.
-    // "{}" se o core não tem conquistas.
+    // kind: 1 achievement, 2/3/4 leaderboard started/failed/submitted, 5 game
+    // completed, 6 game identified (extra "unlocked/total points/total"),
+    // 7 failed (login or game), 8 server error, 9 no connection,
+    // 10 reconnected, 11 progress (extra "3/10"), 12/13 challenge shows/hides.
+    // "{}" if the core has no achievements.
     String pollCheevos();
 
-    // Resposta HTTP do pedido `id`: status (0 se não houve resposta) e corpo (UTF-8).
+    // HTTP response to request `id`: status (0 if there was no response) and body (UTF-8).
     void answerCheevos(int id, int status, in byte[] body);
 
-    // Conquistas do jogo, pro menu. JSON:
+    // The game's achievements, for the menu. JSON:
     //   {"hardcore": false, "items": [{"id", "title", "description", "points",
     //    "unlocked", "badge", "progress", "bucket"}]}
-    // "{}" sem jogo identificado.
+    // "{}" without an identified game.
     String getCheevos();
 }

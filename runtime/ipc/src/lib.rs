@@ -1,22 +1,22 @@
 // SPDX-License-Identifier: MIT
-//! Canal de input por shared memory entre o shell e os cores do AnyConsole.
+//! Shared-memory input channel between the AnyConsole shell and its cores.
 //!
-//! O shell cria uma região de [`REGION_SIZE`] bytes, escreve o estado de cada
-//! controle com [`Slot::write`] e passa a região ao core, que mapeia só pra
-//! leitura e consulta com [`Slot::read`] uma vez por frame.
+//! The shell creates a region of [`REGION_SIZE`] bytes, writes each
+//! controller's state with [`Slot::write`] and passes the region to the core,
+//! which maps it read-only and queries it with [`Slot::read`] once per frame.
 //!
-//! - Android: região ashmem; o fd vai pelo AIDL (`ICore.setInputChannel`).
-//! - Windows: mapeamento de arquivo anônimo; o HANDLE vai herdado na linha de
-//!   comando do processo do core (ver [`shm`]).
+//! - Android: ashmem region; the fd goes over AIDL (`ICore.setInputChannel`).
+//! - Windows: anonymous file mapping; the HANDLE is inherited via the core
+//!   process's command line (see [`shm`]).
 //!
-//! O módulo [`frame`] tem o transporte de frames de vídeo no sentido
-//! contrário (core -> shell), também por shared memory.
+//! The [`frame`] module has the video frame transport in the opposite
+//! direction (core -> shell), also over shared memory.
 //!
-//! Cada porta é protegida por um seqlock: o escritor nunca espera, e o leitor
-//! nunca vê um estado escrito pela metade. Há um escritor por porta (o shell).
+//! Each port is protected by a seqlock: the writer never waits, and the reader
+//! never sees a half-written state. There is one writer per port (the shell).
 //!
-//! O layout é ABI estável: está espelhado em `core-api/include/anyconsole_ipc.h`.
-//! Mudou o layout, sobe [`VERSION`].
+//! The layout is a stable ABI: it is mirrored in `core-api/include/anyconsole_ipc.h`.
+//! If the layout changes, bump [`VERSION`].
 
 #![allow(clippy::missing_safety_doc)]
 
@@ -41,7 +41,7 @@ mod sys;
 pub use channel::Channel;
 pub use sys::now_ns;
 
-/// "ACI1" em little-endian.
+/// "ACI1" in little-endian.
 pub const MAGIC: u32 = u32::from_le_bytes(*b"ACI1");
 pub const VERSION: u32 = 1;
 pub const PORTS: usize = 4;
@@ -49,8 +49,8 @@ pub const PORTS: usize = 4;
 pub const AXES: usize = 6;
 pub const REGION_SIZE: usize = 4096;
 
-/// Quantas vezes o leitor tenta antes de desistir de um frame. Só esgota se o
-/// escritor morrer no meio de uma escrita (seq preso em ímpar).
+/// How many times the reader tries before giving up for a frame. Only runs out
+/// if the writer dies in the middle of a write (seq stuck at an odd value).
 const MAX_READ_RETRIES: u32 = 64;
 
 #[repr(C, align(64))]
@@ -62,8 +62,8 @@ pub struct Header {
     pub slot_size: AtomicU32,
 }
 
-/// Estado de uma porta. 64 bytes alinhados: cada porta na própria linha de
-/// cache, pra escrita numa não invalidar a leitura de outra.
+/// State of one port. 64 aligned bytes: each port on its own cache line,
+/// so a write to one doesn't invalidate reads of another.
 #[repr(C, align(64))]
 #[derive(Default)]
 pub struct Slot {
@@ -71,8 +71,8 @@ pub struct Slot {
     buttons: AtomicU32,
     time_ns: AtomicU64,
     axes: [AtomicU32; AXES],
-    /// Dedo apontando na tela: x, y (bits de f32) e [`PadState::pointer_flags`].
-    /// Cabe na sobra dos 64 bytes: core antigo ignora, shell antigo deixa zero.
+    /// Finger pointing at the screen: x, y (f32 bits) and [`PadState::pointer_flags`].
+    /// Fits in the spare room of the 64 bytes: an old core ignores it, an old shell leaves it zero.
     pointer: [AtomicU32; 3],
 }
 
@@ -87,26 +87,26 @@ const _: () = assert!(size_of::<Header>() == 64);
 const _: () = assert!(size_of::<Slot>() == 64);
 const _: () = assert!(size_of::<InputBlock>() <= REGION_SIZE);
 
-/// Estado de um controle. `time_ns` é [`now_ns`] do momento da escrita
-/// (CLOCK_MONOTONIC no Android, QueryPerformanceCounter no Windows), o mesmo
-/// relógio nos dois processos: o core calcula a latência com ele.
+/// State of one controller. `time_ns` is [`now_ns`] at the moment of the write
+/// (CLOCK_MONOTONIC on Android, QueryPerformanceCounter on Windows), the same
+/// clock in both processes: the core computes latency with it.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PadState {
     pub time_ns: u64,
     pub buttons: u32,
     pub axes: [f32; AXES],
-    /// Onde o dedo aponta, de 0 a 1 na tela inteira (a Surface do core), x
-    /// pra direita e y pra baixo. Vale com [`POINTER_DOWN`] em `pointer_flags`.
+    /// Where the finger points, 0 to 1 across the whole screen (the core's Surface),
+    /// x to the right and y down. Valid with [`POINTER_DOWN`] in `pointer_flags`.
     pub pointer: [f32; 2],
     pub pointer_flags: u32,
 }
 
-/// `pointer_flags`: um dedo apontando (Wii, pistola, tela de toque do DS).
+/// `pointer_flags`: a finger pointing (Wii, light gun, DS touch screen).
 pub const POINTER_DOWN: u32 = 1;
 
 impl InputBlock {
-    /// Preenche o cabeçalho. A região (ashmem ou mapeamento) já nasce zerada.
+    /// Fills in the header. The region (ashmem or mapping) starts out zeroed.
     pub fn init(&self) {
         self.header.magic.store(MAGIC, Relaxed);
         self.header.version.store(VERSION, Relaxed);
@@ -115,7 +115,7 @@ impl InputBlock {
         fence(Release);
     }
 
-    /// Confere se a região foi criada por uma versão compatível do shell.
+    /// Checks that the region was created by a compatible version of the shell.
     pub fn is_valid(&self) -> bool {
         fence(Acquire);
         self.header.magic.load(Relaxed) == MAGIC
@@ -126,7 +126,7 @@ impl InputBlock {
 }
 
 impl Slot {
-    /// Só um escritor por porta.
+    /// Only one writer per port.
     pub fn write(&self, state: &PadState) {
         let seq = self.seq.load(Relaxed);
         self.seq.store(seq.wrapping_add(1), Relaxed);
@@ -142,8 +142,8 @@ impl Slot {
         self.seq.store(seq.wrapping_add(2), Release);
     }
 
-    /// Lê um estado consistente, ou `None` se o escritor estiver travado no
-    /// meio de uma escrita.
+    /// Reads a consistent state, or `None` if the writer is stuck in the
+    /// middle of a write.
     pub fn read(&self) -> Option<PadState> {
         for _ in 0..MAX_READ_RETRIES {
             let before = self.seq.load(Acquire);
@@ -201,12 +201,12 @@ mod tests {
     #[test]
     fn stuck_writer_gives_none() {
         let block = InputBlock::default();
-        block.slots[0].seq.store(1, Relaxed); // escritor "morreu" no meio
+        block.slots[0].seq.store(1, Relaxed); // writer "died" midway
         assert_eq!(block.slots[0].read(), None);
     }
 
-    /// O escritor grava estados onde todos os campos derivam do mesmo número.
-    /// Se o leitor visse uma escrita pela metade, os campos discordariam.
+    /// The writer stores states where every field derives from the same number.
+    /// If the reader saw a half-done write, the fields would disagree.
     #[test]
     fn no_torn_reads_under_contention() {
         let block = Arc::new(InputBlock::default());

@@ -54,13 +54,13 @@ import com.anyconsole.shell.ui.theme.ThemeStore
 private val CARD_W = 168.dp
 private val CARD_H = 96.dp
 
-/** O que o editor abre: uma paleta do usuário, ou uma nova a partir de outra. */
+/** What the editor opens: a user palette, or a new one based on another. */
 private data class EditTarget(val start: Palette, val defaultName: String)
 
 /**
- * Tela "Tema": paletas prontas e as do usuário. Escolher aplica na hora, no
- * app inteiro. A barra de cima age sobre a paleta em uso (personalizar,
- * editar, excluir, voltar ao padrão); Y num cartão abre o editor direto.
+ * "Theme" screen: built-in palettes and the user's. Picking one applies it
+ * right away, across the whole app. The top bar acts on the palette in use
+ * (customize, edit, delete, reset to default); Y on a card opens the editor.
  */
 @Composable
 fun ThemeScreen(
@@ -74,7 +74,7 @@ fun ThemeScreen(
     var editing by remember { mutableStateOf<EditTarget?>(null) }
     var confirmDelete by remember { mutableStateOf<Palette?>(null) }
 
-    // Nova paleta (ou cópia de uma pronta): parte das cores de [base].
+    // New palette (or copy of a built-in one): starts from the colors of [base].
     fun startNew(base: Palette) {
         val n = store.nextNumber { context.getString(R.string.theme_default_name, it) }
         editing = EditTarget(base.copy(id = "", name = ""), context.getString(R.string.theme_default_name, n))
@@ -185,7 +185,7 @@ private fun PaletteList(
     }
 }
 
-/** Paleta em uso, com as ações que valem pra ela. */
+/** Palette in use, with the actions that apply to it. */
 @Composable
 private fun ActiveBar(
     active: Palette,
@@ -232,7 +232,7 @@ private fun ActiveBar(
 private fun Section(title: String, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
     Column {
         Text(title, style = AcTheme.type.heading, color = AcTheme.colors.text, modifier = Modifier.padding(horizontal = 24.dp))
-        // Folga em volta pro contorno de foco e o aumento não serem cortados.
+        // Padding around so the focus outline and the scale-up aren't clipped.
         LazyRow(
             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp),

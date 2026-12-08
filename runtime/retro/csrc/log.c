@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// retro_log_printf_t é variádica (estilo printf), e Rust estável não define
-// funções variádicas. Este shim formata a mensagem e repassa pro Rust.
+// retro_log_printf_t is variadic (printf style), and stable Rust can't define
+// variadic functions. This shim formats the message and hands it to Rust.
 #include <stdarg.h>
 #include <stdio.h>
 
