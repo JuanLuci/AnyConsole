@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/icon/anyconsole.svg" width="128" alt="AnyConsole icon: a D-pad and four face buttons"></p>
+<p align="center"><img src="docs/media/banner.svg" width="100%" alt="AnyConsole: every console, one app. A pixel-art desk with a TV, consoles and a controller"></p>
 
 # AnyConsole
 

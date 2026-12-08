@@ -1,12 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="18 18 72 72">
   <title>AnyConsole</title>
   <!-- The part of the 108x108 adaptive icon a launcher shows (shell/src/main/res/drawable/ic_launcher_foreground.xml). -->
+  <!-- A cartridge in front of a disc; the disc's four colors are the four console families. -->
   <rect x="18" y="18" width="72" height="72" rx="16" fill="#16191F"/>
-  <!-- D-pad -->
-  <path d="M34 42 H42 V50 H50 V58 H42 V66 H34 V58 H26 V50 H34 Z" fill="#EEF0F4" stroke="#EEF0F4" stroke-width="2" stroke-linejoin="round"/>
-  <!-- Face buttons -->
-  <circle cx="70" cy="45.5" r="4.6" fill="#EEF0F4"/>
-  <circle cx="61.5" cy="54" r="4.6" fill="#EEF0F4"/>
-  <circle cx="70" cy="62.5" r="4.6" fill="#EEF0F4"/>
-  <circle cx="78.5" cy="54" r="4.6" fill="#FF7A59"/>
+  <g fill="none" stroke-width="12.5">
+    <path d="M49.5 35.92 A16 16 0 0 1 70.5 35.92" stroke="#FF7A59"/>
+    <path d="M72.08 37.5 A16 16 0 0 1 72.08 58.5" stroke="#F5C04A"/>
+    <path d="M70.5 60.08 A16 16 0 0 1 49.5 60.08" stroke="#3FC1B0"/>
+    <path d="M47.92 58.5 A16 16 0 0 1 47.92 37.5" stroke="#8C7CF0"/>
+  </g>
+  <circle cx="60" cy="48" r="6.2" fill="none" stroke="#5A606C" stroke-width="1.6"/>
+  <circle cx="60" cy="48" r="2.6" fill="#5A606C"/>
+  <rect x="27" y="50" width="23" height="28.5" rx="3" fill="#EEF0F4" stroke="#16191F" stroke-width="2.5"/>
+  <rect x="31.14" y="54.84" width="14.72" height="11.97" rx="1.8" fill="#C9CED8"/>
+  <path d="M36.95 56.52h3.1v2.76h2.76v3.1h-2.76v2.76h-3.1v-2.76h-2.76v-3.1h2.76z" fill="#16191F"/>
+  <path d="M31.14 70.52h14.72M31.14 73.94h14.72" stroke="#C9CED8" stroke-width="2" stroke-linecap="round"/>
 </svg>

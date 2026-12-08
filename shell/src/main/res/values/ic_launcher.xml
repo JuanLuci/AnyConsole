@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#16191F</color>
-    <color name="ic_launcher_accent">#FF7A59</color>
+    <!-- The disc's four colors, one per console family. -->
+    <color name="ic_launcher_coral">#FF7A59</color>
+    <color name="ic_launcher_amber">#F5C04A</color>
+    <color name="ic_launcher_teal">#3FC1B0</color>
+    <color name="ic_launcher_violet">#8C7CF0</color>
 </resources>
