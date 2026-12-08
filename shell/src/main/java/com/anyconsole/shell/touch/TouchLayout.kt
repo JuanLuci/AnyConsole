@@ -211,6 +211,17 @@ object TouchLayout {
             select = Btn("−", ICore.BUTTON_SELECT),
             start = Btn("+", ICore.BUTTON_START),
         )
+        "switch" -> Spec(
+            Face.DIAMOND,
+            NINTENDO,
+            listOf(
+                Btn("L", ICore.BUTTON_L1) to Btn("R", ICore.BUTTON_R1),
+                Btn("ZL", ICore.BUTTON_L2) to Btn("ZR", ICore.BUTTON_R2),
+            ),
+            sticks = 2,
+            select = Btn("−", ICore.BUTTON_SELECT),
+            start = Btn("+", ICore.BUTTON_START),
+        )
         // Beetle Saturn: A, B e C são B, A e R do RetroPad; X, Y e Z são Y,
         // X e L; L e R são L2 e R2.
         "saturn" -> Spec(

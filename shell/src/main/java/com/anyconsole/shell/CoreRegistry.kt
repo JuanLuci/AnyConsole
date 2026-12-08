@@ -53,6 +53,8 @@ object CoreRegistry {
             .mapNotNull { it.serviceInfo }
             .filter { it.exported }
             .map { toCoreInfo(pm, it) }
+            // build, like the external Switch apps (docs/contexto.md).
+            .filter { it.console != ExternalApps.SWITCH || ExternalApps.enabled }
             .plus(CoreStore.coreInfos(context))
             .plus(ExternalApps.query(context))
             .sortedWith(compareBy({ it.console }, { it.label }))
