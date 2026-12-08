@@ -1,4 +1,4 @@
-//! Tema: paleta em uso, prontas, as do usuário e o editor.
+//! Theme: palette in use, presets, the user's ones and the editor.
 
 use iced::widget::{Space, button, column, container, row, scrollable, slider, stack, text_input};
 use iced::{Alignment, Color, Length, Padding};
@@ -97,8 +97,8 @@ fn new_card(app: &App) -> El<'static> {
     .into()
 }
 
-/// Miniatura da biblioteca pintada com a paleta: trilho, destaque com
-/// botão, e a fileira de tiles com o primeiro em foco.
+/// Library thumbnail painted with the palette: rail, hero with a
+/// button, and the row of tiles with the first one focused.
 fn miniature(p: &Palette, w: f32) -> El<'static> {
     let d = theme::derive(p);
     let k = w / 170.0;
@@ -290,7 +290,7 @@ fn color_bar<'a>(
     ring(app, &t, style::RADIUS_BUTTON, container(line).padding([2, 6]))
 }
 
-/// Prévia com texto de verdade: a biblioteca em miniatura e um cartão.
+/// Preview with real text: the library in miniature and a card.
 fn preview(p: &Palette, name: &str) -> El<'static> {
     let d: Colors = theme::derive(p);
     let name = name.to_string();

@@ -16,7 +16,7 @@ local.properties
 Thumbs.db
 desktop.ini
 
-# Nunca versionar BIOS, chaves ou ROMs
+# Never version BIOS, keys or ROMs
 *.bin
 *.iso
 *.chd
@@ -26,5 +26,5 @@ bios/
 # Rust
 target/
 
-# Saída padrão do anyconsole-headless
+# Default output of anyconsole-headless
 headless-out/

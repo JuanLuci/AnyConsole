@@ -1,11 +1,12 @@
-//! Estado, mensagens e lógica do shell (o desenho fica em `view/`).
+//! State, messages and logic of the shell (the drawing lives in `view/`).
 //!
-//! Foco: tudo que dá pra escolher na tela é um [`Target`]. Teclado e
-//! controle andam por uma grade de targets ([`App::grid`], uma por contexto:
-//! diálogo, menu do jogo, editor de paleta ou a tela do trilho) e o mouse
-//! manda o mesmo target num clique. Assim cada ação existe num lugar só
-//! ([`App::activate`]). Sem foco (`cursor` vazio) nada aparece contornado: é
-//! o modo mouse, e a primeira direção leva o foco pro alvo padrão da tela.
+//! Focus: everything that can be picked on screen is a [`Target`]. Keyboard
+//! and controller move through a grid of targets ([`App::grid`], one per
+//! context: dialog, game menu, palette editor or the rail's screen) and the
+//! mouse sends the same target on a click. So each action lives in one place
+//! ([`App::activate`]). Without focus (`cursor` empty) nothing is outlined:
+//! that's mouse mode, and the first direction moves focus to the screen's
+//! default target.
 
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -37,7 +38,7 @@ pub enum Screen {
 
 pub const SCREENS: [Screen; 3] = [Screen::Library, Screen::Cores, Screen::Theme];
 
-/// Itens do menu do jogo, na ordem da tela.
+/// Game menu items, in screen order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MenuItem {
     Continue,
@@ -63,19 +64,19 @@ impl MenuItem {
         }
     }
 
-    /// Itens que abrem uma fileira à direita (slots ou cores).
+    /// Items that open a row to the right (slots or cores).
     fn expands(self) -> bool {
         matches!(self, MenuItem::SaveState | MenuItem::LoadState | MenuItem::SwitchCore)
     }
 }
 
-/// Tudo que pode receber foco ou clique.
+/// Everything that can take focus or a click.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
     Rail(Screen),
     RailAdd,
     RailAddFolder,
-    // Biblioteca
+    // Library
     Play,
     Details,
     Tile(PathBuf),
@@ -85,15 +86,15 @@ pub enum Target {
     Rescan,
     OpenCoresFolder,
     ShowCore(&'static str),
-    /// Baixa o core do buildbot pra pasta do usuário (ver `store`).
+    /// Downloads the core from the buildbot into the user's folder (see `store`).
     InstallCore(&'static str),
-    // Tema
+    // Theme
     ThemeMain,
     ThemeDelete,
     ThemeReset,
     Palette(String),
     NewPalette,
-    // Editor de paleta
+    // Palette editor
     EditorName,
     EditorSlot(Slot),
     Hue,
@@ -102,11 +103,11 @@ pub enum Target {
     Hex,
     EditorSave,
     EditorCancel,
-    // Menu do jogo
+    // Game menu
     Menu(MenuItem),
     StateSlot(usize),
     SwitchCore(&'static str),
-    // Diálogos
+    // Dialogs
     DialogCore(&'static str),
     DialogPlay,
     DialogRemove,
@@ -115,33 +116,33 @@ pub enum Target {
     DeleteNo,
 }
 
-/// Um jogo rodando.
+/// A running game.
 pub struct Running {
     pub session: Option<Session>,
     pub game: Game,
     pub frame: Option<image::Handle>,
     pub feed: FeedKey,
-    /// Menu aberto desde quando (pra animação).
+    /// When the menu was opened (for the animation).
     pub menu: Option<Instant>,
-    /// Item do menu com a fileira aberta à direita.
+    /// Menu item whose row is open to the right.
     pub expanded: Option<MenuItem>,
     pub slots: Vec<states::Slot>,
-    /// Slot ocupado esperando o segundo A pra ser substituído.
+    /// Occupied slot waiting for the second A to be overwritten.
     pub confirm_slot: Option<usize>,
     pub notice: Option<String>,
 }
 
-/// Editor de paleta. Os controles usam o tema em uso; só a prévia usa o
-/// rascunho, então uma paleta ruim nunca deixa o editor ilegível.
+/// Palette editor. The controls use the current theme; only the preview uses
+/// the draft, so a bad palette never makes the editor unreadable.
 pub struct Editor {
-    /// Vazio: paleta nova.
+    /// Empty: new palette.
     pub id: String,
     pub draft: Palette,
     pub name: String,
     pub default_name: String,
     pub slot: Slot,
-    /// Matiz/saturação guardados à parte: num cinza a cor sozinha não diz
-    /// qual era o matiz, e ele pularia pro vermelho ao mexer no brilho.
+    /// Hue/saturation kept separately: on a gray the color alone doesn't say
+    /// what the hue was, and it would jump to red when changing brightness.
     pub hsv: [f32; 3],
     pub hex: String,
 }
@@ -201,59 +202,59 @@ pub struct App {
     pub covers: HashMap<String, image::Handle>,
     pub screen: Screen,
     pub screen_at: Instant,
-    /// Jogo do destaque (o último em foco, ou o último jogado).
+    /// Hero game (the last one focused, or the last one played).
     pub selected: Option<PathBuf>,
-    /// Jogo que estava no destaque antes da troca (cross-fade).
+    /// Game that was in the hero before the switch (cross-fade).
     pub hero_prev: Option<PathBuf>,
     pub hero_at: Instant,
-    /// Alvo em foco pelo teclado/controle. `None`: modo mouse.
+    /// Target focused by keyboard/controller. `None`: mouse mode.
     pub cursor: Option<Target>,
     pub running: Option<Running>,
-    /// Abrindo um jogo (o corehost carregando).
+    /// Opening a game (the corehost loading).
     pub starting: Option<PathBuf>,
-    /// Jogo aberto num emulador externo (o shell espera ele fechar).
+    /// Game open in an external emulator (the shell waits for it to close).
     pub external: Option<PathBuf>,
     pub toast: Option<String>,
     toast_until: Instant,
     pub editor: Option<Editor>,
     pub dialog: Option<Dialog>,
     pub fullscreen: bool,
-    /// Hora do último update; o `view` anima a partir dela.
+    /// Time of the last update; `view` animates from it.
     pub now: Instant,
     pub input: Arc<input::Shared>,
     next_feed: u64,
-    /// Cores baixando agora (`file` do catálogo).
+    /// Cores downloading now (catalog `file`).
     pub installing: Vec<&'static str>,
 }
 
 #[derive(Clone)]
 pub enum Message {
-    /// Clique do mouse num alvo.
+    /// Mouse click on a target.
     Click(Target),
     Started(PathBuf, Once<Result<Session, String>>),
-    /// O emulador externo fechou (com o código de saída, se houver).
+    /// The external emulator closed (with the exit code, if any).
     ExternalExited(PathBuf, &'static str, Option<i32>),
     Frame(image::Handle),
     FeedEnded,
     Event(Event, event::Status),
-    /// Da thread dos controles: botões apertados agora (também é o relógio).
+    /// From the controller thread: buttons pressed now (it's also the clock).
     Pad(u32),
     Picked(Vec<PathBuf>),
-    /// Jogos achados numa pasta escolhida (`None`: o seletor foi cancelado).
+    /// Games found in a chosen folder (`None`: the picker was cancelled).
     FolderScanned(Option<Vec<PathBuf>>),
     EditorName(String),
     EditorHex(String),
     Hue(f32),
     Saturation(f32),
     Brightness(f32),
-    /// Clique fora do diálogo.
+    /// Click outside the dialog.
     CloseDialog,
-    /// Download de um core terminou (com o caminho da DLL ou o erro).
+    /// A core download finished (with the DLL path or the error).
     CoreInstalled(&'static str, Result<PathBuf, String>),
 }
 
-/// Valor que não é `Clone` (a sessão) dentro de uma mensagem, que o iced
-/// exige `Clone`: quem tratar primeiro leva.
+/// A value that isn't `Clone` (the session) inside a message, which iced
+/// requires to be `Clone`: whoever handles it first takes it.
 pub struct Once<T>(Arc<Mutex<Option<T>>>);
 
 impl<T> Clone for Once<T> {
@@ -272,8 +273,8 @@ impl<T> Once<T> {
     }
 }
 
-/// Chave da assinatura dos frames de um jogo: a região e o evento ficam
-/// guardados aqui até a thread pegar.
+/// Key of a game's frame subscription: the region and the event are kept
+/// here until the thread takes them.
 #[derive(Clone)]
 pub struct FeedKey {
     id: u64,
@@ -287,19 +288,19 @@ impl Hash for FeedKey {
     }
 }
 
-/// Lado de 16:9 das capas geradas, em pixels (2x o tile, pra ficar nítido).
+/// 16:9 size of the generated covers, in pixels (2x the tile, to stay sharp).
 const COVER_PX: (u32, u32) = (352, 198);
 
-/// Durações das animações (docs/design.md, "Movimento").
+/// Animation durations (docs/design.md, "Motion").
 pub const HERO_FADE: Duration = Duration::from_millis(220);
 pub const SCREEN_FADE: Duration = Duration::from_millis(180);
 pub const MENU_OPEN: Duration = Duration::from_millis(200);
 const TOAST_FOR: Duration = Duration::from_secs(4);
-/// Passo do controle nas barras de cor (1/120 da matiz, 1% de S e V).
+/// Controller step on the color bars (1/120 of hue, 1% of S and V).
 const HUE_STEP: f32 = 3.0;
 const SV_STEP: f32 = 0.01;
 
-/// Progresso de 0 a 1 de uma animação que começou em `at`.
+/// Progress from 0 to 1 of an animation that started at `at`.
 pub fn progress(now: Instant, at: Instant, d: Duration) -> f32 {
     (now.saturating_duration_since(at).as_secs_f32() / d.as_secs_f32()).clamp(0.0, 1.0)
 }
@@ -312,7 +313,7 @@ pub fn text_input_id(t: &Target) -> &'static str {
 }
 
 impl App {
-    /// Cores na ordem da tela de cores: instalados primeiro, na ordem da tabela.
+    /// Cores in the order of the cores screen: installed first, in table order.
     pub fn core_order(&self) -> Vec<&'static catalog::CoreSpec> {
         let mut specs: Vec<&'static catalog::CoreSpec> = catalog::CORES.iter().collect();
         specs.sort_by_key(|s| !self.cores.iter().any(|k| k.file == s.file));
@@ -412,7 +413,7 @@ impl App {
         self.cores.iter().find(|k| k.file == file).map(|k| k.name).or_else(|| catalog::CORES.iter().find(|s| s.file == file).map(|s| s.name)).unwrap_or(file)
     }
 
-    /// Jogos na ordem da tela (fileiras de cima pra baixo), pra navegar.
+    /// Games in screen order (rows from top to bottom), for navigation.
     pub fn rows(&self) -> Vec<(String, Vec<&Game>)> {
         let mut rows = Vec::new();
         let recent = self.library.recent(10);
@@ -425,7 +426,7 @@ impl App {
         rows
     }
 
-    /// O jogo do destaque.
+    /// The hero game.
     pub fn featured(&self) -> Option<&Game> {
         self.selected.as_ref().and_then(|p| self.game(p)).or_else(|| self.library.featured())
     }
@@ -450,9 +451,9 @@ impl App {
         self.editor = None;
     }
 
-    // ---- foco ----
+    // ---- focus ----
 
-    /// Grade de alvos do contexto atual, em linhas como aparecem na tela.
+    /// Target grid of the current context, in rows as they appear on screen.
     pub fn grid(&self) -> Vec<Vec<Target>> {
         if let Some(d) = &self.dialog {
             return match d {
@@ -515,7 +516,7 @@ impl App {
             }
             Screen::Cores => {
                 let mut g = vec![vec![Target::Rescan, Target::OpenCoresFolder]];
-                // Na ordem da tela: instalados (mostrar arquivo), depois os pra baixar.
+                // In screen order: installed (show file), then the ones to download.
                 for spec in self.core_order() {
                     if self.cores.iter().any(|k| k.file == spec.file) {
                         g.push(vec![Target::ShowCore(spec.file)]);
@@ -573,9 +574,9 @@ impl App {
         Task::batch([task, self.scroll_to_focus()])
     }
 
-    /// Direção do teclado ou controle.
+    /// Direction from keyboard or controller.
     fn nav(&mut self, dx: i32, dy: i32) -> Task<Message> {
-        // Trilho: sobe e desce entre as telas; direita volta pro conteúdo.
+        // Rail: up and down between screens; right goes back to the content.
         if self.rail_mode()
             && let Some(Target::Rail(_) | Target::RailAdd | Target::RailAddFolder) = &self.cursor
         {
@@ -597,14 +598,14 @@ impl App {
         }
         let pos = self.cursor.as_ref().and_then(|t| grid.iter().enumerate().find_map(|(r, row)| row.iter().position(|x| x == t).map(|c| (r, c))));
         let Some((r, c)) = pos else {
-            // Primeira direção: o alvo padrão (o botão principal).
+            // First direction: the default target (the main button).
             let first = match (&self.running, self.editor.is_some()) {
                 (None, true) => Target::EditorSlot(Slot::Accent),
                 _ => grid[0][0].clone(),
             };
             return self.set_cursor(first);
         };
-        // Barras de cor: esquerda/direita mexem no valor.
+        // Color bars: left/right change the value.
         if dx != 0
             && let (Some(ed), Some(t)) = (&mut self.editor, &self.cursor)
         {
@@ -632,7 +633,7 @@ impl App {
         if nr == r {
             return Task::none();
         }
-        // Do meio das fileiras pro destaque: cai no botão principal.
+        // From the middle of the rows up to the hero: lands on the main button.
         let nc = if self.screen == Screen::Library && self.running.is_none() && self.dialog.is_none() && nr == 0 { 0 } else { c.min(grid[nr].len() - 1) };
         self.set_cursor(grid[nr][nc].clone())
     }
@@ -644,8 +645,8 @@ impl App {
         Task::none()
     }
 
-    /// A fileira em foco encosta no topo da lista, e o tile em foco fica no
-    /// máximo na terceira posição da fileira. No destaque, volta pro topo.
+    /// The focused row sits at the top of the list, and the focused tile stays
+    /// at most in the row's third position. On the hero, scroll back to the top.
     fn scroll_to_focus(&self) -> Task<Message> {
         use iced::widget::operation::{AbsoluteOffset, scroll_to};
         if self.screen != Screen::Library || self.running.is_some() || self.dialog.is_some() {
@@ -667,9 +668,9 @@ impl App {
         }
     }
 
-    // ---- ações ----
+    // ---- actions ----
 
-    /// O que um alvo faz. `kb`: veio do teclado/controle (o foco acompanha).
+    /// What a target does. `kb`: came from keyboard/controller (focus follows).
     fn activate(&mut self, t: Target, kb: bool) -> Task<Message> {
         match t {
             Target::Rail(s) => {
@@ -689,7 +690,7 @@ impl App {
                 }
             }
             Target::Tile(p) => {
-                // Mouse: o primeiro clique foca, o segundo joga.
+                // Mouse: the first click focuses, the second plays.
                 if kb || self.selected.as_ref() == Some(&p) {
                     return self.play(p);
                 }
@@ -825,8 +826,8 @@ impl App {
         )
     }
 
-    /// Escolhe uma pasta e procura os jogos nela e nas subpastas (fora da
-    /// thread da interface: uma pasta grande demora).
+    /// Picks a folder and looks for games in it and its subfolders (off the
+    /// UI thread: a big folder takes a while).
     fn pick_folder(&self) -> Task<Message> {
         let cores = self.cores.clone();
         Task::perform(
@@ -884,7 +885,7 @@ impl App {
     }
 
     fn core_for(&self, game: &Game) -> Option<Core> {
-        // O core gravado, se ainda existe; senão o melhor pra extensão.
+        // The saved core, if it still exists; otherwise the best one for the extension.
         self.cores
             .iter()
             .find(|c| c.file == game.core)
@@ -920,7 +921,7 @@ impl App {
         let rom = game.path.clone();
         Task::perform(
             async move {
-                // O load pode demorar (o core lê a ROM): numa thread à parte.
+                // The load can take a while (the core reads the ROM): on a separate thread.
                 let (tx, rx) = oneshot::channel();
                 std::thread::spawn(move || {
                     let (save, system) = (paths::save_dir(), paths::system_dir());
@@ -942,7 +943,7 @@ impl App {
         )
     }
 
-    /// Abre o jogo num emulador externo e espera ele fechar numa thread.
+    /// Opens the game in an external emulator and waits for it to close on a thread.
     fn play_external(&mut self, path: PathBuf, core: &Core, args: &[&str]) -> Task<Message> {
         let game_path = self.game(&path).map(|g| g.path.clone()).unwrap_or_else(|| path.clone());
         let mut child = match catalog::external_command(&core.path, args, &game_path).spawn() {
@@ -1008,7 +1009,7 @@ impl App {
         if let Some(mut r) = self.running.take() {
             r.feed.stop.store(true, Ordering::Relaxed);
             if let Some(s) = r.session.take() {
-                // `quit` grava o SRAM; numa thread pra não travar a janela.
+                // `quit` writes the SRAM; on a thread so the window doesn't freeze.
                 std::thread::spawn(move || s.quit());
             }
             self.selected = Some(r.game.path);
@@ -1053,7 +1054,7 @@ impl App {
             MenuItem::Exit => self.stop_game(),
             MenuItem::SaveState | MenuItem::LoadState | MenuItem::SwitchCore => {
                 let task = self.set_cursor(Target::Menu(item));
-                // A entra na fileira; o mouse só abre (o clique vai direto no slot).
+                // A enters the row; the mouse only opens it (the click goes straight to the slot).
                 if kb && let Some(first) = self.grid().iter().find(|r| r[0] == Target::Menu(item)).and_then(|r| r.get(1).cloned()) {
                     return Task::batch([task, self.set_cursor(first)]);
                 }
@@ -1083,7 +1084,7 @@ impl App {
         let Some(s) = r.session.as_mut() else { return };
         match r.expanded {
             Some(MenuItem::SaveState) => {
-                // Slot ocupado: o primeiro A pergunta, o segundo substitui.
+                // Occupied slot: the first A asks, the second overwrites.
                 if !slot.is_empty() && r.confirm_slot != Some(i) {
                     r.confirm_slot = Some(i);
                     return;
@@ -1120,7 +1121,7 @@ impl App {
         }
     }
 
-    /// Trocar de core reinicia o jogo (save state não migra entre cores).
+    /// Switching cores restarts the game (save states don't carry over between cores).
     fn switch_core(&mut self, file: &'static str) -> Task<Message> {
         let Some(r) = &self.running else { return Task::none() };
         if r.game.core == file {
@@ -1173,7 +1174,7 @@ impl App {
         }
         if let Some(r) = &self.running {
             if r.menu.is_some() {
-                // Dentro da fileira de slots/cores: volta pro item do menu.
+                // Inside the slots/cores row: back to the menu item.
                 if let (Some(m), Some(Target::StateSlot(_) | Target::SwitchCore(_))) = (r.expanded, &self.cursor) {
                     self.cursor = Some(Target::Menu(m));
                     return;
@@ -1187,7 +1188,7 @@ impl App {
         }
     }
 
-    /// Y no controle (S no teclado): detalhes do tile, editor da paleta.
+    /// Y on the controller (S on the keyboard): tile details, palette editor.
     fn secondary(&mut self) -> Task<Message> {
         match self.cursor.clone() {
             Some(Target::Tile(p)) if self.rail_mode() => self.open_details(p, true),
@@ -1203,7 +1204,7 @@ impl App {
         }
     }
 
-    /// L/R no controle (Q/W): tela anterior/seguinte do trilho.
+    /// L/R on the controller (Q/W): previous/next screen on the rail.
     fn cycle_screen(&mut self, d: i32) {
         if !self.rail_mode() {
             return;
@@ -1219,7 +1220,7 @@ impl App {
     fn confirm(&mut self) -> Task<Message> {
         match self.cursor.clone() {
             Some(t) => self.activate(t, true),
-            // Sem foco, A age como a primeira direção: mostra onde está.
+            // Without focus, A acts like the first direction: shows where it is.
             None => self.nav(0, 0),
         }
     }
@@ -1235,8 +1236,8 @@ impl App {
         let task = match message {
             Message::Click(t) => {
                 if self.dialog.is_none() || matches!(t, Target::DialogCore(_) | Target::DialogPlay | Target::DialogRemove | Target::DialogClose | Target::DeleteYes | Target::DeleteNo) {
-                    // O mouse esconde o contorno do teclado, menos dentro do
-                    // menu do jogo e dos diálogos (onde sempre há um item ativo).
+                    // The mouse hides the keyboard outline, except inside the
+                    // game menu and dialogs (where there's always an active item).
                     if self.running.as_ref().is_none_or(|r| r.menu.is_none()) && self.dialog.is_none() {
                         self.cursor = None;
                     }
@@ -1279,7 +1280,7 @@ impl App {
                 Task::none()
             }
             Message::FeedEnded => {
-                // A thread dos frames só para quando o core morre ou o jogo fecha.
+                // The frame thread only stops when the core dies or the game closes.
                 if self.running.as_ref().is_some_and(|r| r.session.as_ref().is_some_and(Session::exited)) {
                     self.stop_game();
                     self.show("O core fechou sozinho");
@@ -1315,8 +1316,8 @@ impl App {
         task
     }
 
-    /// Alguma animação ou aviso em andamento (a thread dos controles manda
-    /// ticks a 60 Hz enquanto isso; parada, só a cada 250 ms).
+    /// Some animation or notice in progress (the controller thread sends
+    /// ticks at 60 Hz meanwhile; when idle, only every 250 ms).
     fn animating(&self) -> bool {
         let busy = |at: Instant, d: Duration| self.now.saturating_duration_since(at) < d;
         busy(self.hero_at, HERO_FADE)
@@ -1326,7 +1327,7 @@ impl App {
             || self.running.as_ref().and_then(|r| r.menu).is_some_and(|at| busy(at, MENU_OPEN))
     }
 
-    /// Controle: navega fora do jogo e no menu; Select + Start abre o menu.
+    /// Controller: navigates outside the game and in the menu; Select + Start opens the menu.
     fn pad(&mut self, pressed: u32) -> Task<Message> {
         if self.toast.is_some() && self.now >= self.toast_until {
             self.toast = None;
@@ -1389,7 +1390,7 @@ impl App {
                     }
                     return Task::none();
                 }
-                // Tecla que um campo de texto usou (letras, setas laterais) não navega.
+                // A key a text field used (letters, left/right arrows) doesn't navigate.
                 if status == event::Status::Captured && !matches!(code, Code::Escape | Code::ArrowUp | Code::ArrowDown | Code::Enter) {
                     return Task::none();
                 }
@@ -1425,7 +1426,7 @@ impl App {
                 }
             }
             Event::Window(window::Event::Unfocused) => {
-                // Tecla solta fora da janela não chega: solta tudo.
+                // A key released outside the window never arrives: release everything.
                 self.input.keyboard.store(0, Ordering::Relaxed);
             }
             Event::Window(window::Event::FileDropped(p)) if p.is_dir() => {
@@ -1437,7 +1438,7 @@ impl App {
             }
             Event::Window(window::Event::FileDropped(p)) => self.add_files(vec![p]),
             Event::Window(window::Event::CloseRequested) => {
-                // Fecha o jogo direito (o SRAM é gravado no quit) antes de sair.
+                // Close the game properly (the SRAM is written on quit) before exiting.
                 *self.input.channel.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 if let Some(mut r) = self.running.take() {
                     r.feed.stop.store(true, Ordering::Relaxed);
@@ -1474,7 +1475,7 @@ impl App {
     }
 }
 
-/// Chave da assinatura do controle (uma só no app inteiro).
+/// Key of the controller subscription (just one in the whole app).
 struct PadKey(Arc<input::Shared>);
 
 impl Hash for PadKey {
@@ -1483,10 +1484,10 @@ impl Hash for PadKey {
     }
 }
 
-/// Botões do controle 1 que acabaram de ser apertados (com repetição no
-/// direcional). Manda a cada 16 ms enquanto há aperto ou animação
-/// ([`input::Shared::tick`]); parado, a cada 250 ms (o relógio do toast e de
-/// "o core caiu").
+/// Buttons of controller 1 that were just pressed (with repeat on the
+/// d-pad). Sends every 16 ms while there's a press or an animation
+/// ([`input::Shared::tick`]); when idle, every 250 ms (the clock for the toast
+/// and for "the core crashed").
 fn pad_stream(key: &PadKey) -> impl Stream<Item = Message> + use<> {
     let shared = key.0.clone();
     iced::stream::channel(8, async move |mut out: mpsc::Sender<Message>| {
@@ -1494,14 +1495,14 @@ fn pad_stream(key: &PadKey) -> impl Stream<Item = Message> + use<> {
         let mut tx = out.clone();
         std::thread::spawn(move || {
             let mut repeat = Repeat::default();
-            // Apertos que não couberam no canal (interface ocupada) vão no próximo.
+            // Presses that didn't fit in the channel (UI busy) go in the next one.
             let mut pending = 0u32;
             let mut idle_ms = 0u32;
             loop {
                 std::thread::sleep(Duration::from_millis(16));
                 pending |= repeat.step(shared.pad0.load(Ordering::Relaxed), 16);
                 idle_ms += 16;
-                // O menu (Select + Start) também precisa chegar logo.
+                // The menu (Select + Start) also needs to arrive right away.
                 let urgent = pending != 0 || shared.tick.load(Ordering::Relaxed) || shared.menu.load(Ordering::Relaxed);
                 if !urgent && idle_ms < 250 {
                     continue;
@@ -1522,7 +1523,7 @@ fn pad_stream(key: &PadKey) -> impl Stream<Item = Message> + use<> {
     })
 }
 
-/// Frames do jogo: uma thread dorme no evento de frame novo e manda cada um.
+/// Game frames: a thread sleeps on the new-frame event and sends each one.
 fn frame_stream(key: &FeedKey) -> impl Stream<Item = Message> + use<> {
     let (slot, stop) = (key.slot.clone(), key.stop.clone());
     iced::stream::channel(2, async move |mut out: mpsc::Sender<Message>| {
@@ -1534,7 +1535,7 @@ fn frame_stream(key: &FeedKey) -> impl Stream<Item = Message> + use<> {
                 let handle = image::Handle::from_rgba(f.width, f.height, f.rgba);
                 match tx.try_send(Message::Frame(handle)) {
                     Ok(()) => true,
-                    Err(e) => !e.is_disconnected(), // cheio: descarta o frame
+                    Err(e) => !e.is_disconnected(), // full: drop the frame
                 }
             });
             let _ = done_tx.send(());
@@ -1546,7 +1547,7 @@ fn frame_stream(key: &FeedKey) -> impl Stream<Item = Message> + use<> {
 
 #[cfg(test)]
 pub mod testing {
-    //! App montado sem janela, threads ou disco, pros testes e snapshots.
+    //! App built without a window, threads or disk, for tests and snapshots.
     use super::*;
 
     pub fn game(title: &str, console: &str, core: &str, last_played: Option<u64>) -> Game {
@@ -1586,7 +1587,7 @@ pub mod testing {
         App::with(store, cores, Some(PathBuf::from("anyconsole-corehost.exe")), library, Arc::new(input::Shared::default()))
     }
 
-    /// Jogo "rodando" sem core, com um frame qualquer.
+    /// Game "running" without a core, with an arbitrary frame.
     pub fn running(app: &mut App, menu: bool) {
         let game = app.library.games[0].clone();
         let frame = image::Handle::from_rgba(240, 160, cover::render("frame", 240, 160));
@@ -1621,7 +1622,7 @@ pub mod testing {
         );
     }
 
-    /// O editor de paleta, pra testes que mexem nele direto.
+    /// The palette editor, for tests that poke at it directly.
     pub fn editor(app: &mut App) -> &mut Editor {
         app.editor.as_mut().expect("editor aberto")
     }
@@ -1641,7 +1642,7 @@ mod tests {
         press(&mut app, Code::ArrowRight);
         assert_eq!(app.cursor, Some(Target::Details));
         press(&mut app, Code::ArrowDown);
-        // Primeira fileira: jogados recentemente (Night Courier primeiro).
+        // First row: recently played (Night Courier first).
         let first = app.rows()[0].1[0].path.clone();
         assert_eq!(app.cursor, Some(Target::Tile(app.rows()[0].1[1].path.clone())), "mantém a coluna");
         press(&mut app, Code::ArrowLeft);
@@ -1679,7 +1680,7 @@ mod tests {
         press(&mut app, Code::Escape);
         assert!(app.dialog.is_none());
         assert_eq!(app.cursor, Some(Target::Details));
-        // Remover grava a biblioteca no disco; aqui só a lógica do diálogo.
+        // Removing writes the library to disk; here only the dialog logic.
         app.dialog = Some(Dialog::Details(app.library.games[0].path.clone()));
         let grid = app.grid();
         assert_eq!(grid.last().unwrap(), &vec![Target::DialogPlay, Target::DialogRemove, Target::DialogClose]);
@@ -1702,7 +1703,7 @@ mod tests {
         assert!((editor(&mut app).hsv[2] - before - SV_STEP).abs() < 1e-4, "direita aumenta o brilho");
         press(&mut app, Code::ArrowDown);
         assert_eq!(app.cursor, Some(Target::Hex));
-        // Texto ilegível impede salvar.
+        // Unreadable text prevents saving.
         let _ = app.activate(Target::EditorSlot(Slot::Text), true);
         editor(&mut app).set_hex("15171B");
         assert!(!editor(&mut app).can_save());

@@ -1,8 +1,8 @@
 ﻿# SPDX-License-Identifier: MIT
-# Copia arquivos de dados de um repositório (num commit fixo) pra dentro de
-# assets/system/ de um plugin: o que o emulador espera achar na pasta de
-# sistema e não é BIOS (a pasta Sys do Dolphin, as fontes do PPSSPP...).
-# Clona só o necessário (sparse, sem blobs fora dos caminhos pedidos) em
+# Copies data files from a repository (at a pinned commit) into a plugin's
+# assets/system/: what the emulator expects to find in the system folder
+# and isn't BIOS (Dolphin's Sys folder, PPSSPP's fonts...).
+# Clones only what's needed (sparse, no blobs outside the requested paths) into
 # AnyConsole-deps\<Name>-files.
 #
 #   & (Join-Path $here "..\source-files.ps1") -Name dolphin -Repo https://github.com/libretro/dolphin.git `
@@ -11,8 +11,8 @@ param(
     [Parameter(Mandatory)][string]$Name,
     [Parameter(Mandatory)][string]$Repo,
     [Parameter(Mandatory)][string]$Commit,
-    # Caminhos no repositório. Uma pasta vai inteira; o conteúdo cai em -Dest
-    # mantendo o que vem depois de -Strip.
+    # Paths in the repository. A folder goes in whole; the content lands in -Dest
+    # keeping what comes after -Strip.
     [Parameter(Mandatory)][string[]]$Paths,
     [Parameter(Mandatory)][string]$Dest,
     [string]$Strip = "",

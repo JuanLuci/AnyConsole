@@ -1,5 +1,5 @@
-//! Save states em slots, cada um com uma miniatura do frame na hora de
-//! salvar: `%APPDATA%\AnyConsole\states\<jogo>-<id>\slot<N>.state` e
+//! Save states in slots, each with a thumbnail of the frame at the time of
+//! saving: `%APPDATA%\AnyConsole\states\<game>-<id>\slot<N>.state` and
 //! `slot<N>.png`.
 
 use std::path::{Path, PathBuf};
@@ -12,14 +12,14 @@ use crate::paths;
 
 pub const SLOTS: usize = 4;
 
-/// Largura máxima da miniatura gravada, em pixels.
+/// Maximum width of the saved thumbnail, in pixels.
 const THUMB_MAX_W: u32 = 320;
 
 #[derive(Clone, Debug)]
 pub struct Slot {
     pub state: PathBuf,
     pub thumb: PathBuf,
-    /// Segundos desde 1970 de quando foi salvo; `None` se vazio.
+    /// Seconds since 1970 of when it was saved; `None` if empty.
     pub saved_at: Option<u64>,
     pub image: Option<image::Handle>,
 }
@@ -35,7 +35,7 @@ pub fn dir(game: &Game) -> PathBuf {
     paths::states_dir().join(format!("{name}-{}", library::path_id(&game.path)))
 }
 
-/// Lê os slots do disco (estado, horário e miniatura).
+/// Reads the slots from disk (state, time and thumbnail).
 pub fn slots(game: &Game) -> Vec<Slot> {
     let dir = dir(game);
     (0..SLOTS)
@@ -47,14 +47,14 @@ pub fn slots(game: &Game) -> Vec<Slot> {
                 .ok()
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .map(|d| d.as_secs());
-            // Lida agora (e não pelo caminho) pra trocar quando o slot é regravado.
+            // Read now (not by path) so it changes when the slot is overwritten.
             let image = saved_at.and_then(|_| std::fs::read(&thumb).ok()).map(image::Handle::from_bytes);
             Slot { state, thumb, saved_at, image }
         })
         .collect()
 }
 
-/// Grava a miniatura de um frame (a imagem RGBA que está na tela).
+/// Writes the thumbnail of a frame (the RGBA image on screen).
 pub fn write_thumb(path: &Path, frame: &image::Handle) -> std::io::Result<()> {
     let image::Handle::Rgba { width, height, pixels, .. } = frame else {
         return Err(std::io::Error::other("frame sem pixels"));
@@ -72,7 +72,7 @@ pub fn write_thumb(path: &Path, frame: &image::Handle) -> std::io::Result<()> {
     writer.finish().map_err(std::io::Error::other)
 }
 
-/// Reduz por vizinho mais próximo até `max_w` (pixel art fica nítida).
+/// Downscales by nearest neighbor to `max_w` (pixel art stays sharp).
 fn downscale(w: u32, h: u32, rgba: &[u8], max_w: u32) -> (u32, u32, Vec<u8>) {
     if w <= max_w {
         return (w, h, rgba.to_vec());
@@ -95,7 +95,7 @@ pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// "agora", "há 5 min", "ontem"...
+/// "agora", "há 5 min", "ontem"... ("now", "5 min ago", "yesterday"...)
 pub fn ago(t: u64, now: u64) -> String {
     let s = now.saturating_sub(t);
     match s {

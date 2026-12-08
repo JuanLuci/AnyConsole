@@ -1,6 +1,6 @@
-//! Estilos dos widgets a partir dos tokens ([`Colors`]), seguindo
-//! `docs/design.md`: raios de 8 (botões), 12 (tiles e cartões) e 16
-//! (painéis), contorno de foco de 2 px no destaque, nada de sombra.
+//! Widget styles from the tokens ([`Colors`]), following
+//! `docs/design.md`: radii of 8 (buttons), 12 (tiles and cards) and 16
+//! (panels), 2 px focus outline in the accent, no shadows.
 
 use iced::font::{Family, Weight};
 use iced::widget::{button, container, slider, text_input};
@@ -24,7 +24,7 @@ pub const MEDIUM: Weight = Weight::Medium;
 pub const BOLD: Weight = Weight::Bold;
 pub const EXTRA_BOLD: Weight = Weight::ExtraBold;
 
-/// Tamanhos da tabela de tipografia (sp viram px lógicos).
+/// Sizes from the typography table (sp become logical px).
 pub mod size {
     pub const DISPLAY: f32 = 34.0;
     pub const TITLE: f32 = 22.0;
@@ -35,7 +35,7 @@ pub mod size {
     pub const CAPTION: f32 = 12.0;
 }
 
-/// Tema do iced com a paleta (fundo e texto padrão dos widgets).
+/// iced theme with the palette (default background and text of the widgets).
 pub fn iced_theme(c: &Colors) -> Theme {
     Theme::custom(
         "AnyConsole",
@@ -80,12 +80,12 @@ pub fn card(c: Colors) -> impl Fn(&Theme) -> container::Style {
     }
 }
 
-/// Faixa escura atrás do jogo (letterbox).
+/// Dark band behind the game (letterbox).
 pub fn black(_: &Theme) -> container::Style {
     container::Style { background: Some(Background::Color(Color::BLACK)), ..container::Style::default() }
 }
 
-/// Botão principal: preenchido no destaque. Pressionado escurece um pouco.
+/// Main button: filled with the accent. Darkens a little when pressed.
 pub fn primary(c: Colors) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {
         let bg = match status {
@@ -104,7 +104,7 @@ pub fn primary(c: Colors) -> impl Fn(&Theme, button::Status) -> button::Style {
     }
 }
 
-/// Botão secundário ("ghost"): texto a 12%, 20% pressionado.
+/// Secondary button ("ghost"): text at 12%, 20% when pressed.
 pub fn ghost(c: Colors) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {
         let bg = match status {
@@ -122,7 +122,7 @@ pub fn ghost(c: Colors) -> impl Fn(&Theme, button::Status) -> button::Style {
     }
 }
 
-/// Item do menu do jogo: fundo só quando em foco.
+/// Game menu item: background only when focused.
 pub fn menu_item(c: Colors, focused: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {
         let on = focused || matches!(status, button::Status::Hovered | button::Status::Pressed);
@@ -136,7 +136,7 @@ pub fn menu_item(c: Colors, focused: bool) -> impl Fn(&Theme, button::Status) ->
     }
 }
 
-/// Item do trilho: sem fundo; o ativo fica com o texto cheio.
+/// Rail item: no background; the active one gets full-strength text.
 pub fn rail_item(c: Colors, active: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| button::Style {
         background: matches!(status, button::Status::Hovered).then_some(Background::Color(c.ghost)),
@@ -147,8 +147,8 @@ pub fn rail_item(c: Colors, active: bool) -> impl Fn(&Theme, button::Status) -> 
     }
 }
 
-/// Tile de jogo: transparente, contorno de 2 px no destaque quando em foco
-/// (o "afastado 3 px" vem do padding do botão).
+/// Game tile: transparent, 2 px outline in the accent when focused
+/// (the "3 px away" comes from the button's padding).
 pub fn tile(c: Colors, focused: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {
         let hover = matches!(status, button::Status::Hovered);
@@ -169,7 +169,7 @@ pub fn tile(c: Colors, focused: bool) -> impl Fn(&Theme, button::Status) -> butt
     }
 }
 
-/// Barra de 3 px do item ativo do trilho.
+/// 3 px bar of the rail's active item.
 pub fn accent_bar(c: Colors) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
         background: Some(Background::Color(c.accent)),
@@ -178,7 +178,7 @@ pub fn accent_bar(c: Colors) -> impl Fn(&Theme) -> container::Style {
     }
 }
 
-/// Aviso (toast) no rodapé.
+/// Notice (toast) at the bottom.
 pub fn toast(c: Colors) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
         background: Some(Background::Color(c.surface_raised)),
@@ -188,8 +188,8 @@ pub fn toast(c: Colors) -> impl Fn(&Theme) -> container::Style {
     }
 }
 
-/// Contorno de foco: 2 px no destaque, afastado 3 px do alvo. O espaço do
-/// contorno existe sempre (transparente sem foco), pra nada pular de lugar.
+/// Focus outline: 2 px in the accent, 3 px away from the target. The outline's
+/// space is always there (transparent without focus), so nothing jumps around.
 pub fn focus_ring(c: Colors, focused: bool, radius: f32) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
         border: border(if focused { c.accent } else { Color::TRANSPARENT }, 2.0, radius + 4.0),
@@ -197,7 +197,7 @@ pub fn focus_ring(c: Colors, focused: bool, radius: f32) -> impl Fn(&Theme) -> c
     }
 }
 
-/// Botão de perigo (excluir): fundo `danger`.
+/// Danger button (delete): `danger` background.
 pub fn danger(c: Colors) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| button::Style {
         background: Some(Background::Color(match status {
@@ -211,7 +211,7 @@ pub fn danger(c: Colors) -> impl Fn(&Theme, button::Status) -> button::Style {
     }
 }
 
-/// Chip (cor do editor, core no diálogo): contorno quando escolhido.
+/// Chip (editor color, core in the dialog): outlined when chosen.
 pub fn chip(c: Colors, selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| button::Style {
         background: Some(Background::Color(if matches!(status, button::Status::Hovered | button::Status::Pressed) {
@@ -226,7 +226,7 @@ pub fn chip(c: Colors, selected: bool) -> impl Fn(&Theme, button::Status) -> but
     }
 }
 
-/// Cartão clicável (paleta, core): `surface` com linha.
+/// Clickable card (palette, core): `surface` with a line.
 pub fn card_button(c: Colors) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| button::Style {
         background: Some(Background::Color(if matches!(status, button::Status::Hovered) { c.surface_raised } else { c.surface })),
@@ -248,7 +248,7 @@ pub fn text_field(c: Colors) -> impl Fn(&Theme, text_input::Status) -> text_inpu
     }
 }
 
-/// Barra de cor: o trilho é desenhado atrás (gradiente); aqui só a alça.
+/// Color bar: the track is drawn behind (gradient); here only the handle.
 pub fn color_slider(c: Colors, thumb: Color) -> impl Fn(&Theme, slider::Status) -> slider::Style {
     move |_, _| slider::Style {
         rail: slider::Rail {
@@ -265,12 +265,12 @@ pub fn color_slider(c: Colors, thumb: Color) -> impl Fn(&Theme, slider::Status) 
     }
 }
 
-/// Fundo escurecido atrás de um diálogo.
+/// Dimmed background behind a dialog.
 pub fn backdrop(_: &Theme) -> container::Style {
     container::Style { background: Some(Background::Color(Color { a: 0.6, ..Color::BLACK })), ..container::Style::default() }
 }
 
-/// Cor sólida qualquer (miniaturas, trilhos de cor).
+/// Any solid color (thumbnails, color tracks).
 pub fn fill(color: Color, radius: f32) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
         background: Some(Background::Color(color)),
@@ -279,7 +279,7 @@ pub fn fill(color: Color, radius: f32) -> impl Fn(&Theme) -> container::Style {
     }
 }
 
-/// Gradiente horizontal, da esquerda pra direita.
+/// Horizontal gradient, from left to right.
 pub fn gradient(stops: Vec<Color>, radius: f32) -> impl Fn(&Theme) -> container::Style {
     move |_| {
         let n = stops.len().max(2) - 1;

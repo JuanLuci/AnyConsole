@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: MIT
-# Compila os cores libretro do código-fonte (o build-core.ps1 de cada plugin,
-# o mesmo que roda no PC), monta os APKs e roda os testes do shell.
+# Builds the libretro cores from source (each plugin's build-core.ps1, the
+# same one that runs on the PC), assembles the APKs and runs the shell tests.
 #
-# Cada core fica em cache pelo hash do script dele (que fixa o commit): só
-# recompila quando o script muda. Os APKs saem como artefato "apks".
+# Each core is cached by the hash of its script (which pins the commit): it
+# only rebuilds when the script changes. The APKs come out as the "apks" artifact.
 name: Android
 
 on:
@@ -23,13 +23,13 @@ jobs:
   core:
     name: core ${{ matrix.core }}
     runs-on: ${{ matrix.os }}
-    # O MAME inteiro leva horas; o limite do GitHub por job é 6 h.
+    # Full MAME takes hours; GitHub's per-job limit is 6 h.
     timeout-minutes: ${{ matrix.timeout || 180 }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Scripts feitos pro Windows (os mesmos do PC).
+          # Scripts made for Windows (the same ones as on the PC).
           - { core: mgba, os: windows-latest }
           - { core: fceumm, os: windows-latest }
           - { core: nestopia, os: windows-latest }
@@ -43,8 +43,8 @@ jobs:
           - { core: stella, os: windows-latest }
           - { core: blastem, os: windows-latest }
           - { core: dosbox, os: windows-latest }
-          # Cores grandes: do código-fonte pelo source-core.ps1, no Linux
-          # (mais rápido, e a receita do buildbot do libretro é de Linux).
+          # Big cores: from source through source-core.ps1, on Linux
+          # (faster, and the libretro buildbot recipe is for Linux).
           - { core: ppsspp, os: ubuntu-latest, shared: "cores/source-*.ps1" }
           - { core: flycast, os: ubuntu-latest, shared: "cores/source-*.ps1" }
           - { core: mupen64plus, os: ubuntu-latest, shared: "cores/source-*.ps1" }
@@ -53,7 +53,7 @@ jobs:
           - { core: lrps2, os: ubuntu-latest, shared: "cores/source-*.ps1" }
           - { core: play, os: ubuntu-latest, shared: "cores/source-*.ps1" }
           - { core: yabasanshiro, os: ubuntu-latest, shared: "cores/source-*.ps1" }
-          # Retrô pequenos, também pelo source-core.ps1.
+          # Small retro ones, also through source-core.ps1.
           - { core: clownmdemu, os: ubuntu-latest, shared: "cores/source-*.ps1" }
           - { core: ngp, os: ubuntu-latest, shared: "cores/source-*.ps1" }
           - { core: wswan, os: ubuntu-latest, shared: "cores/source-*.ps1" }
@@ -65,9 +65,9 @@ jobs:
           - { core: neocd, os: ubuntu-latest, shared: "cores/source-*.ps1" }
           - { core: gearcoleco, os: ubuntu-latest, shared: "cores/source-*.ps1" }
           - { core: pokemini, os: ubuntu-latest, shared: "cores/source-*.ps1" }
-          # Build próprio (GENie + make), sem o source-core.ps1.
+          # Its own build (GENie + make), without source-core.ps1.
           - { core: mame, os: ubuntu-latest, timeout: 355 }
-          # Dependências pelo script do próprio ARMSX2, depois CMake.
+          # Dependencies through ARMSX2's own script, then CMake.
           - { core: armsx2, os: ubuntu-latest, timeout: 240 }
     steps:
       - uses: actions/checkout@v4
@@ -86,13 +86,13 @@ jobs:
         run: |
           $sdkmanager = Join-Path $env:ANDROID_HOME "cmdline-tools/latest/bin/sdkmanager$(if ($IsWindows) { '.bat' })"
           & $sdkmanager "ndk;$env:NDK_VERSION" | Select-Object -Last 2
-          # Core que pede outro NDK no build-core.ps1 (-NdkVersion "x").
+          # A core that asks for another NDK in build-core.ps1 (-NdkVersion "x").
           $m = Select-String -Path "cores/${{ matrix.core }}/build-core.ps1" -Pattern '-NdkVersion "([0-9.]+)"'
           if ($m) { & $sdkmanager "ndk;$($m.Matches[0].Groups[1].Value)" | Select-Object -Last 2 }
           $sdk = if ($IsWindows) { $env:ANDROID_HOME -replace '\\', '\\' -replace ':', '\:' } else { $env:ANDROID_HOME }
           "sdk.dir=$sdk" | Set-Content local.properties
 
-      - name: Compilar o core
+      - name: Build the core
         if: steps.cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
@@ -103,7 +103,7 @@ jobs:
           & $script @opts
           if (-not (Get-ChildItem "cores/${{ matrix.core }}/src/main/jniLibs/arm64-v8a/*.so")) { throw "nenhum .so" }
 
-      - name: Separar pro artefato
+      - name: Stage for the artifact
         shell: pwsh
         run: |
           $dst = "out/cores/${{ matrix.core }}/src/main"
@@ -135,24 +135,24 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # Grava o cache em qualquer branch (o padrão só grava na main, e o
-      # run da main com o mesmo commit costuma ser cancelado). Com o
-      # --build-cache, plugin que não mudou sai do cache.
+      # Writes the cache on any branch (the default only writes on main, and the
+      # main run with the same commit is usually cancelled). With
+      # --build-cache, a plugin that didn't change comes from the cache.
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
 
-      # O cargo-ndk compilado do zero levava ~4 min por run.
+      # Building cargo-ndk from scratch took ~4 min per run.
       - id: cargo-ndk
         uses: actions/cache@v4
         with:
           path: ~/.cargo/bin/cargo-ndk*.exe
           key: cargo-ndk-${{ env.CARGO_NDK_VERSION }}-windows
 
-      # A mesma chave de debug do PC (secret DEBUG_KEYSTORE, o debug.keystore
-      # em base64), pra os APKs do CI instalarem por cima dos de lá. Sem o
-      # secret, o Gradle gera uma chave nova e os APKs só instalam limpos.
-      - name: Chave de assinatura
+      # The same debug key as the PC (secret DEBUG_KEYSTORE, the debug.keystore
+      # in base64), so the CI APKs install over the ones from there. Without the
+      # secret, Gradle generates a new key and the APKs only install clean.
+      - name: Signing key
         shell: pwsh
         env:
           DEBUG_KEYSTORE: ${{ secrets.DEBUG_KEYSTORE }}
@@ -162,7 +162,7 @@ jobs:
           New-Item -ItemType Directory -Force $dir | Out-Null
           [IO.File]::WriteAllBytes((Join-Path $dir "debug.keystore"), [Convert]::FromBase64String($env:DEBUG_KEYSTORE))
 
-      - name: NDK e Rust
+      - name: NDK and Rust
         shell: pwsh
         run: |
           & "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" "ndk;$env:NDK_VERSION" | Select-Object -Last 2
@@ -171,9 +171,9 @@ jobs:
           rustup target add aarch64-linux-android
           if ("${{ steps.cargo-ndk.outputs.cache-hit }}" -ne "true") { cargo install cargo-ndk --version $env:CARGO_NDK_VERSION --locked }
 
-      - name: Testes e APKs
+      - name: Tests and APKs
         shell: pwsh
-        # Só os plugins cujo core compilou (os outros ficam pra próxima).
+        # Only the plugins whose core built (the others wait for the next run).
         run: |
           $tasks = @(":shell:testPlayDebugUnitTest", ":shell:testGithubDebugUnitTest", ":shell:assembleDebug")
           foreach ($d in Get-ChildItem cores -Directory) {
@@ -184,7 +184,7 @@ jobs:
           }
           ./gradlew.bat --no-daemon --build-cache @tasks
 
-      - name: Juntar os APKs
+      - name: Collect the APKs
         shell: pwsh
         run: |
           Get-ChildItem -Recurse -Filter *-debug.apk -Path shell/build/outputs, cores/*/build/outputs | Copy-Item -Destination apks
@@ -200,9 +200,9 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-      # Versão GitHub: os mesmos cores em pacote (.zip + catalog.json), que o
-      # app baixa e roda sem APK extra.
-      - name: Pacotes de core
+      # GitHub build: the same cores as packages (.zip + catalog.json), which the
+      # app downloads and runs without an extra APK.
+      - name: Core packages
         shell: pwsh
         run: ./tools/package-cores.ps1 -Out runtime-cores
 

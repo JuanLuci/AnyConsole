@@ -1,28 +1,28 @@
 # SPDX-License-Identifier: MIT
-# Compila o core libretro do mGBA pra Windows x64 (mgba_libretro.dll) com o
-# MSVC. Mesmas opções do build Android (cores/mgba/build-core.ps1): só o core
-# libretro, sem Qt/SDL/OpenGL/zlib/png.
+# Builds mGBA's libretro core for Windows x64 (mgba_libretro.dll) with
+# MSVC. Same options as the Android build (cores/mgba/build-core.ps1): only the
+# libretro core, no Qt/SDL/OpenGL/zlib/png.
 #
-# Requisitos: Visual Studio 2019+ Build Tools com o workload C++ (MSVC x64,
-# CMake e Ninja vêm junto). O script acha tudo sozinho pelo vswhere; dá pra
-# sobrescrever com -VsDevCmd / -CMake / -Ninja.
+# Requirements: Visual Studio 2019+ Build Tools with the C++ workload (MSVC x64,
+# CMake and Ninja come with it). The script finds everything on its own through
+# vswhere; it can be overridden with -VsDevCmd / -CMake / -Ninja.
 #
 #   powershell -ExecutionPolicy Bypass -File windows\cores\mgba\build-core.ps1
 #
-# Saída: windows\cores\mgba\bin\mgba_libretro.dll (não versionada).
+# Output: windows\cores\mgba\bin\mgba_libretro.dll (not versioned).
 param(
     [string]$Commit = "1cf9aba08f86ce07e855cb255bfc254c56e24cd8",
     [string]$Deps = (Join-Path $PSScriptRoot "..\..\..\..\AnyConsole-deps"),
     [string]$VcVars,
     [string]$CMake,
     [string]$Ninja,
-    # Jobs paralelos do Ninja. Padrão baixo: o build do mGBA com LTCG come RAM.
+    # Parallel Ninja jobs. Low default: the mGBA build with LTCG eats RAM.
     [int]$Jobs = 2
 )
 $ErrorActionPreference = "Stop"
 
-# Worktrees ficam em .claude\worktrees\<nome>: o padrão de -Deps aponta pro
-# lado do repositório principal mesmo assim, se a pasta existir lá.
+# Worktrees live in .claude\worktrees\<name>: the -Deps default still points
+# next to the main repository, if the folder exists there.
 if (-not (Test-Path $Deps)) {
     $alt = "C:\workspace\AnyConsole-deps"
     if (Test-Path $alt) { $Deps = $alt }
@@ -58,11 +58,11 @@ if ($head -ne $Commit) {
     if ($LASTEXITCODE) { throw "git checkout falhou" }
 }
 
-# O MSVC não aceita diretiva de pré-processador dentro de argumento de macro
-# (nem com /Zc:preprocessor), e o mGBA faz isso em src/gba/dma.c. Em vez de
-# mexer no checkout (que o build Android também usa), o build sai de uma cópia
-# espelhada com o trecho reescrito. O resultado é o mesmo do build libretro:
-# fica o ramo #else (__LIBRETRO__).
+# MSVC doesn't accept a preprocessor directive inside a macro argument
+# (not even with /Zc:preprocessor), and mGBA does that in src/gba/dma.c. Instead
+# of touching the checkout (which the Android build also uses), the build runs
+# from a mirrored copy with that snippet rewritten. The result is the same as the
+# libretro build: the #else branch (__LIBRETRO__) is kept.
 $winSrc = Join-Path $Deps "mgba-src-win64"
 robocopy $src $winSrc /MIR /XD .git /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "robocopy falhou ($LASTEXITCODE)" }
@@ -84,8 +84,8 @@ $flags = @(
     "-DUSE_SQLITE3=OFF", "-DUSE_ELF=OFF", "-DUSE_LZMA=OFF", "-DUSE_EDITLINE=OFF", "-DUSE_EPOXY=OFF",
     "-DUSE_LUA=OFF", "-DUSE_JSON_C=OFF", "-DUSE_DISCORD_RPC=OFF", "-DUSE_FREETYPE=OFF"
 )
-# O MSVC precisa das variáveis do vcvars64.bat (PATH, INCLUDE, LIB...): roda o
-# .bat num cmd.exe, lê o ambiente resultante com `set` e copia pra esta sessão.
+# MSVC needs the variables from vcvars64.bat (PATH, INCLUDE, LIB...): run the
+# .bat in a cmd.exe, read the resulting environment with `set` and copy it into this session.
 $envDump = cmd.exe /d /c "`"$VcVars`" >nul 2>&1 && set"
 if ($LASTEXITCODE) { throw "vcvars64.bat falhou" }
 foreach ($line in $envDump) {

@@ -1,5 +1,5 @@
-//! O jogo na janela e o menu de pausa (com slots de save state e troca de
-//! core abrindo à direita do menu).
+//! The game in the window and the pause menu (with save state slots and core
+//! switching opening to the right of the menu).
 
 use iced::widget::{Space, button, column, container, image, row, stack};
 use iced::{Alignment, ContentFit, Length, Padding};
@@ -10,12 +10,12 @@ use crate::catalog;
 use crate::states;
 use crate::style::{self, BOLD, EXTRA_BOLD, MEDIUM, size};
 
-/// Largura do painel do menu.
+/// Width of the menu panel.
 const PANEL: f32 = 320.0;
 
 pub fn view(app: &App) -> El<'_> {
     let Some(r) = &app.running else { return Space::new().into() };
-    // Menu abrindo: o quadro encolhe pra direita e escurece (200 ms).
+    // Menu opening: the picture shrinks to the right and darkens (200 ms).
     let t = match r.menu {
         Some(at) => ease(app::progress(app.now, at, app::MENU_OPEN)),
         None => 0.0,
@@ -60,7 +60,7 @@ fn menu_panel<'a>(app: &'a App, r: &'a Running) -> El<'a> {
     .spacing(4);
     for item in MENU {
         let t = Target::Menu(item);
-        // Aberto à direita: fica marcado mesmo com o foco nos slots.
+        // Open to the right: stays highlighted even with focus on the slots.
         let active = app.focused(&t) || r.expanded == Some(item);
         items = items.push(
             button(label(item.label(), size::BODY, BOLD, if item == MenuItem::Exit { c.danger } else { c.text }))

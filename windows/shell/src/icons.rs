@@ -1,5 +1,5 @@
-//! Ícones do trilho e dos botões, desenhados em SVG de traço (24×24, traço de
-//! 1,8), pintados com a cor do texto pelo estilo do widget.
+//! Rail and button icons, drawn as stroke SVG (24×24, 1.8 stroke), painted
+//! with the text color by the widget's style.
 
 use iced::widget::svg;
 
@@ -29,7 +29,7 @@ pub enum Icon {
     Refresh,
     Edit,
     Trash,
-    /// Estado vazio (240×140).
+    /// Empty state (240×140).
     Illustration,
 }
 

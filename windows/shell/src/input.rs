@@ -1,22 +1,22 @@
-//! Input: teclado (pela janela do iced) e controles XInput (Xbox e
-//! compatíveis). Uma thread lê os controles a 250 Hz do início ao fim do app:
-//! - com um jogo rodando, junta controle e teclado numa máscara
-//!   `ICore.BUTTON_*` por porta e escreve no canal do core;
-//! - sempre guarda a máscara do jogador 1 em [`Shared::pad0`], que a
-//!   interface usa pra navegar (biblioteca, menu do jogo).
+//! Input: keyboard (through the iced window) and XInput controllers (Xbox and
+//! compatibles). A thread reads the controllers at 250 Hz from app start to end:
+//! - with a game running, merges controller and keyboard into an
+//!   `ICore.BUTTON_*` mask per port and writes it to the core's channel;
+//! - always keeps player 1's mask in [`Shared::pad0`], which the
+//!   UI uses to navigate (library, game menu).
 //!
-//! Layout do ICore (o do Android): A embaixo, B na direita, X na esquerda,
-//! Y em cima, igual ao controle do Xbox. Teclado (pela posição física da
-//! tecla, vale em qualquer layout):
+//! ICore layout (Android's): A at the bottom, B on the right, X on the left,
+//! Y on top, same as the Xbox controller. Keyboard (by the key's physical
+//! position, works with any layout):
 //!
-//! | Tecla | Botão |
+//! | Key | Button |
 //! |---|---|
-//! | setas | direcional |
+//! | arrows | d-pad |
 //! | Z / X / A / S | A / B / X / Y |
 //! | Q / W | L1 / R1 |
 //! | 1 / 3 | L2 / R2 |
 //! | Enter / Backspace | Start / Select |
-//! | Esc | menu do jogo |
+//! | Esc | game menu |
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -26,7 +26,7 @@ use anyconsole_ipc::{Channel, PadState, now_ns};
 use anyconsole_winhost::buttons::bit;
 use iced::keyboard::key::{Code, Physical};
 
-/// Botão do ICore pra uma tecla física.
+/// ICore button for a physical key.
 pub fn key_button(key: &Physical) -> Option<u32> {
     let Physical::Code(code) = key else { return None };
     let name = match code {
@@ -94,10 +94,10 @@ const XINPUT_BUTTONS: [(u16, &str); 14] = [
     (0x8000, "Y"),
 ];
 const TRIGGER_THRESHOLD: u8 = 30;
-/// Zona morta do analógico esquerdo pra virar direcional (~35%).
+/// Left stick dead zone before it turns into d-pad (~35%).
 const STICK_THRESHOLD: i16 = 11_500;
 
-/// Máscara do ICore a partir do estado de um controle XInput.
+/// ICore mask from the state of an XInput controller.
 fn pad_mask(g: &XInputGamepad) -> u32 {
     let mut m = XINPUT_BUTTONS.iter().filter(|(x, _)| g.buttons & x != 0).fold(0, |m, (_, n)| m | button(n));
     if g.left_trigger > TRIGGER_THRESHOLD {
@@ -106,7 +106,7 @@ fn pad_mask(g: &XInputGamepad) -> u32 {
     if g.right_trigger > TRIGGER_THRESHOLD {
         m |= button("R2");
     }
-    // O analógico esquerdo também move o direcional (jogos 2D e menus).
+    // The left stick also drives the d-pad (2D games and menus).
     let dirs = [
         (g.thumb_ly > STICK_THRESHOLD, "UP"),
         (g.thumb_ly < -STICK_THRESHOLD, "DOWN"),
@@ -116,20 +116,20 @@ fn pad_mask(g: &XInputGamepad) -> u32 {
     dirs.iter().filter(|(on, _)| *on).fold(m, |m, (_, n)| m | button(n))
 }
 
-/// Estado compartilhado entre a interface e a thread dos controles.
+/// State shared between the UI and the controller thread.
 #[derive(Default)]
 pub struct Shared {
-    /// Teclas do jogo apertadas na janela (jogador 1).
+    /// Game keys pressed in the window (player 1).
     pub keyboard: AtomicU32,
-    /// Controle do jogador 1 (sem o teclado), pra navegar na interface.
+    /// Player 1's controller (without the keyboard), to navigate the UI.
     pub pad0: AtomicU32,
-    /// Canal do jogo rodando. `None` fora do jogo.
+    /// Channel of the running game. `None` outside a game.
     pub channel: Mutex<Option<Arc<Channel>>>,
-    /// Menu do jogo aberto: o core recebe tudo solto.
+    /// Game menu open: the core gets everything released.
     pub paused: AtomicBool,
-    /// Select + Start no controle, ou Esc: abrir o menu do jogo.
+    /// Select + Start on the controller, or Esc: open the game menu.
     pub menu: AtomicBool,
-    /// A interface está animando: mandar ticks a 60 Hz.
+    /// The UI is animating: send ticks at 60 Hz.
     pub tick: AtomicBool,
 }
 
@@ -137,7 +137,7 @@ fn write(channel: &Channel, port: usize, buttons: u32) {
     channel.write(port, &PadState { time_ns: now_ns(), buttons, axes: [0.0; 6], ..Default::default() });
 }
 
-/// Laço da thread dos controles (roda até o fim do processo).
+/// Loop of the controller thread (runs until the process ends).
 pub fn run(shared: Arc<Shared>) {
     let combo = button("SELECT") | button("START");
     let mut combo_held = false;
@@ -148,12 +148,12 @@ pub fn run(shared: Arc<Shared>) {
     loop {
         let mut masks = [0u32; 4];
         for (user, m) in masks.iter_mut().enumerate() {
-            // Porta vazia: consultar é lento, então só uma vez por segundo.
+            // Empty port: polling is slow, so only once per second.
             if !connected[user] && tick % 250 != 0 {
                 continue;
             }
             let mut st = XInputState::default();
-            // SAFETY: `st` é um XINPUT_STATE válido; usuário 0..3.
+            // SAFETY: `st` is a valid XINPUT_STATE; user 0..3.
             connected[user] = unsafe { XInputGetState(user as u32, &mut st) } == 0;
             if connected[user] {
                 *m = pad_mask(&st.gamepad);
@@ -165,7 +165,7 @@ pub fn run(shared: Arc<Shared>) {
         let channel = shared.channel.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some(ch) = &channel {
             if last_channel.as_ref().is_none_or(|l| !Arc::ptr_eq(l, ch)) {
-                last = [u32::MAX; 4]; // jogo novo: escreve tudo de novo
+                last = [u32::MAX; 4]; // new game: write everything again
             }
             masks[0] |= shared.keyboard.load(Ordering::Relaxed);
             let pressed = masks[0] & combo == combo;
@@ -175,7 +175,7 @@ pub fn run(shared: Arc<Shared>) {
             combo_held = pressed;
             let paused = shared.paused.load(Ordering::Relaxed);
             for (port, &m) in masks.iter().enumerate() {
-                // Menu aberto (ou o combo dele apertado): o jogo não vê nada.
+                // Menu open (or its combo pressed): the game sees nothing.
                 let m = if paused || (port == 0 && pressed) { 0 } else { m };
                 if m != last[port] {
                     write(ch, port, m);
@@ -188,8 +188,8 @@ pub fn run(shared: Arc<Shared>) {
     }
 }
 
-/// Botões que acabaram de ser apertados, com repetição quando segurados (pra
-/// navegar em listas com o direcional).
+/// Buttons that were just pressed, with repeat while held (to navigate
+/// lists with the d-pad).
 #[derive(Default)]
 pub struct Repeat {
     prev: u32,
@@ -200,7 +200,7 @@ impl Repeat {
     const FIRST_MS: u32 = 400;
     const EVERY_MS: u32 = 120;
 
-    /// `mask` atual, `dt_ms` desde a última chamada. Devolve os botões a tratar.
+    /// Current `mask`, `dt_ms` since the last call. Returns the buttons to handle.
     pub fn step(&mut self, mask: u32, dt_ms: u32) -> u32 {
         let fresh = mask & !self.prev;
         let dirs = button("UP") | button("DOWN") | button("LEFT") | button("RIGHT");
@@ -243,7 +243,7 @@ mod tests {
         let mut r = Repeat::default();
         assert_eq!(r.step(down, 16), down, "aperto");
         let fired: u32 = (0..40).map(|_| r.step(down, 16)).filter(|m| *m == down).count() as u32;
-        // 640 ms segurando: dispara aos 400 e a cada 120 depois (400, 520, 640).
+        // Held for 640 ms: fires at 400 and every 120 after that (400, 520, 640).
         assert_eq!(fired, 3);
         assert_eq!(r.step(0, 16), 0);
         assert_eq!(r.step(a, 16), a);

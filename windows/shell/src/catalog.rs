@@ -1,10 +1,10 @@
-//! Consoles e cores. No Android cada core é um app que declara console e
-//! extensões no manifesto; no Windows o core é uma DLL libretro numa pasta, e
-//! o shell sabe o que cada uma abre por esta tabela.
+//! Consoles and cores. On Android each core is an app that declares console and
+//! extensions in its manifest; on Windows the core is a libretro DLL in a folder,
+//! and the shell knows what each one opens through this table.
 
 use std::path::{Path, PathBuf};
 
-/// Nome de exibição de um console (o mesmo `Consoles.kt` do Android).
+/// Display name of a console (the same as Android's `Consoles.kt`).
 pub struct ConsoleInfo {
     pub id: &'static str,
     pub short: &'static str,
@@ -49,25 +49,25 @@ pub fn console(id: &str) -> ConsoleInfo {
         .unwrap_or(ConsoleInfo { id: "?", short: "?", full: "Outro" })
 }
 
-/// O que uma DLL de core abre. `exts` com o console de cada extensão (um
-/// core pode emular mais de um console, como o mGBA).
+/// What a core DLL opens. `exts` with the console of each extension (a
+/// core can emulate more than one console, like mGBA).
 pub struct CoreSpec {
-    /// Nome do arquivo sem `.dll`.
+    /// File name without `.dll`.
     pub file: &'static str,
     pub name: &'static str,
     pub exts: &'static [(&'static str, &'static str)],
-    /// Opções libretro que mandamos antes do `load` (as mesmas do
-    /// `defaultOptions` do plugin Android). Ex.: o filtro NTSC do Nestopia,
-    /// que vem ligado no core e borra a imagem.
+    /// Libretro options we send before `load` (the same as the Android
+    /// plugin's `defaultOptions`). E.g. Nestopia's NTSC filter, which is on
+    /// by default in the core and blurs the image.
     pub options: &'static [(&'static str, &'static str)],
 }
 
 const NONE: &[(&str, &str)] = &[];
 
-/// Cores conhecidos. Os mesmos do Android, compilados pro Windows (o mGBA
-/// por `windows/cores/mgba`) ou a DLL do buildbot do libretro. Na ordem de
-/// preferência: com dois cores pro mesmo console, o primeiro instalado abre o
-/// jogo (o usuário troca nos detalhes ou no menu do jogo).
+/// Known cores. The same as on Android, built for Windows (mGBA through
+/// `windows/cores/mgba`) or the DLL from the libretro buildbot. In order of
+/// preference: with two cores for the same console, the first installed one
+/// opens the game (the user switches in the details or in the game menu).
 pub const CORES: &[CoreSpec] = &[
     CoreSpec { file: "mgba_libretro", name: "mGBA", exts: &[("gba", "gba"), ("gb", "gb"), ("gbc", "gbc")], options: NONE },
     CoreSpec {
@@ -117,7 +117,7 @@ pub const CORES: &[CoreSpec] = &[
         exts: &[("zip", "dos"), ("dosz", "dos"), ("exe", "dos"), ("com", "dos"), ("bat", "dos"), ("conf", "dos")],
         options: NONE,
     },
-    // Com OpenGL: no Windows o corehost cria o contexto (WGL).
+    // With OpenGL: on Windows the corehost creates the context (WGL).
     CoreSpec {
         file: "ppsspp_libretro",
         name: "PPSSPP",
@@ -131,8 +131,8 @@ pub const CORES: &[CoreSpec] = &[
         exts: &[("z64", "n64"), ("n64", "n64"), ("v64", "n64")],
         options: NONE,
     },
-    // O Dolphin precisa da pasta Sys do projeto (codehandler.bin, fontes...)
-    // em <sistema>/dolphin-emu/Sys.
+    // Dolphin needs the project's Sys folder (codehandler.bin, fonts...)
+    // in <system>/dolphin-emu/Sys.
     CoreSpec {
         file: "dolphin_libretro",
         name: "Dolphin",
@@ -150,20 +150,20 @@ pub const CORES: &[CoreSpec] = &[
         ],
         options: NONE,
     },
-    // Precisa da BIOS do PS2 em <sistema>/pcsx2/bios.
+    // Needs the PS2 BIOS in <system>/pcsx2/bios.
     CoreSpec { file: "pcsx2_libretro", name: "ParaLLEl PS2", exts: &[("iso", "ps2")], options: NONE },
-    // Romsets do MAME atual (o nome do zip é o do sistema).
+    // Current MAME romsets (the zip name is the system's name).
     CoreSpec { file: "mame_libretro", name: "MAME", exts: &[("zip", "arcade"), ("7z", "arcade"), ("chd", "arcade")], options: NONE },
-    // Precisa da BIOS do Saturn (mpr-17933.bin e afins) na pasta de sistema.
+    // Needs the Saturn BIOS (mpr-17933.bin and the like) in the system folder.
     CoreSpec {
         file: "mednafen_saturn_libretro",
         name: "Beetle Saturn",
         exts: &[("cue", "saturn"), ("ccd", "saturn"), ("chd", "saturn"), ("m3u", "saturn")],
         options: NONE,
     },
-    // Emuladores externos (ver `LAUNCH`): `file` é o nome do .exe. Cada um
-    // tem o próprio menu, BIOS/firmware e configuração; o shell só abre o
-    // jogo nele e espera fechar.
+    // External emulators (see `LAUNCH`): `file` is the .exe name. Each one
+    // has its own menu, BIOS/firmware and configuration; the shell only opens
+    // the game in it and waits for it to close.
     CoreSpec { file: "Cemu", name: "Cemu", exts: &[("wua", "wiiu"), ("wud", "wiiu"), ("wux", "wiiu"), ("rpx", "wiiu")], options: NONE },
     CoreSpec { file: "rpcs3", name: "RPCS3", exts: &[("bin", "ps3"), ("self", "ps3"), ("iso", "ps3")], options: NONE },
     CoreSpec { file: "shadPS4", name: "shadPS4", exts: &[("bin", "ps4")], options: NONE },
@@ -172,27 +172,27 @@ pub const CORES: &[CoreSpec] = &[
     CoreSpec { file: "xenia_canary", name: "Xenia Canary", exts: &[("iso", "x360"), ("xex", "x360"), ("zar", "x360")], options: NONE },
 ];
 
-/// Argumentos de cada emulador externo; `{game}` vira o caminho do jogo.
-/// Conferidos no código de cada um (o parser da linha de comando), menos o
-/// xemu, que lê o disco por `-dvd_path` no estilo do QEMU.
+/// Arguments of each external emulator; `{game}` becomes the game path.
+/// Checked against each one's code (the command-line parser), except
+/// xemu, which reads the disc through `-dvd_path` QEMU-style.
 const LAUNCH: &[(&str, &[&str])] = &[
     ("Cemu", &["-f", "-g", "{game}"]),
-    // `--fullscreen` só vale junto com `--no-gui`.
+    // `--fullscreen` only works together with `--no-gui`.
     ("rpcs3", &["--no-gui", "--fullscreen", "{game}"]),
     ("shadPS4", &["-f", "true", "-g", "{game}"]),
-    // `-F` maiúsculo: o `-f` é `--load-config`.
+    // Uppercase `-F`: `-f` is `--load-config`.
     ("Vita3K", &["-F", "{game}"]),
     ("xemu", &["-full-screen", "-dvd_path", "{game}"]),
     ("xenia_canary", &["--fullscreen=true", "{game}"]),
 ];
 
-/// Argumentos pra abrir um jogo no emulador externo `file`; `None` se `file`
-/// é um core libretro.
+/// Arguments to open a game in the external emulator `file`; `None` if `file`
+/// is a libretro core.
 pub fn launch_args(file: &str) -> Option<&'static [&'static str]> {
     LAUNCH.iter().find(|(f, _)| *f == file).map(|(_, a)| *a)
 }
 
-/// Comando que abre `game` no emulador `exe`, com os argumentos de
+/// Command that opens `game` in the emulator `exe`, with the arguments from
 /// [`launch_args`].
 pub fn external_command(exe: &Path, args: &[&str], game: &Path) -> std::process::Command {
     let mut cmd = std::process::Command::new(exe);
@@ -203,14 +203,14 @@ pub fn external_command(exe: &Path, args: &[&str], game: &Path) -> std::process:
             cmd.arg(a);
         }
     }
-    // Os emuladores procuram config e firmware ao lado do .exe.
+    // The emulators look for config and firmware next to the .exe.
     if let Some(dir) = exe.parent() {
         cmd.current_dir(dir);
     }
     cmd
 }
 
-/// Um core instalado (a DLL existe) ou um emulador externo (o .exe existe).
+/// An installed core (the DLL exists) or an external emulator (the .exe exists).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Core {
     pub file: &'static str,
@@ -218,9 +218,9 @@ pub struct Core {
     pub path: PathBuf,
 }
 
-/// Procura as DLLs conhecidas em `dirs` e os emuladores externos em
-/// `emu_dirs` (direto na pasta ou numa subpasta, como `emulators\Cemu\Cemu.exe`),
-/// na ordem (a primeira ganha).
+/// Looks for the known DLLs in `dirs` and the external emulators in
+/// `emu_dirs` (directly in the folder or in a subfolder, like `emulators\Cemu\Cemu.exe`),
+/// in order (the first one wins).
 pub fn scan(dirs: &[PathBuf], emu_dirs: &[PathBuf]) -> Vec<Core> {
     CORES
         .iter()
@@ -256,8 +256,8 @@ pub fn extension(path: &Path) -> String {
     path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default()
 }
 
-/// Console de um arquivo cuja extensão serve a mais de um console, pelo
-/// conteúdo (ver [`sniff_with`]). Outras extensões dão `None`.
+/// Console of a file whose extension serves more than one console, by its
+/// content (see [`sniff_with`]). Other extensions give `None`.
 pub fn sniff(path: &Path) -> Option<&'static str> {
     use std::io::{Read, Seek, SeekFrom};
     let ext = extension(path);
@@ -276,10 +276,10 @@ pub fn sniff(path: &Path) -> Option<&'static str> {
     })
 }
 
-/// Console de um `.cue` pela primeira trilha: o setor 0 de um disco de
-/// Saturn começa com "SEGA SEGASATURN" (depois dos 16 bytes de cabeçalho, se
-/// a imagem for de setores crus de 2352). Sem isso, fica com o primeiro core
-/// que abre `.cue` (o de PS1).
+/// Console of a `.cue` from its first track: sector 0 of a Saturn disc
+/// starts with "SEGA SEGASATURN" (after the 16 header bytes, if the image
+/// has raw 2352-byte sectors). Without that, it goes to the first core
+/// that opens `.cue` (the PS1 one).
 fn cue_console(cue: &Path) -> Option<&'static str> {
     use std::io::Read;
     let text = std::fs::read_to_string(cue).ok()?;
@@ -296,23 +296,23 @@ fn cue_console(cue: &Path) -> Option<&'static str> {
 
 const XBOX_MEDIA: &[u8] = b"MICROSOFT*XBOX*MEDIA";
 
-/// Extensões que mais de um console usa.
+/// Extensions that more than one console uses.
 const AMBIGUOUS: &[&str] = &["exe", "iso", "pbp", "elf", "zip", "bin"];
 
-/// O mesmo `CoreMatch.sniff` do Android, com `read(offset, n)` lendo o
-/// arquivo:
-/// - `.exe`: "PS-X EXE" é PlayStation, "MZ" é DOS;
-/// - `.iso`: o identificador de sistema do volume ISO 9660 (byte 0x8008) é
-///   "PSP GAME" no PSP e "PLAYSTATION" no PS1;
-/// - `.pbp` (EBOOT): o `DATA.PSAR` de um jogo de PS1 convertido começa com
-///   "PSISOIMG" ou "PSTITLEIMG"; sem isso é de PSP.
+/// The same `CoreMatch.sniff` as on Android, with `read(offset, n)` reading the
+/// file:
+/// - `.exe`: "PS-X EXE" is PlayStation, "MZ" is DOS;
+/// - `.iso`: the system identifier of the ISO 9660 volume (byte 0x8008) is
+///   "PSP GAME" on PSP and "PLAYSTATION" on PS1;
+/// - `.pbp` (EBOOT): the `DATA.PSAR` of a converted PS1 game starts with
+///   "PSISOIMG" or "PSTITLEIMG"; otherwise it's PSP.
 ///
-/// Só no Windows (os consoles dos emuladores externos):
-/// - `.iso` de Xbox (XDVDFS, "MICROSOFT*XBOX*MEDIA" no setor 32 da partição
-///   do jogo, que no Xbox 360 fica depois da de vídeo) e de PS3
-///   ("PlayStation3" no setor 1);
-/// - `.bin` (EBOOT.BIN): "SCE\0" é um SELF de PS3; ELF x86-64, ou o SELF
-///   assinado do PS4, é de PS4.
+/// Windows only (the consoles of the external emulators):
+/// - Xbox `.iso` (XDVDFS, "MICROSOFT*XBOX*MEDIA" in sector 32 of the game
+///   partition, which on Xbox 360 comes after the video one) and PS3
+///   ("PlayStation3" in sector 1);
+/// - `.bin` (EBOOT.BIN): "SCE\0" is a PS3 SELF; ELF x86-64, or the signed
+///   PS4 SELF, is PS4.
 pub fn sniff_with(ext: &str, mut read: impl FnMut(u64, usize) -> Option<Vec<u8>>) -> Option<&'static str> {
     match ext {
         "exe" => {
@@ -326,7 +326,7 @@ pub fn sniff_with(ext: &str, mut read: impl FnMut(u64, usize) -> Option<Vec<u8>>
             }
         }
         "iso" => {
-            // Disco de GameCube/Wii não é ISO 9660: número mágico no cabeçalho.
+            // A GameCube/Wii disc isn't ISO 9660: magic number in the header.
             if let Some(h) = read(0x18, 8) {
                 if h[4..] == [0xC2, 0x33, 0x9F, 0x3D] {
                     return Some("gc");
@@ -338,7 +338,7 @@ pub fn sniff_with(ext: &str, mut read: impl FnMut(u64, usize) -> Option<Vec<u8>>
             if read(0x10000, 20).is_some_and(|h| h == XBOX_MEDIA) {
                 return Some("xbox");
             }
-            // Partição do jogo no XGD3, XGD2 e XGD1.
+            // Game partition on XGD3, XGD2 and XGD1.
             if [0x2090000, 0xFDA0000, 0x18310000].into_iter().any(|at| read(at, 20).is_some_and(|h| h == XBOX_MEDIA)) {
                 return Some("x360");
             }
@@ -349,16 +349,16 @@ pub fn sniff_with(ext: &str, mut read: impl FnMut(u64, usize) -> Option<Vec<u8>>
             if id.starts_with(b"PSP GAME") {
                 Some("psp")
             } else if id == b"PLAYSTATION" {
-                // PS1 e PS2 usam o mesmo identificador; o SYSTEM.CNF do PS2
-                // aponta o executável com "BOOT2".
+                // PS1 and PS2 use the same identifier; the PS2's SYSTEM.CNF
+                // points to the executable with "BOOT2".
                 Some(if iso_file(&mut read, b"SYSTEM.CNF").is_some_and(|c| c.windows(5).any(|w| w == b"BOOT2")) { "ps2" } else { "psx" })
             } else {
                 None
             }
         }
         "elf" => {
-            // e_machine: 0x14 é PowerPC (GameCube/Wii), 8 é MIPS: PS2 se o
-            // e_flags diz R5900 (máquina 0x92), senão PSP.
+            // e_machine: 0x14 is PowerPC (GameCube/Wii), 8 is MIPS: PS2 if
+            // e_flags says R5900 (machine 0x92), otherwise PSP.
             let h = read(0, 0x28)?;
             if &h[..4] != b"\x7fELF" {
                 return None;
@@ -397,8 +397,8 @@ pub fn sniff_with(ext: &str, mut read: impl FnMut(u64, usize) -> Option<Vec<u8>>
     }
 }
 
-/// Conteúdo de um arquivo na raiz de um volume ISO 9660 (até 4 KB), pelo nome
-/// sem a versão (";1").
+/// Content of a file in the root of an ISO 9660 volume (up to 4 KB), by its name
+/// without the version (";1").
 fn iso_file(read: &mut impl FnMut(u64, usize) -> Option<Vec<u8>>, name: &[u8]) -> Option<Vec<u8>> {
     const SECTOR: u64 = 2048;
     let root = read(16 * SECTOR + 156, 34)?;
@@ -409,7 +409,7 @@ fn iso_file(read: &mut impl FnMut(u64, usize) -> Option<Vec<u8>>, name: &[u8]) -
     while i + 33 < dir.len() {
         let rec = dir[i] as usize;
         if rec == 0 {
-            // Registros não cruzam setor: pula pro próximo.
+            // Records don't cross sectors: skip to the next one.
             i = (i / SECTOR as usize + 1) * SECTOR as usize;
             continue;
         }
@@ -426,14 +426,14 @@ fn iso_file(read: &mut impl FnMut(u64, usize) -> Option<Vec<u8>>, name: &[u8]) -
     None
 }
 
-/// Zip de DOS (tem .exe/.com/.bat) ou romset de arcade (só chips). Percorre os
-/// cabeçalhos locais; com tamanhos no descritor de dados (bit 3), desiste.
+/// DOS zip (has .exe/.com/.bat) or arcade romset (chips only). Walks the
+/// local headers; with sizes in the data descriptor (bit 3), it gives up.
 fn zip_console(read: &mut impl FnMut(u64, usize) -> Option<Vec<u8>>) -> Option<&'static str> {
     let mut off = 0u64;
     for _ in 0..256 {
         let h = read(off, 30)?;
         if &h[..4] != b"PK\x03\x04" {
-            // Fim dos arquivos (diretório central): nenhum executável de DOS.
+            // End of the files (central directory): no DOS executable.
             return (off > 0 && &h[..4] == b"PK\x01\x02").then_some("arcade");
         }
         let flags = u16::from_le_bytes([h[6], h[7]]);
@@ -452,26 +452,26 @@ fn zip_console(read: &mut impl FnMut(u64, usize) -> Option<Vec<u8>>) -> Option<&
     None
 }
 
-/// Se o core abre `path`, com qual console.
+/// Whether the core opens `path`, and with which console.
 fn opens(spec: &CoreSpec, ext: &str, sniffed: Option<&str>) -> Option<&'static str> {
     spec.exts.iter().find(|(e, c)| *e == ext && sniffed.is_none_or(|s| s == *c)).map(|(_, c)| *c)
 }
 
-/// Core e console pra abrir `path`, entre os instalados.
+/// Core and console to open `path`, among the installed ones.
 pub fn match_core<'a>(cores: &'a [Core], path: &Path) -> Option<(&'a Core, &'static str)> {
     let ext = extension(path);
     let sniffed = sniff(path);
     cores.iter().find_map(|c| opens(spec(c.file)?, &ext, sniffed).map(|console| (c, console)))
 }
 
-/// Todos os cores instalados que abrem `path` (pra escolher ou trocar).
+/// All installed cores that open `path` (to pick or switch).
 pub fn candidates<'a>(cores: &'a [Core], path: &Path) -> Vec<&'a Core> {
     let ext = extension(path);
     let sniffed = sniff(path);
     cores.iter().filter(|c| spec(c.file).is_some_and(|s| opens(s, &ext, sniffed).is_some())).collect()
 }
 
-/// Extensões que os cores instalados abrem (pro estado vazio e o seletor).
+/// Extensions the installed cores open (for the empty state and the picker).
 pub fn extensions(cores: &[Core]) -> Vec<&'static str> {
     let mut v: Vec<&str> = cores.iter().filter_map(|c| spec(c.file)).flat_map(|s| s.exts.iter().map(|(e, _)| *e)).collect();
     v.sort_unstable();
@@ -508,7 +508,7 @@ mod tests {
         std::fs::write(dir.join("Cemu 2.6").join("Cemu.exe"), b"").unwrap();
         std::fs::write(dir.join("rpcs3").join("rpcs3.exe"), b"").unwrap();
         std::fs::write(dir.join("shadPS4.exe"), b"").unwrap();
-        // Uma DLL com nome de emulador não conta: o emulador é o .exe.
+        // A DLL with an emulator's name doesn't count: the emulator is the .exe.
         std::fs::write(dir.join("xemu.dll"), b"").unwrap();
         let cores = scan(&[dir.clone()], &[dir.clone()]);
         assert_eq!(cores.iter().map(|c| c.name).collect::<Vec<_>>(), ["Cemu", "RPCS3", "shadPS4"]);
@@ -534,7 +534,7 @@ mod tests {
 
     #[test]
     fn external_command_puts_the_game_in_place() {
-        // `cmd /c exit <jogo>`: o "jogo" vira o código de saída.
+        // `cmd /c exit <game>`: the "game" becomes the exit code.
         let cmd = std::path::PathBuf::from(std::env::var_os("ComSpec").unwrap());
         let status = external_command(&cmd, &["/c", "exit", "{game}"], Path::new("7")).status().unwrap();
         assert_eq!(status.code(), Some(7));
@@ -593,12 +593,12 @@ mod tests {
         assert_eq!(sniff_with("pbp", at(vec![(0, b"nada")])), None);
     }
 
-    /// Leitor de um arquivo em memória, como o `sniff` faz com o disco.
+    /// Reader of an in-memory file, like `sniff` does with the disk.
     fn mem(data: Vec<u8>) -> impl FnMut(u64, usize) -> Option<Vec<u8>> {
         move |off, n| data.get(off as usize..off as usize + n).map(<[u8]>::to_vec)
     }
 
-    /// ISO 9660 mínimo: "PLAYSTATION" e um SYSTEM.CNF na raiz.
+    /// Minimal ISO 9660: "PLAYSTATION" and a SYSTEM.CNF in the root.
     fn ps_iso(cnf: &[u8]) -> Vec<u8> {
         let mut d = vec![0u8; 22 * 2048];
         d[0x8008..0x8013].copy_from_slice(b"PLAYSTATION");

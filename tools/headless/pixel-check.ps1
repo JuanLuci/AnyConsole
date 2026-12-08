@@ -1,11 +1,11 @@
 ﻿# SPDX-License-Identifier: MIT
-# Confere a cor do pixel central de frames salvos pelo headless. Serve pras
-# ROMs de input nossas (Master System, Atari 2600), que pintam a tela com
-# uma cor que depende dos botões.
+# Checks the color of the center pixel of frames saved by the headless runner.
+# Meant for our input ROMs (Master System, Atari 2600), which paint the screen
+# with a color that depends on the buttons.
 #
 #   powershell -ExecutionPolicy Bypass -File tools\headless\pixel-check.ps1 -Dir out\suite-sms-input -Expect "100=00AA55,180=5500AA"
 #
-# Frame N = o arquivo fNNNNN.png (Android) ou frame-NNNNNN.png (Windows).
+# Frame N = the file fNNNNN.png (Android) or frame-NNNNNN.png (Windows).
 param(
     [Parameter(Mandatory)] [string]$Dir,
     [Parameter(Mandatory)] [string]$Expect,

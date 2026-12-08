@@ -1,7 +1,7 @@
-//! Onde ficam as coisas: dados do usuário em `%APPDATA%\AnyConsole`, o
-//! corehost e os cores ao lado do `anyconsole.exe`. Em desenvolvimento (rodando
-//! de `windows/shell/target/...`), também acha o corehost do `runtime` e os
-//! cores do repositório e do `AnyConsole-deps`.
+//! Where things live: user data in `%APPDATA%\AnyConsole`, the corehost and
+//! the cores next to `anyconsole.exe`. In development (running from
+//! `windows/shell/target/...`), it also finds the corehost from `runtime` and
+//! the cores from the repository and from `AnyConsole-deps`.
 
 use std::path::{Path, PathBuf};
 
@@ -29,8 +29,8 @@ pub fn states_dir() -> PathBuf {
     data_dir().join("states")
 }
 
-/// Pasta de cores do usuário (sempre gravável, ao contrário da do exe
-/// quando ele fica em Arquivos de Programas).
+/// The user's cores folder (always writable, unlike the exe's folder
+/// when it lives in Program Files).
 pub fn user_cores_dir() -> PathBuf {
     data_dir().join("cores")
 }
@@ -39,7 +39,7 @@ fn exe_dir() -> PathBuf {
     std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// Raiz do repositório quando o exe roda de `windows/shell/target/<perfil>/`.
+/// Repository root when the exe runs from `windows/shell/target/<profile>/`.
 fn repo_root() -> Option<PathBuf> {
     let dir = exe_dir();
     let root = dir.ancestors().nth(4)?.to_path_buf();
@@ -58,8 +58,8 @@ pub fn corehost() -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_file())
 }
 
-/// Pastas onde procurar emuladores externos (Cemu, RPCS3...), cada um na
-/// própria subpasta ou solto, na ordem de preferência.
+/// Folders to look for external emulators in (Cemu, RPCS3...), each in its
+/// own subfolder or loose, in order of preference.
 pub fn emulator_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(list) = std::env::var_os("ANYCONSOLE_EMULATORS") {
@@ -73,7 +73,7 @@ pub fn emulator_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-/// Pastas onde procurar DLLs de core, na ordem de preferência.
+/// Folders to look for core DLLs in, in order of preference.
 pub fn core_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(list) = std::env::var_os("ANYCONSOLE_CORES") {

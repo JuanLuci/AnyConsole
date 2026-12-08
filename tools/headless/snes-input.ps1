@@ -1,11 +1,11 @@
 ﻿# SPDX-License-Identifier: MIT
-# Lê frames salvos da ROM de entrada do SNES (cores/bsnes/testrom) e diz
-# quais botões do controle 1 o jogo via (faixa branca = apertado).
+# Reads saved frames from the SNES input ROM (cores/bsnes/testrom) and tells
+# which controller 1 buttons the game saw (white band = pressed).
 #
 #   powershell -ExecutionPolicy Bypass -File tools\headless\snes-input.ps1 -Png "out\snes-input\*.png"
-#   ... -Expect "B,START,RIGHT"   (confere o último frame; sai com 1 se não bater)
+#   ... -Expect "B,START,RIGHT"   (checks the last frame; exits with 1 if it doesn't match)
 #
-# Os nomes são os do controle do SNES, não os do ICore.
+# The names are the SNES controller's, not ICore's.
 param(
     [Parameter(Mandatory)] [string]$Png,
     [string]$Expect = ""
@@ -13,13 +13,13 @@ param(
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
 
-# Faixas de 18 linhas, de cima pra baixo (ver build.ps1 da ROM).
+# 18-line bands, from top to bottom (see the ROM's build.ps1).
 $bands = "B", "Y", "SELECT", "START", "UP", "DOWN", "LEFT", "RIGHT", "A", "X", "L", "R"
 
 function Read-Buttons([string]$path) {
     $img = [System.Drawing.Bitmap]::FromFile($path)
     try {
-        $scale = $img.Height / 224   # 448 linhas no modo entrelaçado
+        $scale = $img.Height / 224   # 448 lines in interlaced mode
         $pressed = @(for ($i = 0; $i -lt $bands.Count; $i++) {
             $c = $img.GetPixel([int]($img.Width / 2), [int]((18 * $i + 9) * $scale))
             if ($c.R + $c.G + $c.B -gt 384) { $bands[$i] }

@@ -1,15 +1,15 @@
-//! Paletas e tokens de cor, iguais aos do Android (`ui/theme/Palette.kt`):
-//! o usuário escolhe quatro cores e o resto sai delas em [`derive`].
+//! Palettes and color tokens, the same as Android's (`ui/theme/Palette.kt`):
+//! the user picks four colors and the rest comes from them in [`derive`].
 
 use iced::Color;
 
-/// Cor 0xRRGGBB.
+/// Color 0xRRGGBB.
 pub type Rgb = u32;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Palette {
     pub id: String,
-    /// Vazio nas prontas: o nome delas vem de [`preset_name`].
+    /// Empty for the presets: their name comes from [`preset_name`].
     pub name: String,
     pub background: Rgb,
     pub surface: Rgb,
@@ -20,7 +20,7 @@ pub struct Palette {
 pub const PRESET_PREFIX: &str = "preset:";
 pub const CUSTOM_PREFIX: &str = "custom:";
 
-/// As quatro cores que o usuário escolhe.
+/// The four colors the user picks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Slot {
     Background,
@@ -47,7 +47,7 @@ impl Palette {
         self.id.starts_with(PRESET_PREFIX)
     }
 
-    /// Nome pra tela: o das prontas vem de [`preset_name`].
+    /// Name for the screen: the presets' comes from [`preset_name`].
     pub fn display_name(&self) -> String {
         if self.is_preset() { preset_name(&self.id).to_string() } else { self.name.clone() }
     }
@@ -73,15 +73,15 @@ impl Palette {
     }
 }
 
-/// Problemas de leitura de uma paleta. Os que [`Issue::blocks_save`]
-/// impedem salvar: a interface ficaria inutilizável.
+/// Readability problems of a palette. The ones where [`Issue::blocks_save`]
+/// prevent saving: the UI would be unusable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Issue {
-    /// Texto quase invisível sobre o fundo ou os cartões (< 3:1).
+    /// Text nearly invisible on the background or the cards (< 3:1).
     TextUnreadable,
-    /// Legível, mas abaixo de 4,5:1.
+    /// Readable, but below 4.5:1.
     TextLowContrast,
-    /// Contorno de foco (destaque) quase some no fundo (< 2:1).
+    /// Focus outline (accent) nearly vanishes on the background (< 2:1).
     FocusHardToSee,
 }
 
@@ -113,7 +113,7 @@ pub fn issues(p: &Palette) -> Vec<Issue> {
     v
 }
 
-/// Matiz 0..360, saturação e brilho 0..1.
+/// Hue 0..360, saturation and brightness 0..1.
 pub fn to_hsv(c: Rgb) -> [f32; 3] {
     let [r, g, b] = channels(c).map(|v| v as f32 / 255.0);
     let (mx, mn) = (r.max(g).max(b), r.min(g).min(b));
@@ -151,7 +151,7 @@ fn preset(key: &str, background: Rgb, surface: Rgb, accent: Rgb, text: Rgb) -> P
     Palette { id: format!("{PRESET_PREFIX}{key}"), name: String::new(), background, surface, accent, text }
 }
 
-/// As paletas que vêm com o app. A primeira (Grafite) é o padrão.
+/// The palettes that ship with the app. The first one (Grafite) is the default.
 pub fn presets() -> Vec<Palette> {
     vec![
         preset("graphite", 0x101216, 0x171A20, 0xEEF0F4, 0xEEF0F4),
@@ -175,7 +175,7 @@ pub fn preset_name(id: &str) -> &'static str {
     }
 }
 
-/// Todos os tokens de cor, já derivados.
+/// All color tokens, already derived.
 #[derive(Clone, Copy, Debug)]
 pub struct Colors {
     pub background: Color,
@@ -207,7 +207,7 @@ fn with_alpha(c: Rgb, alpha: f32) -> Color {
     Color { a: alpha, ..color(c) }
 }
 
-/// Mistura linear, arredondando cada canal como o Kotlin (`roundToInt`).
+/// Linear mix, rounding each channel like Kotlin does (`roundToInt`).
 pub fn lerp(a: Rgb, b: Rgb, t: f32) -> Rgb {
     let (a, b) = (channels(a), channels(b));
     let mix = |i: usize| {
@@ -217,7 +217,7 @@ pub fn lerp(a: Rgb, b: Rgb, t: f32) -> Rgb {
     (mix(0) << 16) | (mix(1) << 8) | mix(2)
 }
 
-/// Luminância relativa (WCAG 2), de 0 a 1.
+/// Relative luminance (WCAG 2), from 0 to 1.
 pub fn luminance(c: Rgb) -> f64 {
     let ch = |v: u8| {
         let s = v as f64 / 255.0;
@@ -227,14 +227,14 @@ pub fn luminance(c: Rgb) -> f64 {
     0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b)
 }
 
-/// Razão de contraste WCAG, de 1 a 21.
+/// WCAG contrast ratio, from 1 to 21.
 pub fn contrast(a: Rgb, b: Rgb) -> f64 {
     let (la, lb) = (luminance(a), luminance(b));
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
-/// Texto sobre o destaque: fundo ou texto da paleta, o de mais contraste;
-/// preto ou branco se nenhum chegar a 4,5:1.
+/// Text on the accent: the palette's background or text, whichever has more
+/// contrast; black or white if neither reaches 4.5:1.
 pub fn on_color(accent: Rgb, background: Rgb, text: Rgb) -> Rgb {
     let own = if contrast(background, accent) >= contrast(text, accent) { background } else { text };
     if contrast(own, accent) >= 4.5 {
@@ -268,7 +268,7 @@ pub fn to_hex(c: Rgb) -> String {
     format!("#{:06X}", c & 0xFFFFFF)
 }
 
-/// Aceita "RGB" ou "RRGGBB", com ou sem "#".
+/// Accepts "RGB" or "RRGGBB", with or without "#".
 pub fn parse_hex(input: &str) -> Option<Rgb> {
     let s = input.trim().trim_start_matches('#');
     if s.is_empty() || !s.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -282,21 +282,21 @@ pub fn parse_hex(input: &str) -> Option<Rgb> {
     u32::from_str_radix(&six, 16).ok()
 }
 
-/// `String.hashCode()` do Java (UTF-16, i32 com estouro): a capa gerada de um
-/// jogo sai igual no Android e no Windows.
+/// Java's `String.hashCode()` (UTF-16, i32 with overflow): a game's generated
+/// cover comes out the same on Android and on Windows.
 pub fn java_hash(s: &str) -> i32 {
     s.encode_utf16().fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(c as i32))
 }
 
-/// Tons das capas geradas (não mudam com o tema).
+/// Shades of the generated covers (they don't change with the theme).
 pub const COVERS: [Rgb; 8] = [0x33466B, 0x3A2C22, 0x21392F, 0x3B2338, 0x2E3B44, 0x443A1E, 0x2B2A45, 0x402626];
 
 pub fn cover_color(seed: &str) -> Rgb {
     COVERS[(java_hash(seed).unsigned_abs() % COVERS.len() as u32) as usize]
 }
 
-/// Paleta em uso e as do usuário, em `theme.json` (mesmo formato do
-/// `ThemeStore` do Android: id da em uso e as do usuário com cores em hex).
+/// Palette in use and the user's ones, in `theme.json` (same format as
+/// Android's `ThemeStore`: id of the one in use and the user's with hex colors).
 #[derive(Clone, Debug)]
 pub struct Store {
     pub active: Palette,
@@ -341,7 +341,7 @@ impl Store {
                     .collect();
                 (f.active, custom)
             }
-            // Versão antiga: só o id da pronta, em texto.
+            // Old version: only the preset's id, as text.
             Err(_) => (raw.trim().to_string(), Vec::new()),
         };
         let active = Self::find(&custom, &active).unwrap_or_else(|| presets().remove(0));
@@ -386,7 +386,7 @@ impl Store {
         }
     }
 
-    /// Cria (id vazio) ou atualiza uma paleta do usuário e passa a usá-la.
+    /// Creates (empty id) or updates a user palette and switches to it.
     pub fn put(&mut self, mut p: Palette) -> Palette {
         if p.id.is_empty() {
             let mut n = crate::library::now();
@@ -403,7 +403,7 @@ impl Store {
         p
     }
 
-    /// Apaga uma do usuário; se estava em uso, volta pra Grafite.
+    /// Deletes a user palette; if it was in use, goes back to Grafite.
     pub fn delete(&mut self, id: &str) {
         self.custom.retain(|p| p.id != id);
         if self.active.id == id {
@@ -411,7 +411,7 @@ impl Store {
         }
     }
 
-    /// "Minha paleta N" com o menor N livre.
+    /// "Minha paleta N" ("My palette N") with the lowest free N.
     pub fn default_name(&self) -> String {
         (1..).map(|n| format!("Minha paleta {n}")).find(|name| self.custom.iter().all(|p| &p.name != name)).unwrap()
     }
@@ -462,7 +462,7 @@ mod tests {
     #[test]
     fn graphite_gives_the_design_tokens() {
         let c = derive(&presets()[0]);
-        // Valores da tabela de tokens em docs/design.md.
+        // Values from the token table in docs/design.md.
         assert_eq!(to_hex(rgb(c.surface_raised)), "#1F2127");
         assert_eq!(to_hex(rgb(c.line)), "#2A2D33");
         assert_eq!(to_hex(rgb(c.text_secondary)), "#A5A7AB");
@@ -483,7 +483,7 @@ mod tests {
 
     #[test]
     fn hash_matches_java() {
-        // "hello".hashCode() == 99162322; "Night Courier" fica negativo e usa o módulo do absoluto.
+        // "hello".hashCode() == 99162322; "Night Courier" goes negative and uses the absolute value's modulo.
         assert_eq!(java_hash("hello"), 99162322);
         assert_eq!(java_hash(""), 0);
         assert_eq!(java_hash("ação"), {

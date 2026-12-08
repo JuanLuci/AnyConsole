@@ -1,21 +1,21 @@
-//! Baixar cores sem sair do app: a DLL do buildbot do libretro (a mesma que o
-//! `package.ps1` empacota) vai pra `%APPDATA%\AnyConsole\cores`, que o scan já
-//! lê. Usa o `curl.exe` e o `tar.exe` do próprio Windows (10 1803 em diante),
-//! sem dependência nova.
+//! Downloading cores without leaving the app: the DLL from the libretro buildbot
+//! (the same one `package.ps1` packages) goes to `%APPDATA%\AnyConsole\cores`,
+//! which the scan already reads. Uses Windows' own `curl.exe` and `tar.exe`
+//! (10 1803 onwards), no new dependency.
 //!
-//! A troca é atômica: baixa e extrai numa pasta temporária, e só no fim põe a
-//! DLL no lugar. Com o core aberto num jogo o Windows não deixa trocar, e a
-//! versão antiga continua lá.
+//! The swap is atomic: download and extract into a temporary folder, and only
+//! at the end put the DLL in place. With the core open in a game Windows won't
+//! allow the swap, and the old version stays there.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Onde fica a DLL de um core no buildbot (`file` sem `.dll`).
+/// Where a core's DLL lives on the buildbot (`file` without `.dll`).
 pub fn url(file: &str) -> String {
     format!("https://buildbot.libretro.com/nightly/windows/x86_64/latest/{file}.dll.zip")
 }
 
-/// Baixa e instala `file`.dll em `dest`. Bloqueia: chamar fora da thread da interface.
+/// Downloads and installs `file`.dll into `dest`. Blocks: call it off the UI thread.
 pub fn install(file: &str, dest: &Path, work: &Path) -> Result<PathBuf, String> {
     let tmp = work.join(format!("core-{file}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
@@ -41,7 +41,7 @@ fn install_in(file: &str, dest: &Path, tmp: &Path) -> Result<PathBuf, String> {
     place(&dll, dest, &dll_name)
 }
 
-/// Põe a DLL nova no lugar; a antiga só sai depois que a nova entrou.
+/// Puts the new DLL in place; the old one only goes after the new one is in.
 fn place(dll: &Path, dest: &Path, name: &str) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dest).map_err(|e| format!("não deu pra criar {}: {e}", dest.display()))?;
     let target = dest.join(name);
@@ -50,7 +50,7 @@ fn place(dll: &Path, dest: &Path, name: &str) -> Result<PathBuf, String> {
     if target.exists() {
         std::fs::rename(&target, &old).map_err(|_| format!("{name} está em uso: feche o jogo e tente de novo"))?;
     }
-    // copy em vez de rename: a pasta temporária pode estar em outro volume.
+    // copy instead of rename: the temporary folder may be on another volume.
     if let Err(e) = std::fs::copy(dll, &target) {
         let _ = std::fs::rename(&old, &target);
         return Err(format!("não deu pra gravar {}: {e}", target.display()));
@@ -59,13 +59,13 @@ fn place(dll: &Path, dest: &Path, name: &str) -> Result<PathBuf, String> {
     Ok(target)
 }
 
-/// Remove um core baixado (só os da pasta do usuário).
+/// Removes a downloaded core (only the ones in the user's folder).
 pub fn remove(file: &str, dest: &Path) -> Result<(), String> {
     let target = dest.join(format!("{file}.dll"));
     std::fs::remove_file(&target).map_err(|_| format!("{file}.dll está em uso ou não existe"))
 }
 
-/// `curl.exe`/`tar.exe` do System32, não um do PATH com o mesmo nome.
+/// `curl.exe`/`tar.exe` from System32, not one on the PATH with the same name.
 fn system_tool(name: &str) -> PathBuf {
     let root = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
     let p = root.join("System32").join(name);
@@ -118,7 +118,7 @@ mod tests {
         place(&new, &dest, "x_libretro.dll").unwrap();
         assert_eq!(std::fs::read(&t).unwrap(), b"v2");
         assert!(!dest.join("x_libretro.dll.old").exists());
-        // Arquivo novo que não existe: a cópia falha e a versão antiga volta.
+        // New file that doesn't exist: the copy fails and the old version comes back.
         assert!(place(&d.join("nada.dll"), &dest, "x_libretro.dll").is_err());
         assert_eq!(std::fs::read(&t).unwrap(), b"v2");
         remove("x_libretro", &dest).unwrap();
@@ -126,7 +126,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// Baixa de verdade (rede): `cargo test -- --ignored store_downloads`.
+    /// Real download (network): `cargo test -- --ignored store_downloads`.
     #[test]
     #[ignore]
     fn store_downloads_a_real_core() {
