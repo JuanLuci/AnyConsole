@@ -248,6 +248,12 @@ shows up. The core host reads the frame back into the same frame region, so to
 the app it looks like a software core. `load` answers `render=opengl`. Details
 in `runtime/winhost/src/hw.rs`.
 
+A core that asks for Vulkan (Vita3K, Xenia, paraLLEl-RDP in Mupen64Plus-Next)
+needs no window: the device comes from the core's negotiation and each frame's
+image is copied into memory (`runtime/retro/src/vkread.rs`). `load` answers
+`render=vulkan`. To try it without a commercial game, Mupen64Plus-Next with
+`--option mupen64plus-rdp-plugin=parallel` and a PeterLemon/N64 test ROM.
+
 The test uses our own test core (`runtime/testgl`). It draws a stripe per
 button, an orientation square and a moving triangle, and compares against the
 references in `runtime/testgl/teste`. Any file works as the game; the core
