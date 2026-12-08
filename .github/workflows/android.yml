@@ -65,6 +65,13 @@ jobs:
           - { core: neocd, os: ubuntu-latest, shared: "cores/source-*.ps1" }
           - { core: gearcoleco, os: ubuntu-latest, shared: "cores/source-*.ps1" }
           - { core: pokemini, os: ubuntu-latest, shared: "cores/source-*.ps1" }
+          # Libretro ports of the newer consoles, each with its own Android recipe
+          # (vcpkg, host tools, LLVM...) through cores/core-common.ps1.
+          - { core: xenia, os: ubuntu-latest, timeout: 240, shared: "cores/core-common.ps1" }
+          - { core: vita3k, os: ubuntu-latest, timeout: 240, shared: "cores/core-common.ps1" }
+          - { core: cemu, os: ubuntu-latest, timeout: 300, shared: "cores/core-common.ps1" }
+          - { core: rpcs3, os: ubuntu-24.04, timeout: 355, shared: "cores/core-common.ps1" }
+          - { core: xemu, os: ubuntu-latest, timeout: 240, shared: "cores/core-common.ps1" }
           # Its own build (GENie + make), without source-core.ps1.
           - { core: mame, os: ubuntu-latest, timeout: 355 }
           # Dependencies through ARMSX2's own script, then CMake.
@@ -92,9 +99,29 @@ jobs:
           $sdk = if ($IsWindows) { $env:ANDROID_HOME -replace '\\', '\\' -replace ':', '\:' } else { $env:ANDROID_HOME }
           "sdk.dir=$sdk" | Set-Content local.properties
 
+      # The ports with their own recipe (cores/core-common.ps1) build LLVM,
+      # vcpkg ports and the like: room on the disk, and vcpkg's binary cache
+      # from the previous try, so a failed build does not start from zero.
+      - name: Disk space
+        if: steps.cache.outputs.cache-hit != 'true' && matrix.shared == 'cores/core-common.ps1'
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/lib/node_modules
+          df -h /
+
+      - id: vcpkg
+        if: steps.cache.outputs.cache-hit != 'true' && matrix.shared == 'cores/core-common.ps1'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: vcpkg-${{ matrix.core }}-${{ github.run_id }}
+          restore-keys: vcpkg-${{ matrix.core }}-
+
       - name: Build the core
         if: steps.cache.outputs.cache-hit != 'true'
         shell: pwsh
+        env:
+          ANYCONSOLE_VCPKG_CACHE: ${{ runner.temp }}/vcpkg-cache
+          GH_TOKEN: ${{ github.token }}
         run: |
           $script = "cores/${{ matrix.core }}/build-core.ps1"
           $params = (Get-Command $script).Parameters.Keys
@@ -102,6 +129,14 @@ jobs:
           if ($params -contains "Jobs") { $opts.Jobs = 4 }
           & $script @opts
           if (-not (Get-ChildItem "cores/${{ matrix.core }}/src/main/jniLibs/arm64-v8a/*.so")) { throw "nenhum .so" }
+
+      - name: Keep vcpkg's binary cache
+        if: always() && steps.cache.outputs.cache-hit != 'true' && matrix.shared == 'cores/core-common.ps1'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: vcpkg-${{ matrix.core }}-${{ github.run_id }}
 
       - name: Stage for the artifact
         shell: pwsh

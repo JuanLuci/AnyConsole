@@ -10,7 +10,7 @@ object CoreMatch {
     fun extensionOf(fileName: String): String = fileName.substringAfterLast('.', "").lowercase()
 
     /** Extensions used by more than one console: only these go through [sniff]. */
-    val AMBIGUOUS = setOf("exe", "iso", "pbp", "elf", "zip", "cue")
+    val AMBIGUOUS = setOf("exe", "iso", "pbp", "elf", "zip", "cue", "pkg")
 
     private fun ByteArray.text(n: Int) = if (size >= n) String(this, 0, n, Charsets.ISO_8859_1) else ""
     private fun ByteArray.u16le(i: Int) = (this[i].toInt() and 0xff) or ((this[i + 1].toInt() and 0xff) shl 8)
@@ -24,7 +24,11 @@ object CoreMatch {
      * - `.iso`: GameCube/Wii magic number in the header; otherwise the
      *   ISO 9660 volume's system identifier (byte 0x8008), "PSP GAME"
      *   on PSP and "PLAYSTATION" on PS1 and PS2 (the PS2 one has "BOOT2" in
-     *   SYSTEM.CNF);
+     *   SYSTEM.CNF); "PlayStation3" in sector 1 or PS3_DISC.SFB at the root
+     *   is PS3; an XDVDFS volume
+     *   (Xbox's file system) is Xbox with default.xbe and Xbox 360 with
+     *   default.xex;
+     * - `.pkg`: the header's type, 1 on PS3 and 2 on PSP/Vita;
      * - `.pbp` (EBOOT): the `DATA.PSAR` of a converted PS1 game starts with
      *   "PSISOIMG" or "PSTITLEIMG"; without that it's PSP;
      * - `.elf`: PowerPC is GameCube; MIPS is PS2 if e_flags says R5900 (the
@@ -82,10 +86,22 @@ object CoreMatch {
                     if (h.u32le(4) == 0x3D9F33C2L) return "gc"
                     if (h.u32le(0) == 0xA39E1C5DL) return "wii"
                 }
+                xbox(read)?.let { return it }
+                if (read(0x800, 12)?.text(12) == "PlayStation3") return "ps3"
                 val id = read(0x8008, 11) ?: return null
                 when {
                     id.text(8) == "PSP GAME" -> "psp"
                     id.text(11) == "PLAYSTATION" -> playstation(read)
+                    isoFile(read, "PS3_DISC.SFB") != null -> "ps3"
+                    else -> null
+                }
+            }
+            "pkg" -> {
+                val h = read(0, 8) ?: return null
+                if (h.text(4) != "\u007fPKG") return null
+                when (((h[6].toInt() and 0xff) shl 8) or (h[7].toInt() and 0xff)) {
+                    1 -> "ps3"
+                    2 -> "vita"
                     else -> null
                 }
             }
@@ -100,6 +116,32 @@ object CoreMatch {
             else -> null
         }
     }
+
+    /**
+     * Xbox or Xbox 360 disc: the XDVDFS volume ("MICROSOFT*XBOX*MEDIA" in its
+     * sector 32) at the start of an XISO, or after the video partition of a
+     * full dump (XGD1 at 0x18300000, XGD2 at 0xFD90000, XGD3 at 0x2080000).
+     * The game's executable in the root folder tells them apart.
+     */
+    private fun xbox(read: (Long, Int) -> ByteArray?): String? {
+        for (base in XDVDFS_OFFSETS) {
+            val h = read(base + 0x10000, 28) ?: continue
+            if (h.text(20) != XDVDFS_MAGIC) continue
+            val dir = read(base + h.u32le(20) * 2048, minOf(h.u32le(24), 16L * 1024).toInt())
+            val names = dir?.let { String(it, Charsets.ISO_8859_1).lowercase() }.orEmpty()
+            return when {
+                "default.xex" in names -> "x360"
+                "default.xbe" in names -> "xbox"
+                base == 0x18300000L -> "xbox"
+                base != 0L -> "x360"
+                else -> null
+            }
+        }
+        return null
+    }
+
+    private const val XDVDFS_MAGIC = "MICROSOFT*XBOX*MEDIA"
+    private val XDVDFS_OFFSETS = longArrayOf(0L, 0x18300000L, 0xFD90000L, 0x2080000L)
 
     /** PS1 or PS2 on a volume already known to be PlayStation: the PS2 one has "BOOT2" in SYSTEM.CNF. */
     private fun playstation(read: (Long, Int) -> ByteArray?): String {

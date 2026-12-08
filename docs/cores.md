@@ -171,7 +171,11 @@ third-party package doesn't exist yet.
 
 ## Making a core that isn't libretro
 
-
+An emulator that only exists as its own Android app (the ARMSX2 app...)
+needs a service that implements `ICore` directly. The contract is
+commented method by method in
+[`ICore.aidl`](../core-api/src/main/aidl/com/anyconsole/core/ICore.aidl). What
+the shell does in a session, in order:
 
 1. `bindService` on the plugin's service. One process per session: when the
    shell releases the service, the core should end the process

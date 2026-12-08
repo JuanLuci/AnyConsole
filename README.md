@@ -45,17 +45,20 @@ Only code and documentation written for AnyConsole.
 
 | Family | Systems (core) |
 |---|---|
-| Nintendo | NES (FCEUmm, Nestopia), SNES (bsnes), Game Boy / Color (SameBoy, mGBA), GBA (mGBA), DS (melonDS), N64 (Mupen64Plus-Next), GameCube / Wii (Dolphin), Virtual Boy (Beetle VB), Pokémon mini (PokeMini) |
+| Nintendo | NES (FCEUmm, Nestopia), SNES (bsnes), Game Boy / Color (SameBoy, mGBA), GBA (mGBA), DS (melonDS), N64 (Mupen64Plus-Next), GameCube / Wii (Dolphin), Wii U (Cemu), Virtual Boy (Beetle VB), Pokémon mini (PokeMini) |
 | Sega | Master System / Game Gear (Gearsystem), Mega Drive (BlastEm, clownmdemu), Mega CD (clownmdemu), Saturn (Beetle Saturn, Yaba Sanshiro), Dreamcast (Flycast) |
-| Sony | PlayStation (PCSX-ReARMed, SwanStation), PlayStation 2 (LRPS2, Play!, ARMSX2), PSP (PPSSPP) |
+| Sony | PlayStation (PCSX-ReARMed, SwanStation), PlayStation 2 (LRPS2, Play!, ARMSX2), PlayStation 3 (RPCS3), PSP (PPSSPP), PS Vita (Vita3K) |
 | NEC / SNK / Bandai | PC Engine (Beetle PCE Fast), PC-FX (Beetle PC-FX), Neo Geo CD (NeoCD), Neo Geo Pocket (Beetle NGP), WonderSwan (Beetle Cygne) |
+| Microsoft | Xbox (xemu), Xbox 360 (Xenia) |
 | Atari & others | Atari 2600 (Stella), 7800 (ProSystem), Lynx (Handy), Jaguar (Virtual Jaguar), ColecoVision (Gearcoleco), Arcade (MAME), DOS (DOSBox Pure) |
 
 
 
-On Windows, Wii U, PS3, PS4, PS Vita, Xbox and Xbox 360 games open in that
-console's own emulator (Cemu, RPCS3, shadPS4, Vita3K, xemu, Xenia), placed in
-an `emulators` folder.
+Wii U, PS3, PS Vita, Xbox and Xbox 360 run as libretro cores built from the
+WizzardSK forks; they are new and experimental, and heavy for a phone. On
+Windows the same cores run in the core host, and PS4 games open in shadPS4,
+placed in an `emulators` folder (as do the other consoles' own emulators,
+if no core is installed).
 
 ## How it works
 

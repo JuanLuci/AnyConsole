@@ -33,7 +33,8 @@ object CoreRegistry {
 
     const val SWITCH = "switch"
 
-    val switchAllowed: Boolean get() = BuildConfig.FLAVOR == "github"
+
+    /** Switch and 3DS cores only count in the GitHub build. */
 
     fun query(context: Context): List<CoreInfo> {
         val pm = context.packageManager
@@ -51,7 +52,7 @@ object CoreRegistry {
             .mapNotNull { it.serviceInfo }
             .filter { it.exported }
             .map { toCoreInfo(pm, it) }
-            .filter { it.console != SWITCH || switchAllowed }
+            .filter { allowed(it.console) }
             .plus(CoreStore.coreInfos(context))
             .sortedWith(compareBy({ it.console }, { it.label }))
     }

@@ -33,7 +33,7 @@
 //! | Command | Reply | What it does |
 //! |---|---|---|
 //! | `option <key> <value>` | `ok` | Session option (Android's `ICore.setOption`): a core variable (e.g. `mgba_skip_bios ON`) or a contract one (`anyconsole.audio off`). Before `load` it already applies when the game loads; after that, the core sees the change on the next frame (GET_VARIABLE_UPDATE). A value not in the core's list: the core's default stays. |
-//! | `load <rom>` | `ok core=<name> version=<v> width=<w> height=<h> max_width=<w> max_height=<h> fps=<f> rate=<hz> render=<software/opengl>` | Loads the ROM. Emulation stays **paused**. `render=opengl`: the core draws with OpenGL (`hw.rs`) and the frame reaches the region already read back, in the same format. |
+//! | `load <rom>` | `ok core=<name> version=<v> width=<w> height=<h> max_width=<w> max_height=<h> fps=<f> rate=<hz> render=<software/opengl/vulkan>` | Loads the ROM. Emulation stays **paused**. `render=opengl`/`vulkan`: the core draws on the GPU (`hw.rs`) and the frame reaches the region already read back, in the same format. |
 //! | `resume` | `ok` | Runs in real time (paced by audio or, with `--no-audio`, by a timer at the core's fps). |
 //! | `pause` | `ok frame=<n>` | Pauses and writes the SRAM. |
 //! | `step <n>` | `ok frame=<n>` | Paused only: runs `n` frames as fast as possible and replies with the total frames run. Frame `n` is already in the frame region when the reply arrives. |

@@ -12,6 +12,7 @@ object Consoles {
         ConsoleInfo("gbc", "GBC", "Game Boy Color"),
         ConsoleInfo("gba", "GBA", "Game Boy Advance"),
         ConsoleInfo("nds", "NDS", "Nintendo DS"),
+        ConsoleInfo("3ds", "3DS", "Nintendo 3DS"),
         ConsoleInfo("n64", "N64", "Nintendo 64"),
         ConsoleInfo("gc", "GC", "GameCube"),
         ConsoleInfo("wii", "Wii", "Wii"),

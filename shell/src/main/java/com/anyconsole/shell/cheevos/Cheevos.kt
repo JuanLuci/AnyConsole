@@ -36,6 +36,7 @@ object Cheevos {
             "gbc" -> 6
             "gba" -> 5
             "nds" -> 18
+            "3ds" -> 62
             "n64" -> 2
             "gc" -> 16
             "wii" -> 19

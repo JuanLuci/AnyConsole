@@ -254,7 +254,7 @@ fn load(path: &Path) -> Result<String, String> {
                 match hw::start(cb, g.max_width.max(g.base_width), g.max_height.max(g.base_height)) {
                     Ok(desc) => {
                         log(&desc);
-                        "opengl"
+                        if cb.context_type == HW_CONTEXT_VULKAN { "vulkan" } else { "opengl" }
                     }
                     Err(e) => {
                         (lib.unload_game)();
@@ -423,6 +423,7 @@ fn run_frame() -> Option<f64> {
         let _gl = hw::bind();
         // SAFETY: game loaded; the session lock serializes retro_run.
         unsafe { (s.lib.run)() };
+        hw::end_frame();
         FRAME.fetch_add(1, AcqRel);
         s.av.timing.fps
     };
