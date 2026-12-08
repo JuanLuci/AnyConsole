@@ -93,6 +93,10 @@ interface GameMenuActions {
     fun toggleRumble()
     /** Pointing with the finger on this console (Wii, light gun). */
     fun togglePointer()
+    /** Wii: next way of holding the remote (upright, sideways, Nunchuk, Classic), for this game. */
+    fun cycleWiiRemote()
+    /** Wii: the phone's motion as the remote's. */
+    fun toggleWiiMotion()
     fun toggleRewind()
     fun cycleRunahead()
     /** Undoes the last save or load. */
@@ -178,6 +182,9 @@ data class OptionsState(
     val rewind: Boolean = false,
     val runahead: Int = 0,
     val pointer: Boolean = false,
+    /** Wii only (null elsewhere): how this game's remote is held. */
+    val wiiRemote: WiiRemote? = null,
+    val wiiMotion: Boolean = true,
     /** Size of the on-screen controller. */
     val touchSize: Float = 1f,
     val fade: Boolean = false,
@@ -357,6 +364,26 @@ private fun OptionsPage(options: OptionsState, actions: GameMenuActions, first: 
         stringResource(if (options.pointer) R.string.options_on else R.string.options_off),
         actions::togglePointer,
     )
+    options.wiiRemote?.let { remote ->
+        val held = when (remote) {
+            WiiRemote.UPRIGHT -> R.string.wii_remote_upright
+            WiiRemote.SIDEWAYS -> R.string.wii_remote_sideways
+            WiiRemote.NUNCHUK -> R.string.wii_remote_nunchuk
+            WiiRemote.CLASSIC -> R.string.wii_remote_classic
+        }
+        OptionRow(stringResource(R.string.wii_remote), stringResource(held), actions::cycleWiiRemote)
+        OptionRow(
+            stringResource(R.string.wii_motion),
+            stringResource(
+                when {
+                    !options.wiiMotion -> R.string.options_off
+                    remote.takesMotion -> R.string.options_on
+                    else -> R.string.wii_motion_not_here
+                },
+            ),
+            actions::toggleWiiMotion,
+        )
+    }
     OptionRow(stringResource(R.string.options_touch_size), "${(options.touchSize * 100).roundToInt()}%", actions::cycleTouchSize)
     OptionRow(
         stringResource(R.string.options_touch_fade),

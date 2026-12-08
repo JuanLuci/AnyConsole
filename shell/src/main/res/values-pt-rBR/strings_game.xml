@@ -82,6 +82,13 @@
     <string name="options_speed_normal">Normal</string>
     <string name="options_rumble">Vibração do jogo</string>
     <string name="options_pointer">Apontar com o dedo (Wii, pistola)</string>
+    <string name="wii_remote">Wii Remote</string>
+    <string name="wii_remote_upright">Em pé</string>
+    <string name="wii_remote_sideways">Deitado</string>
+    <string name="wii_remote_nunchuk">Com Nunchuk</string>
+    <string name="wii_remote_classic">Classic Controller</string>
+    <string name="wii_motion">Movimento do celular (inclinar e chacoalhar)</string>
+    <string name="wii_motion_not_here">Ligado (só em pé ou deitado)</string>
     <string name="options_rewind">Voltar no tempo</string>
     <string name="options_runahead">Run-ahead</string>
     <plurals name="options_runahead_frames">

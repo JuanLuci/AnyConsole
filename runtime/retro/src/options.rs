@@ -117,6 +117,13 @@ pub struct Options {
     pub rewinding: bool,
     /// Run-ahead frames (`anyconsole.runahead`, 0 to 4): less lag, more processing.
     pub runahead: u8,
+    /// Controller type on every port (`anyconsole.device`): a libretro device
+    /// id, the core's own subclasses included (Dolphin: 513 is the sideways Wii
+    /// Remote). 0 is the plain joypad.
+    pub device: u32,
+    /// The phone's motion reaches the core (`anyconsole.motion`): the sensor
+    /// interface says yes for player 1.
+    pub motion: bool,
     /// Values the shell asked for core variables.
     overrides: HashMap<String, String>,
     declared: HashMap<String, Variable>,
@@ -141,6 +148,8 @@ impl Default for Options {
             rewind: false,
             rewinding: false,
             runahead: 0,
+            device: 0,
+            motion: false,
             overrides: HashMap::new(),
             declared: HashMap::new(),
             order: Vec::new(),
@@ -204,6 +213,8 @@ impl Options {
             "anyconsole.rewind" => self.rewind = on(value),
             "anyconsole.rewinding" => self.rewinding = on(value),
             "anyconsole.runahead" => self.runahead = value.trim().parse::<u8>().unwrap_or(0).min(4),
+            "anyconsole.device" => self.device = value.trim().parse::<u32>().unwrap_or(0),
+            "anyconsole.motion" => self.motion = on(value),
             "anyconsole.zoom" => self.view.zoom = value.trim().parse::<u16>().unwrap_or(100).clamp(100, 300),
             "anyconsole.align" => {
                 self.view.align = match value.trim() {
@@ -375,6 +386,18 @@ mod tests {
         o.set("anyconsole.scale", "?");
         assert_eq!(o.view.scale, Scale::Fit);
         assert!(!o.take_updated());
+    }
+
+    #[test]
+    fn controller_type_and_motion() {
+        let mut o = Options::default();
+        assert_eq!((o.device, o.motion), (0, false));
+        o.set("anyconsole.device", "513");
+        o.set("anyconsole.motion", "on");
+        assert_eq!((o.device, o.motion), (513, true));
+        o.set("anyconsole.device", "nope");
+        assert_eq!(o.device, 0);
+        assert!(!o.take_updated(), "contract keys are not core variables");
     }
 
     #[test]

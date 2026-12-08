@@ -81,6 +81,9 @@ import com.anyconsole.shell.game.PadPorts
 import com.anyconsole.shell.game.PadState
 import com.anyconsole.shell.game.SaveStates
 import com.anyconsole.shell.game.SlotConfirm
+import com.anyconsole.shell.game.WiiMotion
+import com.anyconsole.shell.game.WiiRemote
+import com.anyconsole.shell.game.WiiRemoteStore
 import com.anyconsole.shell.settings.AppSettings
 import com.anyconsole.shell.settings.GameOverrides
 import com.anyconsole.shell.settings.GameView
@@ -280,6 +283,32 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             val v = -sx / TILT_FULL
             tiltX = if (kotlin.math.abs(v) < TILT_DEADZONE) 0f else v.coerceIn(-1f, 1f)
             sendInput()
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
+
+    // ---- Wii Remote: how this game holds it, and the phone's motion as its own ----
+    private val isWii by lazy { intent.getStringExtra(EXTRA_CONSOLE) == "wii" }
+    private val wiiRemotes by lazy { WiiRemoteStore(this) }
+    /** This game's remote, known on the core thread (it reads the disc id) before the load. */
+    @Volatile private var wiiRemote = WiiRemote.UPRIGHT
+    @Volatile private var wiiReady = false
+    private val wiiMotion = WiiMotion()
+    private var motionListening = false
+    private val motionListener = object : SensorEventListener {
+        override fun onSensorChanged(e: SensorEvent) {
+            val (x, y) = screenAxes(e.values[0], e.values[1])
+            val z = e.values[2]
+            val changed = when (e.sensor.type) {
+                Sensor.TYPE_ACCELEROMETER -> wiiMotion.onAccel(x, y, z)
+                Sensor.TYPE_GYROSCOPE -> wiiMotion.onGyro(x, y, z)
+                else -> false
+            }
+            if (!changed) return
+            val a = wiiMotion.accel
+            val g = wiiMotion.gyro
+            input?.writeMotion(0, a[0], a[1], a[2], g[0], g[1], g[2])
         }
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -805,6 +834,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     /** Gyro and tilt only listen with the option on and the game running. */
     private fun updateGyro() {
         updateTilt()
+        updateMotion()
         val want = aimPrefs.gyro && !menuOpen && !isFinishing && core != null
         if (want == gyroListening) return
         if (want) {
@@ -834,6 +864,41 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             sendInput()
         }
     }
+
+    /**
+     * Wii: the accelerometer and gyroscope go to the core as the remote's, with
+     * the game running. Each start sets the pose at rest again ([WiiMotion]).
+     */
+    private fun updateMotion() {
+        val want = isWii && wiiReady && wiiRemotes.motion && wiiRemote.takesMotion && !menuOpen && !isFinishing && core != null
+        if (want == motionListening) return
+        if (want) {
+            val accel = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+            wiiMotion.sideways = wiiRemote == WiiRemote.SIDEWAYS
+            wiiMotion.reset()
+            motionListening = sensors.registerListener(motionListener, accel, SensorManager.SENSOR_DELAY_GAME)
+            sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE)?.let {
+                sensors.registerListener(motionListener, it, SensorManager.SENSOR_DELAY_GAME)
+            }
+        } else {
+            sensors.unregisterListener(motionListener)
+            motionListening = false
+        }
+    }
+
+    /** First bytes of the disc image: the game id picks how the remote is held by default. */
+    private fun readDiscId(rom: Uri): String? = runCatching {
+        contentResolver.openInputStream(rom)?.use { s ->
+            val head = ByteArray(WiiRemote.HEAD_SIZE)
+            var n = 0
+            while (n < head.size) {
+                val r = s.read(head, n, head.size - n)
+                if (r < 0) break
+                n += r
+            }
+            WiiRemote.discId(head.copyOf(n))
+        }
+    }.getOrNull()
 
     /** The device's X and Y axes mapped to the screen axes (X right, Y up), by rotation. */
     private fun screenAxes(x: Float, y: Float): Pair<Float, Float> {
@@ -1045,6 +1110,24 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             touchSettings.setPointer(console, on)
             touchControls.pointer = on
             options = options.copy(pointer = on)
+            // Dolphin aims the remote with the right stick unless told to follow the finger.
+            if (isWii) onCore { it.setOption(DOLPHIN_IR_MODE, if (on) "2" else "1") }
+        }
+
+        override fun cycleWiiRemote() {
+            val next = wiiRemote.next()
+            wiiRemote = next
+            wiiRemotes.set(gameId, next)
+            options = options.copy(wiiRemote = next)
+            val device = next.device.toString()
+            onCore { it.setOption(ICore.OPTION_DEVICE, device) }
+        }
+
+        override fun toggleWiiMotion() {
+            val on = !wiiRemotes.motion
+            wiiRemotes.motion = on
+            options = options.copy(wiiMotion = on)
+            onCore { it.setOption(ICore.OPTION_MOTION, if (on) "on" else "off") }
         }
 
         override fun toggleRewind() {
@@ -1192,6 +1275,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 rewind = appSettings.rewind,
                 runahead = appSettings.runahead,
                 pointer = touchSettings.pointer(touchControls.console),
+                wiiRemote = wiiRemote.takeIf { isWii },
+                wiiMotion = wiiRemotes.motion,
                 touchSize = touchSettings.size,
                 fade = touchSettings.fade,
                 ownLayout = touchSettings.ownLayout(gameId),
@@ -1303,6 +1388,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         getSystemService(InputManager::class.java)?.unregisterInputDeviceListener(deviceListener)
         sensors.unregisterListener(gyroListener)
         sensors.unregisterListener(tiltListener)
+        sensors.unregisterListener(motionListener)
         core?.asBinder()?.unlinkToDeath(deathRecipient, 0)
         core = null
         if (bound) {
@@ -1365,6 +1451,16 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                             c.setOption(ICore.OPTION_CHEEVOS_CONSOLE, console.toString())
                             runOnUiThread { startCheevos(c) }
                         }
+                    }
+                    // Wii: how this game holds the remote, the phone's motion and the
+                    // finger as the pointer (before the user's own core options).
+                    if (isWii) {
+                        wiiRemote = wiiRemotes.get(gameId, readDiscId(rom))
+                        c.setOption(ICore.OPTION_DEVICE, wiiRemote.device.toString())
+                        c.setOption(ICore.OPTION_MOTION, if (wiiRemotes.motion) "on" else "off")
+                        if (touchSettings.pointer("wii")) c.setOption(DOLPHIN_IR_MODE, "2")
+                        wiiReady = true
+                        runOnUiThread { updateLive() }
                     }
                     // What the user picked in this core's options (wins over the plugin's
                     // defaults), and on top of that what changed just for this game.
@@ -1706,6 +1802,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         private const val GYRO_NOISE = 0.03f
         /** Gravity on the screen axis (m/s²) that means a fully pushed stick: ~25° of tilt. */
         private const val TILT_FULL = 4.15f
+        /** Dolphin's pointer: "1" the right stick, "2" the finger (the pointer device). */
+        private const val DOLPHIN_IR_MODE = "dolphin_ir_mode"
         /** Below this (about 2°) it's the hand, not steering. */
         private const val TILT_DEADZONE = 0.08f
         private const val EXTRA_PACKAGE = "com.anyconsole.extra.CORE_PACKAGE"

@@ -58,6 +58,7 @@ pub const ENV_SET_CONTROLLER_INFO: c_uint = 35;
 pub const ENV_SET_MEMORY_MAPS: c_uint = 36 | 0x10000; // EXPERIMENTAL
 pub const ENV_GET_LANGUAGE: c_uint = 39;
 pub const ENV_GET_RUMBLE_INTERFACE: c_uint = 23;
+pub const ENV_GET_SENSOR_INTERFACE: c_uint = 25 | 0x10000; // EXPERIMENTAL
 pub const ENV_SET_DISK_CONTROL_INTERFACE: c_uint = 13;
 pub const ENV_GET_DISK_CONTROL_INTERFACE_VERSION: c_uint = 57;
 pub const ENV_SET_DISK_CONTROL_EXT_INTERFACE: c_uint = 58;
@@ -190,6 +191,20 @@ pub type CheatSetFn = unsafe extern "C" fn(c_uint, bool, *const c_char);
 pub struct RumbleInterface {
     pub set_rumble_state: Option<unsafe extern "C" fn(port: c_uint, effect: c_uint, strength: u16) -> bool>,
 }
+
+/// `retro_sensor_interface`: the core turns the accelerometer and gyroscope
+/// of a port on (`set_sensor_state`, a `SENSOR_*` action) and reads them
+/// (`get_sensor_input`, a `SENSOR_ID_*`): g and rad/s.
+#[repr(C)]
+pub struct SensorInterface {
+    pub set_sensor_state: Option<unsafe extern "C" fn(port: c_uint, action: c_uint, rate: c_uint) -> bool>,
+    pub get_sensor_input: Option<unsafe extern "C" fn(port: c_uint, id: c_uint) -> f32>,
+}
+
+pub const SENSOR_ACCELEROMETER_ENABLE: c_uint = 0;
+pub const SENSOR_GYROSCOPE_ENABLE: c_uint = 2;
+/// Ids for `get_sensor_input`: accelerometer x, y, z, then gyroscope x, y, z.
+pub const SENSOR_ID_GYROSCOPE_X: c_uint = 3;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]

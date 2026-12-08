@@ -76,16 +76,80 @@ pub struct Slot {
     pointer: [AtomicU32; 3],
 }
 
+/// Motion of one port's controller (for player 1, the phone itself), with its
+/// own seqlock: the shell writes it at the sensors' pace, apart from the
+/// buttons. It sits after the slots, so the layout of the slots and
+/// [`VERSION`] stay the same: an old core never reads it, and an old shell
+/// leaves it zeroed.
+#[repr(C, align(64))]
+#[derive(Default)]
+pub struct MotionSlot {
+    seq: AtomicU32,
+    /// Reserved (0).
+    _reserved: AtomicU32,
+    accel: [AtomicU32; 3],
+    gyro: [AtomicU32; 3],
+}
+
 #[repr(C)]
 #[derive(Default)]
 pub struct InputBlock {
     pub header: Header,
     pub slots: [Slot; PORTS],
+    pub motion: [MotionSlot; PORTS],
 }
 
 const _: () = assert!(size_of::<Header>() == 64);
 const _: () = assert!(size_of::<Slot>() == 64);
+const _: () = assert!(size_of::<MotionSlot>() == 64);
 const _: () = assert!(size_of::<InputBlock>() <= REGION_SIZE);
+
+/// What the libretro sensor interface hands the core: accelerometer in g and
+/// gyroscope in rad/s, already on the axes the core expects (the shell turns
+/// the phone's axes into the console controller's, e.g. the Wii Remote's).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MotionState {
+    pub accel: [f32; 3],
+    pub gyro: [f32; 3],
+}
+
+impl MotionSlot {
+    /// Only one writer per port.
+    pub fn write(&self, state: &MotionState) {
+        let seq = self.seq.load(Relaxed);
+        self.seq.store(seq.wrapping_add(1), Relaxed);
+        fence(Release);
+        for (slot, value) in self.accel.iter().zip(state.accel) {
+            slot.store(value.to_bits(), Relaxed);
+        }
+        for (slot, value) in self.gyro.iter().zip(state.gyro) {
+            slot.store(value.to_bits(), Relaxed);
+        }
+        self.seq.store(seq.wrapping_add(2), Release);
+    }
+
+    /// A consistent reading, or `None` if the writer is stuck midway.
+    pub fn read(&self) -> Option<MotionState> {
+        for _ in 0..MAX_READ_RETRIES {
+            let before = self.seq.load(Acquire);
+            if before & 1 == 0 {
+                let mut state = MotionState::default();
+                for (out, slot) in state.accel.iter_mut().zip(&self.accel) {
+                    *out = f32::from_bits(slot.load(Relaxed));
+                }
+                for (out, slot) in state.gyro.iter_mut().zip(&self.gyro) {
+                    *out = f32::from_bits(slot.load(Relaxed));
+                }
+                fence(Acquire);
+                if self.seq.load(Relaxed) == before {
+                    return Some(state);
+                }
+            }
+            core::hint::spin_loop();
+        }
+        None
+    }
+}
 
 /// State of one controller. `time_ns` is [`now_ns`] at the moment of the write
 /// (CLOCK_MONOTONIC on Android, QueryPerformanceCounter on Windows), the same
@@ -196,6 +260,17 @@ mod tests {
         block.slots[2].write(&state);
         assert_eq!(block.slots[2].read(), Some(state));
         assert_eq!(block.slots[0].read(), Some(PadState::default()));
+    }
+
+    #[test]
+    fn motion_write_then_read() {
+        let block = InputBlock::default();
+        let state = MotionState { accel: [0.0, -0.5, 1.0], gyro: [0.1, 0.2, -3.0] };
+        block.motion[1].write(&state);
+        assert_eq!(block.motion[1].read(), Some(state));
+        assert_eq!(block.motion[0].read(), Some(MotionState::default()));
+        // The slots don't move: an old core still finds the buttons where they were.
+        assert_eq!(core::mem::offset_of!(InputBlock, motion), 64 + 64 * PORTS);
     }
 
     #[test]

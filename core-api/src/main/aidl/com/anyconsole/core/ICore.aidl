@@ -55,6 +55,15 @@ interface ICore {
     // API_VERSION 7: run-ahead, "0" to "4" frames. Removes input lag by
     // running frames ahead; costs (n + 1) times the processing.
     const String OPTION_RUNAHEAD = "anyconsole.runahead";
+    // Controller type on every port: a libretro device id as text, the core's
+    // own subclasses included (Dolphin on Wii: "1" upright Wii Remote, "513"
+    // sideways, "769" with Nunchuk, "1025" Classic Controller). "0" or absent:
+    // the plain joypad. Applies right away. An older adapter ignores it.
+    const String OPTION_DEVICE = "anyconsole.device";
+    // "on": the phone's accelerometer and gyroscope reach the core through the
+    // libretro sensor interface, for player 1 (InputChannel.writeMotion).
+    // Applies right away. An older adapter ignores it.
+    const String OPTION_MOTION = "anyconsole.motion";
     // Only the shell's own core service (GitHub build) understands it: which
     // downloaded core to load. Comes before everything else.
     const String OPTION_RUNTIME_CORE = "anyconsole.runtime_core";

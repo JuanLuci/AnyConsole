@@ -35,6 +35,14 @@ class InputChannel private constructor(private var handle: Long) : Closeable {
         pointerFlags: Int = 0,
     ): Boolean = InputNative.write(checkOpen(), port, buttons, lx, ly, rx, ry, l2, r2, pointerX, pointerY, pointerFlags)
 
+    /**
+     * The controller's motion, apart from [write] (at the sensors' pace):
+     * accelerometer in g and gyroscope in rad/s, already on the axes the core
+     * expects (see ICore.OPTION_MOTION). An older adapter ignores it.
+     */
+    fun writeMotion(port: Int, ax: Float, ay: Float, az: Float, gx: Float, gy: Float, gz: Float): Boolean =
+        InputNative.writeMotion(checkOpen(), port, ax, ay, az, gx, gy, gz)
+
     /** Takes a consistent snapshot of the port. false = the shell stalled in the middle of a write. */
     fun poll(port: Int): Boolean = InputNative.poll(checkOpen(), port)
 
@@ -92,6 +100,10 @@ internal object InputNative {
         handle: Long, port: Int, buttons: Int,
         lx: Float, ly: Float, rx: Float, ry: Float, l2: Float, r2: Float,
         px: Float, py: Float, pointerFlags: Int,
+    ): Boolean
+    @JvmStatic external fun writeMotion(
+        handle: Long, port: Int,
+        ax: Float, ay: Float, az: Float, gx: Float, gy: Float, gz: Float,
     ): Boolean
     @JvmStatic external fun poll(handle: Long, port: Int): Boolean
     @JvmStatic external fun buttons(handle: Long): Int

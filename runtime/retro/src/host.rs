@@ -390,8 +390,9 @@ pub fn load(
         let mut av: SystemAvInfo = core::mem::zeroed();
         (lib.get_system_av_info)(&mut av);
         crate::video::set_core_aspect(av.geometry.aspect_ratio);
+        let (device, _) = port_setup();
         for port in 0..PORTS as c_uint {
-            (lib.set_controller_port_device)(port, DEVICE_JOYPAD);
+            (lib.set_controller_port_device)(port, device);
         }
 
         let sram_path = PathBuf::from(save_dir.to_string_lossy().as_ref())
@@ -667,6 +668,7 @@ fn emu_loop() {
     let mut scratch = Vec::new();
     let mut next = Instant::now();
     let mut last_shown = Instant::now();
+    let mut ports = port_setup();
     while RUNNING.load(Acquire) {
         if lock(&IO.window).is_none() {
             // No screen (app in the background): pause the emulation and drop the EGL surface.
@@ -697,11 +699,20 @@ fn emu_loop() {
         }
         WAIT_NS.store(0, Relaxed);
         let work = Instant::now();
+        let setup = port_setup();
         let fps = {
             let guard = lock(&SESSION);
             let Some(s) = guard.as_ref() else { break };
             // SAFETY: game loaded; only this thread calls retro_run.
             unsafe {
+                if setup != ports {
+                    // Controller type or motion changed in the menu: the core
+                    // sets the ports up again (Dolphin rebinds the sensors then).
+                    ports = setup;
+                    for port in 0..PORTS as c_uint {
+                        (s.lib.set_controller_port_device)(port, setup.0);
+                    }
+                }
                 if rewinding {
                     // One step back per frame; at the start of the tape, stays put.
                     if let Some(state) = tape.step_back() {
@@ -755,6 +766,12 @@ fn emu_loop() {
     if let Some(hw) = hw {
         stop_hw(hw);
     }
+}
+
+/// The ports' controller type (the shell's `anyconsole.device`, else the joypad)
+/// and whether the phone's motion is on.
+fn port_setup() -> (c_uint, bool) {
+    with_options(|o| (if o.device == 0 { DEVICE_JOYPAD } else { o.device }, o.motion))
 }
 
 /// Memory for the rewind tape (the deltas; the current state is not counted).
@@ -951,6 +968,9 @@ unsafe extern "C" fn input_poll() {
     for (port, pad) in pads.iter_mut().enumerate() {
         if channel.poll(port) {
             *pad = *channel.last();
+        }
+        if let Some(m) = channel.read_motion(port) {
+            env::set_motion(port, m.accel, m.gyro);
         }
     }
 }

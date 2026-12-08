@@ -82,6 +82,13 @@
     <string name="options_speed_normal">Normal</string>
     <string name="options_rumble">Game rumble</string>
     <string name="options_pointer">Point with your finger (Wii, light gun)</string>
+    <string name="wii_remote">Wii Remote</string>
+    <string name="wii_remote_upright">Upright</string>
+    <string name="wii_remote_sideways">Sideways</string>
+    <string name="wii_remote_nunchuk">With Nunchuk</string>
+    <string name="wii_remote_classic">Classic Controller</string>
+    <string name="wii_motion">Phone motion (tilt and shake)</string>
+    <string name="wii_motion_not_here">On (upright or sideways only)</string>
     <string name="options_rewind">Rewind</string>
     <string name="options_runahead">Run-ahead</string>
     <plurals name="options_runahead_frames">

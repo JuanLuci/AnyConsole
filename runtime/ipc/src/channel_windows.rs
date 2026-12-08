@@ -4,7 +4,7 @@
 //! inherited or duplicated HANDLE (see [`crate::shm`]).
 
 use crate::shm::{FILE_MAP_READ, HANDLE, SharedMemory};
-use crate::{InputBlock, PORTS, PadState, REGION_SIZE};
+use crate::{InputBlock, MotionState, PORTS, PadState, REGION_SIZE};
 
 pub struct Channel {
     shm: SharedMemory,
@@ -70,6 +70,18 @@ impl Channel {
 
     pub fn last(&self) -> &PadState {
         &self.last
+    }
+
+    pub fn write_motion(&self, port: usize, state: &MotionState) -> bool {
+        if !self.shm.writable() || port >= PORTS {
+            return false;
+        }
+        self.block().motion[port].write(state);
+        true
+    }
+
+    pub fn read_motion(&self, port: usize) -> Option<MotionState> {
+        self.block().motion.get(port)?.read()
     }
 }
 

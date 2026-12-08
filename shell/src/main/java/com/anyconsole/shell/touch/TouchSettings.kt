@@ -103,11 +103,14 @@ class TouchSettings(private val prefs: SharedPreferences) {
         prefs.edit().apply { if (text == "{}") remove("modes.$console") else putString("modes.$console", text) }.apply()
     }
 
-    /** Touching the free area points (Wii, light gun), per console. */
-    fun pointer(console: String): Boolean = prefs.getBoolean("pointer.$console", false)
+    /**
+     * Touching the free area points (Wii, light gun), per console. On by
+     * default on the Wii, where menus and many games are played by pointing.
+     */
+    fun pointer(console: String): Boolean = prefs.getBoolean("pointer.$console", console == "wii")
 
     fun setPointer(console: String, on: Boolean) {
-        prefs.edit().apply { if (on) putBoolean("pointer.$console", true) else remove("pointer.$console") }.apply()
+        prefs.edit().putBoolean("pointer.$console", on).apply()
     }
 
     /** Aim and sticks of the on-screen controller, and the gyroscope. */
