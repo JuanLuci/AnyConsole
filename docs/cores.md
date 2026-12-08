@@ -1,236 +1,236 @@
-# Cores: como funcionam, como instalar e como fazer o seu
+# Cores: how they work, how to install them and how to make your own
 
-Um **core** é o emulador de um console. No AnyConsole o core nunca roda
-dentro do app: no Android ele roda em outro processo e conversa com o app
-(o *shell*) só por um contrato pequeno, o [`ICore`](../core-api/src/main/aidl/com/anyconsole/core/ICore.aidl).
-Por isso dá pra trocar, acrescentar e escrever cores sem mexer no app.
+A **core** is a console's emulator. In AnyConsole the core never runs
+inside the app: on Android it runs in another process and talks to the app
+(the *shell*) only through a small contract, [`ICore`](../core-api/src/main/aidl/com/anyconsole/core/ICore.aidl).
+That's why cores can be swapped, added and written without touching the app.
 
-## Os dois jeitos de um core chegar no aparelho
+## The two ways a core gets onto the device
 
-| | Plugin APK | Pacote de core (`.zip`) |
+| | Plugin APK | Core package (`.zip`) |
 |---|---|---|
-| O que é | Um app Android só com o core (sem ícone na gaveta) | Um `.zip` com o `.so` do core, `core.json` e arquivos de sistema |
-| Onde roda | No processo do próprio plugin | No processo `:core` do shell (`RuntimeCoreService`) |
-| Versão da Play Store | **Sim** | Não |
-| Versão do GitHub | Sim | Sim (baixa do catálogo) |
-| Quem pode fazer | Qualquer pessoa, com qualquer assinatura | Por enquanto só o catálogo oficial |
+| What it is | An Android app with just the core (no icon in the app drawer) | A `.zip` with the core's `.so`, `core.json` and system files |
+| Where it runs | In the plugin's own process | In the shell's `:core` process (`RuntimeCoreService`) |
+| Play Store version | **Yes** | No |
+| GitHub version | Yes | Yes (downloads from the catalog) |
+| Who can make one | Anyone, with any signature | Only the official catalog for now |
 
-### E um terceiro: app externo (lançador)
+### And a third one: external app (launcher)
 
-Alguns consoles a gente não roda, mas outro app roda e aceita receber o jogo
-de um frontend. Para esses, o AnyConsole só lança o app de fora, como o
-ES-DE e o Daijisho fazem
+Some consoles we don't run, but another app does and accepts receiving the game
+from a frontend. For those, AnyConsole just launches the outside app, as
+ES-DE and Daijisho do
 ([`ExternalApps`](../shell/src/main/java/com/anyconsole/shell/ExternalApps.kt)).
-O app aparece em Cores como "Abre no app dele", e os jogos dele entram na
-biblioteca normalmente. Ao jogar, o jogo roda na tela do outro app: sem o
-menu do jogo, sem save states e sem o controle na tela do AnyConsole. Os
-saves também ficam com ele e não entram no backup.
+The app shows up in Cores as "Opens in its own app", and its games go into the
+library as usual. When playing, the game runs on the other app's screen: no
+game menu, no save states and no AnyConsole on-screen controller. The
+saves also stay with it and don't go into the backup.
 
 
 
 
 
-### Por que a versão da Play Store só aceita plugin APK
+### Why the Play Store version only accepts plugin APKs
 
-A política da Play proíbe um app da loja de baixar ou carregar código
-executável (`.so`, `.dex`) que não veio da própria loja. O pacote `.zip` é
-exatamente isso: o shell carregaria um `.so` de fora. O plugin APK não é: ele
-é **outro app**, instalado pelo instalador do Android, e o shell só conversa
-com ele por binder, como um app conversa com um teclado ou um serviço de
-acessibilidade instalados à parte.
+Play policy forbids a store app from downloading or loading executable
+code (`.so`, `.dex`) that didn't come from the store itself. The `.zip` package is
+exactly that: the shell would load a `.so` from outside. The plugin APK isn't: it
+is **another app**, installed by the Android installer, and the shell only talks
+to it over binder, the way an app talks to a keyboard or an accessibility
+service installed separately.
 
-Então, na versão da Play:
+So, in the Play version:
 
-- O shell acha sozinho todo plugin instalado no aparelho, venha de onde vier
-  (Play, GitHub, F-Droid, `adb install`), pela action `com.anyconsole.CORE`.
-  Não precisa ser assinado por nós: a checagem é do lado do core, que só
-  atende os pacotes do shell ([`CallerCheck`](../core-api/src/main/java/com/anyconsole/core/CallerCheck.kt)).
-- O shell não baixa nem instala APK nenhum (isso também pede a permissão
-  `REQUEST_INSTALL_PACKAGES`, que a Play só libera pra loja de apps). Quem
-  instala é o usuário, pelo navegador ou gerenciador de arquivos.
-- O shell não pode mandar o usuário "baixar a versão completa fora da loja".
-  Linkar o código-fonte de um core GPL pode e é obrigatório.
+- The shell finds every plugin installed on the device by itself, wherever it comes from
+  (Play, GitHub, F-Droid, `adb install`), through the `com.anyconsole.CORE` action.
+  It doesn't need to be signed by us: the check is on the core's side, which only
+  serves the shell packages ([`CallerCheck`](../core-api/src/main/java/com/anyconsole/core/CallerCheck.kt)).
+- The shell doesn't download or install any APK (that also requires the
+  `REQUEST_INSTALL_PACKAGES` permission, which Play only grants to app stores). The
+  user installs it, through the browser or a file manager.
+- The shell can't tell the user to "download the full version outside the store".
+  Linking the source code of a GPL core is allowed and required.
 
-No Brasil, desde 30/09/2026, o Android exige que APK instalado fora da loja
-venha de um desenvolvedor verificado (Android Developer Verification). Quem distribuir um
-plugin precisa registrar o pacote na conta verificada dele. `adb install`
-continua liberado pra testes.
+In Brazil, since 2026-09-30, Android requires that an APK installed outside the store
+come from a verified developer (Android Developer Verification). Whoever distributes a
+plugin needs to register the package under their verified account. `adb install`
+is still allowed for testing.
 
-### Licenças
+### Licenses
 
-- O contrato (`core-api`) e o adaptador libretro (`libretro-host`,
-  `runtime/retro`, `runtime/ipc`) são **MIT**: dá pra usar num plugin de
-  qualquer licença. O adaptador inclui o rcheevos (RetroAchievements, MIT,
-  em `runtime/retro/rcheevos`, versão 12.5.0).
-- O plugin herda a licença do emulador que ele empacota (GPL, por exemplo).
-  Como o core roda em outro processo e só fala pelo contrato, o shell não vira
-  obra derivada dele.
-- Isso **não** contorna licença não comercial (Snes9x, Genesis Plus GX,
-  PicoDrive, FinalBurn Neo) nem CC BY-NC-ND (DuckStation). Essas valem pra
-  quem distribui o core, e o AnyConsole é um produto comercial. Por isso não
-  publicamos esses cores. Um terceiro que publique um plugin desses responde
-  pela licença dele.
+- The contract (`core-api`) and the libretro adapter (`libretro-host`,
+  `runtime/retro`, `runtime/ipc`) are **MIT**: they can be used in a plugin of
+  any license. The adapter includes rcheevos (RetroAchievements, MIT,
+  in `runtime/retro/rcheevos`, version 12.5.0).
+- The plugin inherits the license of the emulator it packages (GPL, for example).
+  Since the core runs in another process and only talks through the contract, the shell
+  doesn't become a derivative work of it.
+- This does **not** get around non-commercial licenses (Snes9x, Genesis Plus GX,
+  PicoDrive, FinalBurn Neo) or CC BY-NC-ND (DuckStation). Those apply to
+  whoever distributes the core, and AnyConsole is a commercial product. That's why we don't
+  publish those cores. A third party that publishes such a plugin is responsible
+  for its license.
 
-## Fazer um core libretro (o caminho fácil)
+## Making a libretro core (the easy way)
 
-Todo core libretro já funciona pelo adaptador comum. Um plugin novo é um
-módulo com quatro arquivos. O jeito mais fácil é copiar um plugin pequeno,
-como o [`cores/mgba`](../cores/mgba).
+Every libretro core already works through the shared adapter. A new plugin is a
+module with four files. The easiest way is to copy a small plugin,
+such as [`cores/mgba`](../cores/mgba).
 
-### 1. O serviço
+### 1. The service
 
 ```kotlin
-// cores/meucore/src/main/java/com/anyconsole/core/meucore/MeuCoreService.kt
-package com.anyconsole.core.meucore
+// cores/mycore/src/main/java/com/anyconsole/core/mycore/MyCoreService.kt
+package com.anyconsole.core.mycore
 
 import com.anyconsole.retro.LibretroCoreService
 
-class MeuCoreService : LibretroCoreService() {
-    override val coreLibrary = "libmeucore_libretro.so"
+class MyCoreService : LibretroCoreService() {
+    override val coreLibrary = "libmycore_libretro.so"
 }
 ```
 
-O `LibretroCoreService` faz o resto: carrega o `.so`, cria o Vulkan ou o
-GLES que o core pedir, desenha na tela, toca o áudio, lê o controle, salva
-estado e SRAM, e passa as opções do core pro menu do app. Pontos que dá pra
-sobrescrever:
+`LibretroCoreService` does the rest: it loads the `.so`, creates the Vulkan or
+GLES context the core asks for, draws on the screen, plays the audio, reads the controller, saves
+state and SRAM, and passes the core options to the app menu. Things that can be
+overridden:
 
-- `hasSystemAssets = true`: copia `src/main/assets/system/` pra pasta de
-  sistema do core antes do primeiro jogo (shaders, tabelas, fontes do
-  emulador; **nunca BIOS**).
-- `prepareSystem()`: checar algo antes do jogo, como uma BIOS obrigatória,
-  e falhar com uma mensagem que o usuário entenda (veja o
+- `hasSystemAssets = true`: copies `src/main/assets/system/` to the core's system
+  folder before the first game (the emulator's shaders, tables,
+  fonts; **never BIOS**).
+- `prepareSystem()`: check something before the game, such as a required BIOS,
+  and fail with a message the user understands (see
   [`Lrps2CoreService`](../cores/lrps2/src/main/java/com/anyconsole/core/lrps2/Lrps2CoreService.kt)).
-- `defaultOptions` e `environment`: opções do core e variáveis de ambiente
-  com valor nosso (ou pelo manifesto, abaixo).
+- `defaultOptions` and `environment`: core options and environment variables
+  with our own values (or through the manifest, below).
 
-### 2. O manifesto
+### 2. The manifest
 
 ```xml
-<application android:label="AnyConsole Meu Core">
+<application android:label="AnyConsole My Core">
     <service
-        android:name=".MeuCoreService"
+        android:name=".MyCoreService"
         android:exported="true"
         tools:ignore="ExportedService">
         <intent-filter>
             <action android:name="com.anyconsole.CORE" />
         </intent-filter>
-        <!-- Console, com o mesmo id dos outros cores (gba, snes, ps2, arcade...). -->
+        <!-- Console, with the same id as the other cores (gba, snes, ps2, arcade...). -->
         <meta-data android:name="com.anyconsole.core.CONSOLE" android:value="gba" />
-        <!-- Extensões que o core abre, sem ponto. -->
+        <!-- Extensions the core opens, without the dot. -->
         <meta-data android:name="com.anyconsole.core.EXTENSIONS" android:value="gba,agb" />
-        <!-- Opcional: opções libretro com valor nosso, "chave=valor;chave=valor". -->
-        <meta-data android:name="com.anyconsole.core.OPTIONS" android:value="meucore_turbo=enabled" />
-        <!-- Opcional: variáveis de ambiente; $saves e $system viram as pastas do core. -->
-        <meta-data android:name="com.anyconsole.core.ENV" android:value="MEUCORE_HOME=$system" />
+        <!-- Optional: libretro options with our own values, "key=value;key=value". -->
+        <meta-data android:name="com.anyconsole.core.OPTIONS" android:value="mycore_turbo=enabled" />
+        <!-- Optional: environment variables; $saves and $system become the core's folders. -->
+        <meta-data android:name="com.anyconsole.core.ENV" android:value="MYCORE_HOME=$system" />
     </service>
 </application>
 ```
 
-Sem `<activity>` LAUNCHER: o plugin não aparece na gaveta, só dentro do
+No LAUNCHER `<activity>`: the plugin doesn't show up in the app drawer, only inside
 AnyConsole.
 
-### 3. O Gradle
+### 3. Gradle
 
-O `build.gradle.kts` é o de qualquer plugin (copie o do `cores/mgba`):
-`applicationId` próprio, `abiFilters += "arm64-v8a"` e
-`implementation(project(":libretro-host"))`. Inclua o módulo no
+The `build.gradle.kts` is the same as any plugin's (copy the one from `cores/mgba`):
+its own `applicationId`, `abiFilters += "arm64-v8a"` and
+`implementation(project(":libretro-host"))`. Include the module in
 `settings.gradle.kts`.
 
-O `libretro-host` compila o adaptador em Rust (`runtime/retro`) com o
-`cargo-ndk`. Pra compilar fora do nosso CI: Rust estável com o alvo
-`aarch64-linux-android`, `cargo install cargo-ndk` e o NDK 28.2.
+`libretro-host` compiles the Rust adapter (`runtime/retro`) with
+`cargo-ndk`. To build outside our CI: stable Rust with the
+`aarch64-linux-android` target, `cargo install cargo-ndk` and NDK 28.2.
 
-### 4. O `.so` do core
+### 4. The core's `.so`
 
-Fica em `src/main/jniLibs/arm64-v8a/` e não vai pro git: sai de um
-`build-core.ps1` do plugin, que compila o core do código-fonte num commit
-fixo e copia o resultado. Os nossos seguem dois modelos:
+It lives in `src/main/jniLibs/arm64-v8a/` and doesn't go into git: it comes out of the plugin's
+`build-core.ps1`, which builds the core from source at a pinned
+commit and copies the result. Ours follow two models:
 
-- Core com CMake ou ndk-build simples: chama o
-  [`cores/source-core.ps1`](../cores/source-core.ps1) (veja o
+- Core with CMake or plain ndk-build: calls
+  [`cores/source-core.ps1`](../cores/source-core.ps1) (see
   [`cores/ppsspp/build-core.ps1`](../cores/ppsspp/build-core.ps1)).
-- Core com build próprio: script inteiro, como o
-  [`cores/mame/build-core.ps1`](../cores/mame/build-core.ps1) e o
+- Core with its own build: a full script, like
+  [`cores/mame/build-core.ps1`](../cores/mame/build-core.ps1) and
   [`cores/armsx2/build-core.ps1`](../cores/armsx2/build-core.ps1).
 
-Core grande compila no CI do GitHub (`.github/workflows/android.yml`, uma
-linha na matriz `core`), não no PC.
+Large cores build in GitHub CI (`.github/workflows/android.yml`, one
+line in the `core` matrix), not on the PC.
 
-Pra testar um `.so` novo sem instalar outro APK, um plugin debuggable aceita
-a opção `anyconsole.debug.core` com o caminho de outro `.so` nos arquivos
-dele (ver [`tools/headless/README.md`](../tools/headless/README.md)). O
-`tools/headless` roda o core sem tela e salva frames em PNG.
+To test a new `.so` without installing another APK, a debuggable plugin accepts
+the `anyconsole.debug.core` option with the path of another `.so` in its
+files (see [`tools/headless/README.md`](../tools/headless/README.md)).
+`tools/headless` runs the core without a screen and saves frames as PNG.
 
-### O que o core libretro precisa suportar
+### What the libretro core needs to support
 
-- `arm64-v8a`, Android 10 (API 29) ou mais novo.
-- Vídeo por software (qualquer formato de pixel), GLES 2/3 ou Vulkan pela
-  interface de negociação de contexto (`SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE`).
-  OpenGL de desktop não existe no Android.
-- Jogos que o core abre por caminho (`need_fullpath`) funcionam: o adaptador
-  entrega um caminho pro arquivo que o shell abriu. Arquivos extras do jogo
-  (trilhas de `.cue`, `.m3u`) chegam na mesma pasta.
+- `arm64-v8a`, Android 10 (API 29) or newer.
+- Software video (any pixel format), GLES 2/3 or Vulkan through the
+  context negotiation interface (`SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE`).
+  Desktop OpenGL doesn't exist on Android.
+- Games the core opens by path (`need_fullpath`) work: the adapter
+  hands over a path to the file the shell opened. The game's extra files
+  (`.cue` tracks, `.m3u`) arrive in the same folder.
 
-### Pacote pra versão do GitHub
+### Package for the GitHub version
 
-O mesmo plugin vira pacote `.zip` com
-`pwsh tools/package-cores.ps1 -Only meucore`: ele lê console, extensões,
-`OPTIONS` e `ENV` do manifesto e junta o `.so`, o `system/` e o README. Hoje
-a versão do GitHub só instala pacotes do catálogo oficial; importar um
-pacote de terceiro ainda não existe.
+The same plugin becomes a `.zip` package with
+`pwsh tools/package-cores.ps1 -Only mycore`: it reads console, extensions,
+`OPTIONS` and `ENV` from the manifest and bundles the `.so`, `system/` and the README. Today
+the GitHub version only installs packages from the official catalog; importing a
+third-party package doesn't exist yet.
 
-## Fazer um core que não é libretro
+## Making a core that isn't libretro
 
 
 
-1. `bindService` no serviço do plugin. Um processo por sessão: quando o
-   shell solta o serviço, o core deve encerrar o processo (o
-   `LibretroCoreService` chama `Process.killProcess` no `onDestroy`).
-2. `getApiVersion()`. O shell recusa versão maior que a dele.
-3. `setOption(chave, valor)` várias vezes: `anyconsole.rom_name`, as
-   `anyconsole.*` de áudio, escala e filtro, e as opções do core salvas pelo
-   usuário. Chave desconhecida é ignorada.
-4. `addFile(nome, fd)` pra cada arquivo extra do jogo.
-5. `loadGame(fd)`. O descritor é do core, que deve fechá-lo.
-6. `setInputChannel(fd)`: memória compartilhada só de leitura com o estado
-   dos controles, sem uma chamada binder por evento. Kotlin:
+1. `bindService` on the plugin's service. One process per session: when the
+   shell releases the service, the core should end the process
+   (`LibretroCoreService` calls `Process.killProcess` in `onDestroy`).
+2. `getApiVersion()`. The shell refuses a version higher than its own.
+3. `setOption(key, value)` several times: `anyconsole.rom_name`, the
+   `anyconsole.*` ones for audio, scaling and filter, and the core options saved by the
+   user. An unknown key is ignored.
+4. `addFile(name, fd)` for each extra file of the game.
+5. `loadGame(fd)`. The descriptor belongs to the core, which must close it.
+6. `setInputChannel(fd)`: read-only shared memory with the state
+   of the controllers, with no binder call per event. Kotlin:
    [`InputChannel.open`](../core-api/src/main/java/com/anyconsole/core/InputChannel.kt),
-   `poll(porta)` uma vez por frame, depois `buttons` (máscara
-   `ICore.BUTTON_*`) e `axis(i)`. C: [`anyconsole_ipc.h`](../core-api/include/anyconsole_ipc.h).
-7. `setSurface(surface)`: o core desenha direto nela (EGL, Vulkan ou
-   `ANativeWindow`). Chega `null` quando a tela some (app em segundo plano,
-   menu); o core para de desenhar e solta a anterior.
-8. Durante o jogo: `saveStateTo`/`loadStateFrom` (por arquivo, sem limite de
-   tamanho), `reset()`, `getOptions()` (JSON pro menu do app), mais
-   `setOption` e, a cada segundo com o contador de FPS ligado, `getStats()`
-   (frames emulados, frames novos na tela, a taxa nativa do console e, se o
-   core mede, `work_ns`/`work_max_ns`: o tempo de emular e desenhar, sem a
-   espera do ritmo, somado e o pior desde a leitura anterior). Com a
-   vibração ligada, o shell pergunta `getRumble(0)` umas 25 vezes por
-   segundo; o core que não vibra responde -1 e o shell para de perguntar.
-   `setOption(OPTION_SPEED, "2")` acelera, `"0.5"` deixa em câmera lenta.
-   Ao abrir o menu o shell lê `getDiscs()` (troca de disco por `setDisc`) e,
-   depois do `loadGame`, manda as trapaças ligadas do jogo por `setCheats`.
-9. RetroAchievements, com a conta entrada no app: antes do `loadGame` vêm
-   `OPTION_CHEEVOS_USER`, `_TOKEN`, `_HARDCORE` e `_CONSOLE` (o id do console
-   no RetroAchievements). O core não tem rede: o shell chama
-   `pollCheevos()` umas 4 vezes por segundo, faz os pedidos HTTP da fila e
-   devolve cada resposta por `answerCheevos(id, status, corpo)`; os avisos
-   (conquista desbloqueada, placar, jogo identificado) vêm no mesmo JSON. O
-   menu lista as conquistas com `getCheevos()`. Core sem conquistas
-   responde `"{}"`. O adaptador libretro já faz tudo isso com o rcheevos
-   (hash do jogo, mapa de memória do core e as regras do hardcore).
+   `poll(port)` once per frame, then `buttons` (mask
+   `ICore.BUTTON_*`) and `axis(i)`. C: [`anyconsole_ipc.h`](../core-api/include/anyconsole_ipc.h).
+7. `setSurface(surface)`: the core draws straight onto it (EGL, Vulkan or
+   `ANativeWindow`). `null` arrives when the screen goes away (app in the background,
+   menu); the core stops drawing and releases the previous one.
+8. During the game: `saveStateTo`/`loadStateFrom` (through a file, with no size
+   limit), `reset()`, `getOptions()` (JSON for the app menu), plus
+   `setOption` and, every second with the FPS counter on, `getStats()`
+   (emulated frames, new frames on screen, the console's native rate and, if the
+   core measures it, `work_ns`/`work_max_ns`: the time to emulate and draw, without the
+   pacing wait, summed and the worst since the previous read). With
+   vibration on, the shell asks `getRumble(0)` about 25 times per
+   second; a core that doesn't vibrate answers -1 and the shell stops asking.
+   `setOption(OPTION_SPEED, "2")` speeds up, `"0.5"` puts it in slow motion.
+   When the menu opens the shell reads `getDiscs()` (disc swap through `setDisc`) and,
+   after `loadGame`, sends the game's enabled cheats through `setCheats`.
+9. RetroAchievements, with the account signed in to the app: before `loadGame` come
+   `OPTION_CHEEVOS_USER`, `_TOKEN`, `_HARDCORE` and `_CONSOLE` (the console's id
+   on RetroAchievements). The core has no network: the shell calls
+   `pollCheevos()` about 4 times per second, makes the HTTP requests in the queue and
+   returns each response through `answerCheevos(id, status, body)`; the notifications
+   (achievement unlocked, leaderboard, game identified) come in the same JSON. The
+   menu lists the achievements with `getCheevos()`. A core without achievements
+   answers `"{}"`. The libretro adapter already does all of this with rcheevos
+   (game hash, the core's memory map and the hardcore rules).
 
-O áudio é do core (AAudio, Oboe, `AudioTrack`); o shell não mexe.
+Audio belongs to the core (AAudio, Oboe, `AudioTrack`); the shell doesn't touch it.
 
-Comece cada método do binder com `CallerCheck(this).enforce()`: o serviço é
-exportado e, sem isso, qualquer app instalado poderia se conectar.
+Start each binder method with `CallerCheck(this).enforce()`: the service is
+exported and, without it, any installed app could connect.
 
-Na prática, a maior parte desses emuladores já tem uma camada JNI pra
-própria interface deles (uma classe `NativeLibrary` com "abrir jogo", "a
-Surface mudou", "botão apertado"). O adaptador é um serviço que recebe as
-chamadas do `ICore` e repassa pra essa camada. Como as funções JNI têm o
-nome da classe Java no símbolo, a classe com os métodos `native` precisa
-existir no plugin com o mesmo pacote e nome do app original. Os planos de
-cada um estão em [`cores-plano.md`](cores-plano.md).
+In practice, most of these emulators already have a JNI layer for
+their own UI (a `NativeLibrary` class with "open game", "the
+Surface changed", "button pressed"). The adapter is a service that receives the
+`ICore` calls and forwards them to that layer. Since JNI functions have the
+Java class name in the symbol, the class with the `native` methods needs to
+exist in the plugin with the same package and name as in the original app. The plans for
+each one are in [`cores-plan.md`](cores-plan.md).
