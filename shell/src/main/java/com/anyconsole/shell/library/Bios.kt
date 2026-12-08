@@ -22,7 +22,14 @@ object Bios {
         val console: String,
     )
 
-    private data class Named(val consoles: Set<String>, val dir: String, val console: String, val sizes: Set<Long> = emptySet())
+    /** [file]: the name the core looks for, when it is not the lowercase one (case matters on Android). */
+    private data class Named(
+        val consoles: Set<String>,
+        val dir: String,
+        val console: String,
+        val sizes: Set<Long> = emptySet(),
+        val file: String? = null,
+    )
 
     private const val KB = 1024L
 
@@ -53,6 +60,14 @@ object Bios {
         put("pcfx.rom", Named(setOf("pcfx"), "", "PC-FX", setOf(1024 * KB)))
         put("colecovision.rom", Named(setOf("coleco"), "", "ColecoVision", setOf(8 * KB)))
         put("bios.min", Named(setOf("pokemini"), "", "Pokémon mini", setOf(4 * KB)))
+        // xemu: the MCPX boot ROM and the flash BIOS, dumped from the user's Xbox.
+        put("mcpx_1.0.bin", Named(setOf("xbox"), "xemu", "Xbox", setOf(512L)))
+        put("complex_4627v1.03.bin", Named(setOf("xbox"), "xemu", "Xbox", setOf(256 * KB, 1024 * KB), "Complex_4627v1.03.bin"))
+        // RPCS3 installs the PS3 system software on the first game.
+        put("ps3updat.pup", Named(setOf("ps3"), "", "PS3", file = "PS3UPDAT.PUP"))
+        // Vita3K: the firmware and its preinst and font packages, under the names it looks for.
+        put("psp2updat.pup", Named(setOf("vita"), "vita3k", "PS Vita", file = "firmware.pup"))
+        listOf("firmware.pup", "preinst.pup", "font.pup").forEach { put(it, Named(setOf("vita"), "vita3k", "PS Vita")) }
         // NeoCD: one of the console's BIOS files (front, top or CDZ) and the 000-lo.lo table.
         listOf(
             "neocd_f.rom", "neocd_sf.rom", "front-sp1.bin", "neocd_t.rom", "neocd_st.rom", "top-sp1.bin",
@@ -117,7 +132,7 @@ object Bios {
         val lower = name.lowercase()
         NAMED[lower]?.let { n ->
             if (n.sizes.isNotEmpty() && size !in n.sizes) return null
-            return Match(n.consoles, join(n.dir, lower), n.console)
+            return Match(n.consoles, join(n.dir, n.file ?: lower), n.console)
         }
         val ext = CoreMatch.extensionOf(lower)
         if (ext !in CONTENT_EXTENSIONS) return null

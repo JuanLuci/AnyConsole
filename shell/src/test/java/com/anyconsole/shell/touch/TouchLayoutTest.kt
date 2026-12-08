@@ -61,12 +61,18 @@ class TouchLayoutTest {
         assertEquals(ICore.BUTTON_L1, bit("saturn", "Z"))
         // Flycast: L2/R2 triggers.
         assertEquals(ICore.BUTTON_R2, bit("dc", "R"))
+        // xemu/Xenia: Xbox names; LT/RT are the triggers.
+        assertEquals(ICore.BUTTON_A, bit("x360", "A"))
+        assertEquals(ICore.BUTTON_L2, bit("xbox", "LT"))
+        assertEquals(ICore.BUTTON_R1, bit("x360", "RB"))
+        assertEquals(ICore.BUTTON_R2, bit("3ds", "ZR"))
     }
 
     @Test
     fun everythingFitsOnScreenAndNothingOverlaps() {
         val consoles = listOf(
             "nes", "gba", "snes", "md", "ps1", "ps2", "psp", "nds", "sms", "pce", "a2600", "dos", "n64", "gc", "wii", "saturn", "dc", "",
+            "3ds", "wiiu", "switch", "ps3", "vita", "xbox", "x360",
         )
         for (console in consoles) {
             for ((cw, ch) in listOf(w to h, h to w, 1280f to 720f, 720f to 1280f)) {

@@ -177,7 +177,20 @@ object TouchLayout {
         // PCSX ReARMed and SwanStation start with the digital controller.
         "ps1", "psx" -> Spec(Face.DIAMOND, PLAYSTATION, PS_SHOULDERS)
         "psp" -> Spec(Face.DIAMOND, PLAYSTATION, L_R, sticks = 1)
-        "ps2" -> Spec(Face.DIAMOND, PLAYSTATION, PS_SHOULDERS, sticks = 2)
+        "ps2", "ps3" -> Spec(Face.DIAMOND, PLAYSTATION, PS_SHOULDERS, sticks = 2)
+        "vita" -> Spec(Face.DIAMOND, PLAYSTATION, L_R, sticks = 2)
+        // xemu and Xenia: Xbox positions (A bottom, B right, X left, Y top), LB and
+        // RB are L1 and R1, the triggers L2 and R2; Back and Start.
+        "xbox", "x360" -> Spec(
+            Face.DIAMOND,
+            listOf(Btn("Y", ICore.BUTTON_Y), Btn("X", ICore.BUTTON_X), Btn("A", ICore.BUTTON_A), Btn("B", ICore.BUTTON_B)),
+            listOf(
+                Btn("LB", ICore.BUTTON_L1) to Btn("RB", ICore.BUTTON_R1),
+                Btn("LT", ICore.BUTTON_L2) to Btn("RT", ICore.BUTTON_R2),
+            ),
+            sticks = 2,
+            select = Btn("BACK", ICore.BUTTON_SELECT),
+        )
         // Mupen64Plus-Next: A and B are the RetroPad's B and Y, Z is L2, L and R are
         // L and R, the C buttons are the right stick.
         "n64" -> Spec(
@@ -211,7 +224,18 @@ object TouchLayout {
             select = Btn("−", ICore.BUTTON_SELECT),
             start = Btn("+", ICore.BUTTON_START),
         )
-        "switch" -> Spec(
+        // L2 and R2, the Circle Pad is the left stick and the C-Stick the right one.
+        // The touch screen is the finger anywhere outside the controls.
+        "3ds" -> Spec(
+            Face.DIAMOND,
+            NINTENDO,
+            listOf(
+                Btn("L", ICore.BUTTON_L1) to Btn("R", ICore.BUTTON_R1),
+                Btn("ZL", ICore.BUTTON_L2) to Btn("ZR", ICore.BUTTON_R2),
+            ),
+            sticks = 2,
+        )
+        "switch", "wiiu" -> Spec(
             Face.DIAMOND,
             NINTENDO,
             listOf(

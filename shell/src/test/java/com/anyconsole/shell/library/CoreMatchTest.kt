@@ -39,6 +39,40 @@ class CoreMatchTest {
         assertEquals(listOf(ppsspp), CoreMatch.candidates("jogo.iso", cores, "psp"))
     }
 
+    /** XDVDFS volume at [base]: the header in sector 32 and a root folder naming [exe]. */
+    private fun xdvdfs(base: Int, exe: String): ByteArray {
+        val d = ByteArray(base + 0x12000)
+        "MICROSOFT*XBOX*MEDIA".toByteArray().copyInto(d, base + 0x10000)
+        d.putLe(base + 0x10000 + 20, 0x22) // root folder in sector 0x22 (0x11000)
+        d.putLe(base + 0x10000 + 24, 2048)
+        exe.toByteArray().copyInto(d, base + 0x11000 + 14)
+        return d
+    }
+
+    @Test
+    fun xboxDiscsGoByTheirExecutable() {
+        assertEquals("xbox", CoreMatch.sniff("halo.iso", mem(xdvdfs(0, "default.xbe"))))
+        assertEquals("x360", CoreMatch.sniff("gow.iso", mem(xdvdfs(0, "default.xex"))))
+        assertEquals("x360", CoreMatch.sniff("gow.iso", mem(xdvdfs(0x2080000, "other.bin"))))
+        assertNull(CoreMatch.sniff("odd.iso", mem(xdvdfs(0, "readme.txt"))))
+    }
+
+    @Test
+    fun ps3DiscHasItsSfbFile() {
+        val d = psIso("")
+        "PS3_DISC.SFB;1".toByteArray().copyInto(d, 20 * 2048 + 33)
+        "WIN32      ".toByteArray().copyInto(d, 0x8008)
+        assertEquals("ps3", CoreMatch.sniff("game.iso", mem(d)))
+    }
+
+    @Test
+    fun pkgGoesByType() {
+        fun pkg(type: Int) = byteArrayOf(0x7f, 'P'.code.toByte(), 'K'.code.toByte(), 'G'.code.toByte(), 0x80.toByte(), 0, 0, type.toByte())
+        assertEquals("ps3", sniff("game.pkg", 0L to pkg(1)))
+        assertEquals("vita", sniff("game.pkg", 0L to pkg(2)))
+        assertNull(sniff("game.pkg", 0L to "PK\u0003\u0004abcd".toByteArray()))
+    }
+
     @Test
     fun pbpGoesByPsar() {
         val head = ByteArray(0x28).also {
