@@ -39,7 +39,7 @@ val runtimeDir = rootProject.file("runtime")
 val rustOut = layout.buildDirectory.dir("rustJniLibs")
 
 val cargoBuild = tasks.register<Exec>("cargoBuild") {
-    description = "Compila runtime/ipc pra arm64-v8a com cargo-ndk"
+    description = "Builds runtime/ipc for arm64-v8a with cargo-ndk"
     workingDir = runtimeDir
     environment("ANDROID_NDK_HOME", android.ndkDirectory.absolutePath)
     commandLine(
