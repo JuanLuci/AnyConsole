@@ -1,14 +1,14 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Cola entre o rc_client do rcheevos (RetroAchievements) e o runtime em Rust
- * (cheevos.rs). Aqui ficam as structs do rcheevos; pro Rust passam só números
- * e strings. O processo do core não tem rede: cada pedido HTTP vai pro Rust
- * (acr_cheevos_request), que o entrega ao shell, e a resposta volta por
- * acc_deliver.
+ * Glue between rcheevos' rc_client (RetroAchievements) and the Rust runtime
+ * (cheevos.rs). The rcheevos structs stay here; only numbers and strings go
+ * to Rust. The core process has no network: each HTTP request goes to Rust
+ * (acr_cheevos_request), which hands it to the shell, and the response comes
+ * back through acc_deliver.
  *
- * Threads: acc_frame e acc_idle rodam na thread de emulação; acc_deliver na
- * do binder. O rc_client tem lock próprio, e com as leituras de memória em
- * segundo plano desligadas ele só lê a memória dentro do do_frame/idle.
+ * Threads: acc_frame and acc_idle run on the emulation thread; acc_deliver on
+ * the binder one. rc_client has its own lock, and with background memory
+ * reads turned off it only reads memory inside do_frame/idle.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,7 +18,7 @@
 #include "rc_hash.h"
 #include "rc_libretro.h"
 
-/* ---- Do lado do Rust (cheevos.rs) ---- */
+/* ---- On the Rust side (cheevos.rs) ---- */
 
 extern void acr_cheevos_request(const char *url, const char *post, const char *content_type, void *callback,
                                 void *callback_data);
@@ -33,7 +33,7 @@ extern int64_t acr_file_tell(void *file);
 extern size_t acr_file_read(void *file, void *buffer, size_t bytes);
 extern void acr_file_close(void *file);
 
-/* Eventos pro shell (o "kind" do acr_cheevos_event). */
+/* Events for the shell (the "kind" of acr_cheevos_event). */
 enum {
     EV_UNLOCKED = 1,
     EV_LB_STARTED = 2,
@@ -59,7 +59,7 @@ static uint32_t g_console;
 static get_memory_data_fn g_memory_data;
 static get_memory_size_fn g_memory_size;
 
-/* Cópia do mapa de memória que o core declarou (SET_MEMORY_MAPS). */
+/* Copy of the memory map the core declared (SET_MEMORY_MAPS). */
 static struct retro_memory_descriptor *g_descriptors;
 static unsigned g_num_descriptors;
 static int g_has_map;
@@ -98,7 +98,7 @@ static void init_regions(void) {
 
 static uint32_t RC_CCONV read_memory(uint32_t address, uint8_t *buffer, uint32_t num_bytes, rc_client_t *client) {
     (void)client;
-    /* Core que só entrega a RAM depois de rodar uns frames: tenta de novo. */
+    /* A core that only exposes its RAM after running a few frames: try again. */
     if (g_regions.count == 0) init_regions();
     return rc_libretro_memory_read(&g_regions, address, buffer, num_bytes);
 }
@@ -114,7 +114,7 @@ void acc_deliver(void *callback, void *callback_data, int status, const char *bo
     memset(&response, 0, sizeof(response));
     response.body = body;
     response.body_length = length;
-    /* Sem resposta (sem rede): o rcheevos guarda o desbloqueio e tenta de novo. */
+    /* No response (no network): rcheevos keeps the unlock and tries again. */
     response.http_status_code = status > 0 ? status : RC_API_SERVER_RESPONSE_RETRYABLE_CLIENT_ERROR;
     ((rc_client_server_callback_t)callback)(&response, callback_data);
 }
@@ -194,7 +194,7 @@ static void RC_CCONV game_loaded(int result, const char *error, rc_client_t *cli
         char extra[64];
         memset(&s, 0, sizeof(s));
         rc_client_get_user_game_summary(client, &s);
-        /* "desbloqueadas/total pontos/total" pro shell montar a frase. */
+        /* "unlocked/total points/total" for the shell to build the sentence. */
         snprintf(extra, sizeof(extra), "%u/%u %u/%u", s.num_unlocked_achievements, s.num_core_achievements,
                  s.points_unlocked, s.points_core);
         acr_cheevos_event(EV_GAME_LOADED, game ? game->id : 0, game ? game->title : NULL, NULL,
@@ -215,9 +215,10 @@ static size_t RC_CCONV file_read(void *f, void *buf, size_t n) { return acr_file
 static void RC_CCONV file_close(void *f) { acr_file_close(f); }
 
 /*
- * Começa a sessão de conquistas do jogo recém-carregado: entra com o token e
- * identifica o jogo pelo hash (de `data` se o core recebeu a ROM em memória,
- * senão do arquivo em `path`, lido pelo Rust). 0 se não deu pra criar.
+ * Starts the achievements session for the game just loaded: logs in with the
+ * token and identifies the game by its hash (of `data` if the core got the ROM
+ * in memory, otherwise of the file at `path`, read by Rust). 0 if it couldn't
+ * be created.
  */
 int acc_start(const char *user, const char *token, int hardcore, uint32_t console_id, const char *path,
               const uint8_t *data, size_t size, get_memory_data_fn memory_data, get_memory_size_fn memory_size) {
@@ -268,14 +269,14 @@ void acc_reset(void) {
     if (g_client) rc_client_reset(g_client);
 }
 
-/* Estado carregado: as conquistas voltam pro começo (sem o progresso do estado). */
+/* State loaded: achievements go back to the start (without the state's progress). */
 void acc_state_loaded(void) {
     if (g_client) rc_client_deserialize_progress_sized(g_client, NULL, 0);
 }
 
 int acc_hardcore(void) { return g_client ? rc_client_get_hardcore_enabled(g_client) : 0; }
 
-/* Lista as conquistas do jogo (acr_cheevos_item, uma por vez). 0 sem jogo. */
+/* Lists the game's achievements (acr_cheevos_item, one at a time). 0 with no game. */
 int acc_list(void) {
     rc_client_achievement_list_t *list;
     uint32_t b, i;

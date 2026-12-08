@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: MIT
-//! Adaptador libretro -> AnyConsole.
+//! libretro -> AnyConsole adapter.
 //!
-//! Roda qualquer core libretro (mGBA, Nestopia, PCSX-ReARMed...) dentro de um
-//! plugin APK do AnyConsole: o Kotlin (`LibretroCoreService`, módulo
-//! libretro-host) recebe as chamadas do `ICore` e repassa pra cá por JNI.
+//! Runs any libretro core (mGBA, Nestopia, PCSX-ReARMed...) inside an
+//! AnyConsole plugin APK: the Kotlin side (`LibretroCoreService`, module
+//! libretro-host) receives the `ICore` calls and forwards them here over JNI.
 //!
-//! - vídeo: direto na Surface do shell (ANativeWindow), com tarjas na proporção;
-//!   cores com GLES desenham por EGL na mesma Surface (`hw.rs`), e os com
-//!   Vulkan por uma swapchain nela (`hwvk.rs`);
-//! - áudio: AAudio (callback) no processo do core, ditando o ritmo da emulação;
-//! - input: canal de shared memory do `anyconsole-ipc`, lido em retro_input_poll;
-//! - saves: save state pelo ICore e SRAM em arquivo na pasta de saves.
+//! - video: straight onto the shell's Surface (ANativeWindow), letterboxed to the
+//!   aspect ratio; GLES cores draw through EGL on the same Surface (`hw.rs`), and
+//!   Vulkan ones through a swapchain on it (`hwvk.rs`);
+//! - audio: AAudio (callback) in the core process, setting the emulation pace;
+//! - input: `anyconsole-ipc` shared memory channel, read in retro_input_poll;
+//! - saves: save states through ICore and SRAM in a file in the saves folder.
 //!
-//! O `environment` (opções do core, log, pastas) fica em [`env`], e a
-//! interface de arquivos do libretro em [`vfs`], compilados em todos os
-//! alvos: o corehost do Windows (`anyconsole-winhost`) usa os mesmos.
+//! The `environment` (core options, log, folders) lives in [`env`], and the
+//! libretro file interface in [`vfs`], both built for every target: the
+//! Windows corehost (`anyconsole-winhost`) uses the same ones.
 
 #![allow(clippy::missing_safety_doc)]
 

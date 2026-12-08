@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
-//! Pedaço do Vulkan (e do libretro_vulkan.h) que a renderização por
-//! hardware em Vulkan usa (`hwvk.rs`).
+//! The slice of Vulkan (and of libretro_vulkan.h) that Vulkan hardware
+//! rendering uses (`hwvk.rs`).
 //!
-//! Nada é linkado: a libvulkan.so abre com dlopen e as funções vêm do
-//! vkGetInstanceProcAddr / vkGetDeviceProcAddr, como nos cores.
+//! Nothing is linked: libvulkan.so is opened with dlopen and the functions come
+//! from vkGetInstanceProcAddr / vkGetDeviceProcAddr, as in the cores.
 
 #![allow(non_camel_case_types, non_snake_case, dead_code, clippy::upper_case_acronyms)]
 
@@ -13,13 +13,13 @@ use crate::android::ANativeWindow;
 
 // ---- Handles ----
 
-/// Handles despacháveis (ponteiros opacos).
+/// Dispatchable handles (opaque pointers).
 pub type VkInstance = *mut c_void;
 pub type VkPhysicalDevice = *mut c_void;
 pub type VkDevice = *mut c_void;
 pub type VkQueue = *mut c_void;
 pub type VkCommandBuffer = *mut c_void;
-/// Handles não despacháveis: 64 bits em toda plataforma.
+/// Non-dispatchable handles: 64 bits on every platform.
 pub type VkSurfaceKHR = u64;
 pub type VkSwapchainKHR = u64;
 pub type VkImage = u64;
@@ -37,7 +37,7 @@ pub type PFN_vkVoidFunction = Option<unsafe extern "system" fn()>;
 pub type PFN_vkGetInstanceProcAddr = unsafe extern "system" fn(VkInstance, *const c_char) -> PFN_vkVoidFunction;
 pub type PFN_vkGetDeviceProcAddr = unsafe extern "system" fn(VkDevice, *const c_char) -> PFN_vkVoidFunction;
 
-// ---- Constantes ----
+// ---- Constants ----
 
 pub const VK_SUCCESS: VkResult = 0;
 pub const VK_NOT_READY: VkResult = 1;
@@ -104,7 +104,7 @@ pub const COMMAND_BUFFER_LEVEL_PRIMARY: u32 = 0;
 pub const COMMAND_BUFFER_ONE_TIME_SUBMIT: VkFlags = 0x1;
 pub const FENCE_CREATE_SIGNALED: VkFlags = 0x1;
 
-// ---- Estruturas ----
+// ---- Structures ----
 
 #[repr(C)]
 pub struct VkApplicationInfo {
@@ -298,7 +298,7 @@ pub struct VkImageBlit {
     pub dst_offsets: [VkOffset3D; 2],
 }
 
-/// VkClearColorValue (união de 16 bytes), na forma float.
+/// VkClearColorValue (16-byte union), in its float form.
 #[repr(C)]
 pub struct VkClearColorValue {
     pub float32: [f32; 4],
@@ -329,7 +329,7 @@ pub struct VkPresentInfoKHR {
     pub results: *mut VkResult,
 }
 
-/// VkFenceCreateInfo e VkSemaphoreCreateInfo têm o mesmo formato.
+/// VkFenceCreateInfo and VkSemaphoreCreateInfo have the same layout.
 #[repr(C)]
 pub struct VkSimpleCreateInfo {
     pub s_type: u32,
@@ -364,7 +364,7 @@ pub struct VkImageViewCreateInfo {
 pub const HW_RENDER_INTERFACE_VULKAN: u32 = 0;
 pub const HW_RENDER_INTERFACE_VULKAN_VERSION: u32 = 5;
 pub const NEGOTIATION_INTERFACE_VULKAN: u32 = 0;
-/// Versão da negociação que o adaptador atende (create_instance e create_device2).
+/// Negotiation version the adapter supports (create_instance and create_device2).
 pub const NEGOTIATION_INTERFACE_VULKAN_VERSION: u32 = 2;
 
 /// struct retro_vulkan_image.
@@ -376,7 +376,7 @@ pub struct RetroVulkanImage {
     pub create_info: VkImageViewCreateInfo,
 }
 
-/// struct retro_vulkan_context: o core preenche na negociação.
+/// struct retro_vulkan_context: the core fills it in during negotiation.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct RetroVulkanContext {
@@ -405,8 +405,8 @@ pub type CreateDeviceWrapperFn =
     unsafe extern "C" fn(gpu: VkPhysicalDevice, opaque: *mut c_void, info: *const VkDeviceCreateInfo) -> VkDevice;
 pub type CreateInstanceWrapperFn = unsafe extern "C" fn(opaque: *mut c_void, info: *const VkInstanceCreateInfo) -> VkInstance;
 
-/// struct retro_hw_render_context_negotiation_interface_vulkan. Os dois
-/// últimos campos só existem a partir da versão 2.
+/// struct retro_hw_render_context_negotiation_interface_vulkan. The last two
+/// fields only exist from version 2 on.
 #[repr(C)]
 pub struct RetroNegotiationVulkan {
     pub interface_type: u32,
@@ -448,14 +448,14 @@ pub struct RetroNegotiationVulkan {
     >,
 }
 
-/// struct retro_hw_render_context_negotiation_interface (a consulta de versão).
+/// struct retro_hw_render_context_negotiation_interface (the version query).
 #[repr(C)]
 pub struct RetroNegotiationProbe {
     pub interface_type: u32,
     pub interface_version: u32,
 }
 
-/// struct retro_hw_render_interface_vulkan: o que o frontend entrega ao core.
+/// struct retro_hw_render_interface_vulkan: what the frontend hands to the core.
 #[repr(C)]
 pub struct RetroHwRenderInterfaceVulkan {
     pub interface_type: u32,
@@ -484,7 +484,7 @@ pub struct RetroHwRenderInterfaceVulkan {
     pub set_signal_semaphore: unsafe extern "C" fn(handle: *mut c_void, semaphore: VkSemaphore),
 }
 
-// ---- Funções ----
+// ---- Functions ----
 
 macro_rules! vk_table {
     ($(#[$doc:meta])* $table:ident { $($field:ident = $name:literal: fn($($arg:ty),*) $(-> $ret:ty)?;)* }) => {
@@ -494,14 +494,14 @@ macro_rules! vk_table {
         }
 
         impl $table {
-            /// Carrega todas as funções com `f`. Falha na primeira que faltar.
+            /// Loads every function with `f`. Fails on the first missing one.
             pub fn load(mut f: impl FnMut(&CStr) -> PFN_vkVoidFunction) -> Result<$table, String> {
                 Ok($table {
                     $($field: {
                         let Some(p) = f($name) else {
                             return Err(format!("função Vulkan ausente: {}", $name.to_string_lossy()));
                         };
-                        // SAFETY: o símbolo tem a assinatura da especificação do Vulkan.
+                        // SAFETY: the symbol has the signature from the Vulkan spec.
                         unsafe { core::mem::transmute::<unsafe extern "system" fn(), unsafe extern "system" fn($($arg),*) $(-> $ret)?>(p) }
                     },)*
                 })
@@ -511,7 +511,7 @@ macro_rules! vk_table {
 }
 
 vk_table! {
-    /// Funções da instância (e o vkCreateDevice), pelo vkGetInstanceProcAddr.
+    /// Instance functions (and vkCreateDevice), through vkGetInstanceProcAddr.
     InstanceFns {
         destroy_instance = c"vkDestroyInstance": fn(VkInstance, *const c_void);
         enumerate_physical_devices = c"vkEnumeratePhysicalDevices": fn(VkInstance, *mut u32, *mut VkPhysicalDevice) -> VkResult;
@@ -529,7 +529,7 @@ vk_table! {
 }
 
 vk_table! {
-    /// Funções do device, pelo vkGetDeviceProcAddr.
+    /// Device functions, through vkGetDeviceProcAddr.
     DeviceFns {
         destroy_device = c"vkDestroyDevice": fn(VkDevice, *const c_void);
         get_device_queue = c"vkGetDeviceQueue": fn(VkDevice, u32, u32, *mut VkQueue);
@@ -558,15 +558,15 @@ vk_table! {
     }
 }
 
-/// Nome do aparelho em VkPhysicalDeviceProperties (deviceName, depois de
-/// cinco u32).
+/// Device name in VkPhysicalDeviceProperties (deviceName, after five
+/// u32s).
 ///
 /// # Safety
-/// `gpu` válido e `f` da instância dele.
+/// `gpu` valid and `f` from its instance.
 pub unsafe fn device_name(f: &InstanceFns, gpu: VkPhysicalDevice) -> String {
-    // VkPhysicalDeviceProperties tem ~800 bytes (limits é grande): sobra espaço.
+    // VkPhysicalDeviceProperties is ~800 bytes (limits is large): plenty of room.
     let mut props = vec![0u8; 4096];
-    // SAFETY: buffer maior que a struct.
+    // SAFETY: buffer larger than the struct.
     unsafe { (f.get_physical_device_properties)(gpu, props.as_mut_ptr()) };
     let name = &props[20..20 + 256];
     let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());

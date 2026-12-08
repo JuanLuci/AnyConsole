@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: MIT
-//! Sessão libretro: carrega o core, roda a emulação numa thread própria e
-//! atende os callbacks (vídeo, áudio, input, environment).
+//! libretro session: loads the core, runs the emulation on its own thread and
+//! handles the callbacks (video, audio, input, environment).
 //!
-//! Callbacks libretro não recebem ponteiro de contexto, então o estado vive em
-//! estáticos. Um processo de core roda um jogo por vez (o shell sobe um
-//! processo por core), então isso não limita nada.
+//! libretro callbacks get no context pointer, so the state lives in statics.
+//! A core process runs one game at a time (the shell starts one process per
+//! core), so this doesn't limit anything.
 //!
-//! Locks: a thread de emulação segura SESSION durante retro_run(); os
-//! callbacks, chamados de dentro de retro_run(), só tocam em IO. Quem vem de
-//! fora (binder) pega SESSION pra save state, o que espera no máximo um frame.
+//! Locks: the emulation thread holds SESSION during retro_run(); the
+//! callbacks, called from inside retro_run(), only touch IO. Callers from
+//! outside (binder) take SESSION for save states, which waits one frame at most.
 //!
-//! Core com renderização por hardware (GLES ou Vulkan): ver `hw.rs`. O
-//! contexto é da thread de emulação, que nesse caso também descarrega o
-//! jogo no fim.
+//! Cores with hardware rendering (GLES or Vulkan): see `hw.rs`. The context
+//! belongs to the emulation thread, which in that case also unloads the game
+//! at the end.
 
 use core::ffi::{CStr, c_int, c_uint, c_void};
 use std::ffi::CString;
@@ -41,16 +41,16 @@ struct Rom {
     data: Vec<u8>,
     size: usize,
     id: u64,
-    /// Cópias em arquivos de verdade (a ROM e os extras), pra cores com
-    /// need_fullpath sem VFS.
+    /// Copies in real files (the ROM and the extras), for cores with
+    /// need_fullpath and no VFS.
     copies: Vec<PathBuf>,
-    /// Caminho virtual registrado na VFS (cores com need_fullpath e VFS).
+    /// Virtual path registered in the VFS (cores with need_fullpath and VFS).
     virtual_path: bool,
 }
 
 impl Drop for Rom {
     fn drop(&mut self) {
-        // SAFETY: fd duplicado em Rom::open.
+        // SAFETY: fd duplicated in Rom::open.
         unsafe { close(self.fd) };
         for copy in &self.copies {
             let _ = std::fs::remove_file(copy);
@@ -62,17 +62,17 @@ impl Drop for Rom {
 }
 
 impl Rom {
-    /// Duplica o fd recebido do shell. Cores sem need_fullpath recebem o
-    /// conteúdo em memória. Os com need_fullpath querem abrir o arquivo
-    /// eles mesmos, e /proc/self/fd/N não serve: o arquivo é de outro app e
-    /// reabrir pelo caminho é negado. Se o core pediu a VFS do libretro, ele
-    /// recebe um caminho virtual no cache do plugin, servido pelo fd (vfs.rs);
-    /// senão a ROM é copiada pra esse caminho. Nos dois casos o nome tem a
-    /// extensão certa (muitos cores decidem o formato por ela).
+    /// Duplicates the fd received from the shell. Cores without need_fullpath
+    /// get the contents in memory. Those with need_fullpath want to open the
+    /// file themselves, and /proc/self/fd/N doesn't work: the file belongs to
+    /// another app and reopening it by path is denied. If the core asked for the
+    /// libretro VFS, it gets a virtual path in the plugin's cache, served from
+    /// the fd (vfs.rs); otherwise the ROM is copied to that path. Either way the
+    /// name has the right extension (many cores pick the format by it).
     ///
-    /// Os arquivos extras (trilhas de um .cue, discos de um .m3u) vão pra
-    /// mesma pasta, virtual ou copiados, com o nome que o shell deu. Cores
-    /// sem need_fullpath recebem só a ROM; os extras são descartados.
+    /// The extra files (tracks of a .cue, discs of a .m3u) go to the same
+    /// folder, virtual or copied, with the name the shell gave. Cores without
+    /// need_fullpath only get the ROM; the extras are dropped.
     fn open(
         fd: c_int,
         extras: Vec<(String, std::fs::File)>,
@@ -81,7 +81,7 @@ impl Rom {
         valid_extensions: &str,
         cache_dir: &CStr,
     ) -> Result<Rom, String> {
-        // SAFETY: operações em fd próprio; erros checados.
+        // SAFETY: operations on our own fd; errors checked.
         let (own, size) = unsafe {
             let own = fcntl(fd, F_DUPFD_CLOEXEC, 0);
             if own < 0 {
@@ -106,36 +106,36 @@ impl Rom {
         let name = with_options(|o| o.rom_name.clone());
         let file_name = copy_name(name.as_deref(), valid_extensions);
         let dir = PathBuf::from(cache_dir.to_string_lossy().as_ref());
-        // Um jogo por processo: o que sobrou de uma sessão anterior é lixo.
+        // One game per process: whatever is left from a previous session is junk.
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).map_err(|e| format!("cache da ROM: {e}"))?;
         let target = dir.join(&file_name);
         let target_c = CString::new(target.to_string_lossy().as_bytes()).map_err(|_| "caminho inválido".to_string())?;
 
         if !need_fullpath {
-            // SAFETY: fd próprio, aberto acima.
+            // SAFETY: our own fd, opened above.
             rom.data = unsafe { read_at(own, size, 0) }?;
             rom.id = rom_id(&rom.data, size);
-            // Mesmo com os bytes na mão, tem core que olha o nome do caminho:
-            // o Stella valida a extensão, o Gearsystem e o SameBoy escolhem o
-            // console por ela. O caminho leva o nome do jogo e é um link pro
-            // fd da ROM, então quem abrir lê o mesmo arquivo, sem cópia.
+            // Even with the bytes in hand, some cores look at the path's name:
+            // Stella validates the extension, Gearsystem and SameBoy pick the
+            // console by it. The path carries the game's name and is a link to
+            // the ROM's fd, so whoever opens it reads the same file, no copy.
             match std::os::unix::fs::symlink(format!("/proc/self/fd/{own}"), &target) {
                 Ok(()) => rom.path = target_c,
                 Err(e) => log(LOG_WARN, &format!("link com o nome da ROM: {e}")),
             }
             return Ok(rom);
         }
-        // O mesmo nome da ROM não pode vir de novo como extra.
+        // The ROM's own name can't come again as an extra.
         let extras: Vec<_> = extras.into_iter().filter(|(n, _)| !n.eq_ignore_ascii_case(&file_name)).collect();
 
         if use_vfs {
-            // SAFETY: fd próprio.
+            // SAFETY: our own fd.
             rom.id = rom_id(&unsafe { read_at(own, size.min(1 << 20), 0) }?, size);
-            // A VFS fica com um fd próprio, fechado quando o último handle
-            // do core fechar: um handle esquecido aberto nunca lê de um fd
-            // já fechado e reaproveitado por outro arquivo.
-            // SAFETY: fd próprio; o novo fd passa a ser do File.
+            // The VFS keeps its own fd, closed when the core's last handle
+            // closes: a handle left open by mistake never reads from an fd
+            // already closed and reused for another file.
+            // SAFETY: our own fd; the new fd becomes the File's.
             let file = unsafe {
                 let vfs_fd = fcntl(own, F_DUPFD_CLOEXEC, 0);
                 if vfs_fd < 0 {
@@ -157,8 +157,8 @@ impl Rom {
             return Ok(rom);
         }
 
-        // A cópia é do jogo inteiro (um ISO de PS2 passa de 4 GB): sem espaço,
-        // avisa antes em vez de encher o armazenamento e falhar no meio.
+        // The copy is of the whole game (a PS2 ISO goes past 4 GB): without room,
+        // warn up front instead of filling the storage and failing halfway.
         let needed = size as u64 + extras.iter().filter_map(|(_, f)| f.metadata().ok()).map(|m| m.len()).sum::<u64>();
         if let Some(free) = free_bytes(&dir)
             && needed > free
@@ -183,7 +183,7 @@ impl Rom {
         let mut done = 0;
         while done < size {
             let len = (size - done).min(4 << 20);
-            // SAFETY: fd próprio.
+            // SAFETY: our own fd.
             let chunk = unsafe { read_at(own, len, done) }?;
             if hash_head.len() < 1 << 20 {
                 let take = (1 << 20) - hash_head.len();
@@ -199,13 +199,13 @@ impl Rom {
     }
 }
 
-/// Espaço livre (pra apps) no sistema de arquivos de `dir`.
+/// Free space (for apps) on the file system of `dir`.
 fn free_bytes(dir: &std::path::Path) -> Option<u64> {
     let path = CString::new(dir.to_string_lossy().as_bytes()).ok()?;
-    // struct statvfs do bionic 64 bits: f_bsize, f_frsize, f_blocks, f_bfree,
-    // f_bavail, ... todos de 8 bytes (112 no total); o buffer sobra.
+    // 64-bit bionic struct statvfs: f_bsize, f_frsize, f_blocks, f_bfree,
+    // f_bavail, ... all 8 bytes (112 in total); the buffer has room to spare.
     let mut buf = [0u64; 32];
-    // SAFETY: caminho terminado em zero; buffer maior que a struct.
+    // SAFETY: zero-terminated path; buffer larger than the struct.
     if unsafe { statvfs(path.as_ptr(), buf.as_mut_ptr().cast()) } != 0 {
         return None;
     }
@@ -222,7 +222,7 @@ unsafe fn read_at(fd: c_int, len: usize, offset: usize) -> Result<Vec<u8>, Strin
     let mut buf = vec![0u8; len];
     let mut done = 0;
     while done < len {
-        // SAFETY: buf tem `len` bytes.
+        // SAFETY: buf holds `len` bytes.
         let n = unsafe { pread(fd, buf.as_mut_ptr().add(done).cast(), len - done, (offset + done) as i64) };
         if n <= 0 {
             return Err(format!("leitura da ROM parou em {done} de {len} bytes"));
@@ -237,17 +237,17 @@ struct Session {
     av: SystemAvInfo,
     _rom: Rom,
     sram_path: PathBuf,
-    /// Pedido do SET_HW_RENDER aceito: a thread de emulação cria o contexto.
+    /// Accepted SET_HW_RENDER request: the emulation thread creates the context.
     hw: Option<HwRenderCallback>,
 }
 
-/// Estado tocado pelos callbacks (thread de emulação) e pelo binder.
+/// State touched by the callbacks (emulation thread) and by the binder.
 struct Io {
     window: Mutex<Option<Window>>,
     input: Mutex<Option<Box<Channel>>>,
     pads: Mutex<[PadState; PORTS]>,
     audio: Mutex<Option<Audio>>,
-    /// Amostras do callback de amostra única, enviadas no fim do frame.
+    /// Samples from the single-sample callback, sent at the end of the frame.
     pending: Mutex<Vec<i16>>,
     pixel_format: AtomicU32,
 }
@@ -264,38 +264,38 @@ static IO: Io = Io {
 };
 
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
-/// Arquivos extras do próximo jogo (`ICore.addFile`), consumidos pelo load.
+/// Extra files for the next game (`ICore.addFile`), consumed by the load.
 static EXTRAS: Mutex<Vec<(String, std::fs::File)>> = Mutex::new(Vec::new());
 static THREAD: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 static RUNNING: AtomicBool = AtomicBool::new(false);
-// Contadores da sessão pro getStats (contador de FPS do shell).
+// Session counters for getStats (the shell's FPS counter).
 static RUNS: AtomicU64 = AtomicU64::new(0);
 static FRAMES: AtomicU64 = AtomicU64::new(0);
-/// Taxa nativa do console (bits de f64), atualizada a cada frame.
+/// The console's native rate (f64 bits), updated every frame.
 static TARGET_FPS: AtomicU64 = AtomicU64::new(0);
-/// Tempo de trabalho de cada frame (emular e desenhar, sem a espera do
-/// ritmo), em ns: a soma da sessão e o pior desde a última leitura.
+/// Work time of each frame (emulating and drawing, without the pacing wait),
+/// in ns: the session total and the worst since the last read.
 static WORK_NS: AtomicU64 = AtomicU64::new(0);
 static WORK_MAX_NS: AtomicU64 = AtomicU64::new(0);
-/// Espera dentro do frame que não é trabalho: a fila do som cheia e o buffer
-/// da tela ocupado (ANativeWindow_lock). Descontada do [`WORK_NS`].
+/// Waiting inside the frame that isn't work: the sound queue full and the
+/// screen buffer busy (ANativeWindow_lock). Subtracted from [`WORK_NS`].
 pub(crate) static WAIT_NS: AtomicU64 = AtomicU64::new(0);
-/// Este frame não vai pra tela (acelerado: a tela já mostrou um há pouco).
+/// This frame doesn't go to the screen (fast forward: the screen showed one just now).
 static SKIP_PRESENT: AtomicBool = AtomicBool::new(false);
-/// Acelerado, no máximo um frame na tela a cada tanto: o buffer da janela
-/// espera a tela (60 Hz), e desenhar todos prenderia o jogo nessa taxa.
+/// In fast forward, at most one frame on screen every so often: the window buffer
+/// waits for the display (60 Hz), and drawing them all would pin the game at that rate.
 const FAST_PRESENT_EVERY: Duration = Duration::from_micros(16_000);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-// ---- API usada pelo JNI ----
+// ---- API used by JNI ----
 
-/// Guarda um arquivo extra pro próximo [`load`]. O fd é duplicado.
+/// Keeps an extra file for the next [`load`]. The fd is duplicated.
 pub fn add_file(name: &str, fd: c_int) -> Result<(), String> {
     let name = extra_name(name).ok_or_else(|| format!("nome de arquivo inválido: {name:?}"))?;
-    // SAFETY: fd vindo do binder, válido durante a chamada; o duplicado passa a ser do File.
+    // SAFETY: fd from the binder, valid during the call; the duplicate becomes the File's.
     let file = unsafe {
         let own = fcntl(fd, F_DUPFD_CLOEXEC, 0);
         if own < 0 {
@@ -317,14 +317,14 @@ pub fn load(
     rom_fd: c_int,
     java_vm: *mut c_void,
 ) -> Result<(), String> {
-    // Troca de jogo: encerra a sessão anterior mas fica com a Surface e o
-    // canal de input, que o shell pode ter entregue antes do loadGame.
+    // Game switch: ends the previous session but keeps the Surface and the
+    // input channel, which the shell may have handed over before loadGame.
     stop_session();
     env::reset_session_interfaces();
     env::FRAME_HIDDEN.store(false, Relaxed);
     env::FRAME_QUIET.store(false, Relaxed);
     crate::video::forget_viewport();
-    // Os extras valem só pra este load, dê certo ou não.
+    // The extras only apply to this load, whether it works or not.
     let extras = std::mem::take(&mut *lock(&EXTRAS));
     env::set_logger(core_log);
     env::set_hw_hook(Some(hw::hook()));
@@ -335,7 +335,7 @@ pub fn load(
 
     let lib = CoreLib::open(lib_name)?;
     lib.give_java_vm(java_vm);
-    // SAFETY: funções do core, chamadas na ordem exigida por libretro.h.
+    // SAFETY: core functions, called in the order libretro.h requires.
     unsafe {
         let api = (lib.api_version)();
         if api != API_VERSION {
@@ -360,8 +360,8 @@ pub fn load(
         let version = cstr_or(info.library_version, "?");
 
         let extensions = cstr_or(info.valid_extensions, "");
-        // O core pede a VFS no retro_set_environment ou no retro_init: a
-        // esta altura já se sabe se ele abre a ROM por ela.
+        // The core asks for the VFS in retro_set_environment or retro_init: by
+        // now we know whether it opens the ROM through it.
         let use_vfs = vfs::requested() && !with_options(|o| o.copy_rom);
         let rom = match Rom::open(rom_fd, extras, info.need_fullpath, use_vfs, &extensions, cache_dir) {
             Ok(rom) => rom,
@@ -370,7 +370,7 @@ pub fn load(
                 return Err(e);
             }
         };
-        hw::reset(); // só vale o pedido (e a negociação) feito durante este load
+        hw::reset(); // only the request (and negotiation) made during this load counts
         let game = GameInfo {
             path: rom.path.as_ptr(),
             data: if rom.data.is_empty() { core::ptr::null() } else { rom.data.as_ptr().cast() },
@@ -381,7 +381,7 @@ pub fn load(
             hw::take_pending();
             (lib.deinit)();
             if rom.virtual_path && vfs::rom_opens() == 0 {
-                // Pediu a VFS mas abriu a ROM por fora dela (fopen direto).
+                // Asked for the VFS but opened the ROM outside it (plain fopen).
                 return Err(format!("{name} recusou a ROM (não abriu o caminho virtual pela VFS)"));
             }
             return Err(format!("{name} recusou a ROM"));
@@ -398,8 +398,8 @@ pub fn load(
             .join(sram_name(&name, rom.id));
         let session = Session { lib, av, _rom: rom, sram_path, hw: hw::take_pending() };
         load_sram(&session);
-        // Conquistas (se o shell mandou a conta): o hash sai dos bytes da ROM
-        // (com o nome do jogo, pela extensão) ou do arquivo.
+        // Achievements (if the shell sent the account): the hash comes from the
+        // ROM bytes (with the game's name, for the extension) or from the file.
         {
             let rom = &session._rom;
             let name = with_options(|o| o.rom_name.clone()).and_then(|n| CString::new(n).ok());
@@ -452,16 +452,16 @@ fn stop_session() {
         let _ = t.join();
     }
     crate::cheevos::stop();
-    // Com GLES a thread de emulação já descarregou o jogo (precisa do contexto).
+    // With GLES the emulation thread already unloaded the game (it needs the context).
     if let Some(s) = lock(&SESSION).take() {
         flush_sram(&s);
-        // SAFETY: jogo carregado em load().
+        // SAFETY: game loaded in load().
         unsafe {
             (s.lib.unload_game)();
             (s.lib.deinit)();
         }
-        // A lib do core continua carregada: o shell encerra o processo do
-        // core no fim da sessão, que é o jeito confiável de zerar um core libretro.
+        // The core lib stays loaded: the shell ends the core process at the end
+        // of the session, which is the reliable way to reset a libretro core.
     }
     lock(&IO.audio).take();
 }
@@ -473,7 +473,7 @@ pub fn set_window(window: Option<Window>) {
         if visible { audio.start() } else { audio.pause() }
     }
     if !visible {
-        // App foi pro fundo: garante o save de bateria no disco.
+        // App went to the background: make sure the battery save is on disk.
         if let Some(s) = lock(&SESSION).as_ref() {
             flush_sram(s);
         }
@@ -486,7 +486,7 @@ pub fn set_option(key: &str, value: &str) {
     }
 }
 
-/// A Surface atual é de captura (ImageReader)? Ver options.rs.
+/// Is the current Surface a capture one (ImageReader)? See options.rs.
 pub fn capture() -> bool {
     with_options(|o| o.capture)
 }
@@ -498,7 +498,7 @@ pub fn set_input(channel: Option<Box<Channel>>) {
 pub fn save_state() -> Option<Vec<u8>> {
     let guard = lock(&SESSION);
     let s = guard.as_ref()?;
-    // SAFETY: entre frames (lock da sessão); buffer do tamanho pedido pelo core.
+    // SAFETY: between frames (session lock); buffer of the size the core asked for.
     unsafe {
         let size = (s.lib.serialize_size)();
         if size == 0 {
@@ -509,17 +509,17 @@ pub fn save_state() -> Option<Vec<u8>> {
     }
 }
 
-/// As variáveis que o core declarou, em JSON (ver `Options::describe`).
+/// The variables the core declared, as JSON (see `Options::describe`).
 pub fn options_json() -> String {
     with_options(|o| o.describe())
 }
 
-/// Contadores da sessão, em JSON (ver ICore.getStats). Sem lock: só atômicos.
-/// Vibração da porta 0..3 pro shell (ICore.getRumble): (forte << 8) | fraca,
-/// de 0 a 255 cada, ou -1 se o core não vibra.
+/// Session counters, as JSON (see ICore.getStats). No lock: atomics only.
+/// Rumble of port 0..3 for the shell (ICore.getRumble): (strong << 8) | weak,
+/// 0 to 255 each, or -1 if the core doesn't rumble.
 pub fn rumble(port: usize) -> i32 {
     match env::rumble(port) {
-        // Byte de cima de cada motor (o core manda de 0 a 65535).
+        // Top byte of each motor (the core sends 0 to 65535).
         Some(v) if RUNNING.load(Acquire) => ((v >> 24 & 0xFF) << 8 | (v >> 8 & 0xFF)) as i32,
         Some(_) => 0,
         None => -1,
@@ -535,31 +535,31 @@ pub fn stats_json() -> String {
     if fps.is_finite() && fps > 0.0 {
         out += &format!(r#","fps":{fps:.4}"#);
     }
-    // O pior frame vale desde a leitura anterior: zera ao ler.
+    // The worst frame counts since the previous read: reset on read.
     out += &format!(r#","work_ns":{},"work_max_ns":{}"#, WORK_NS.load(Relaxed), WORK_MAX_NS.swap(0, Relaxed));
     out + "}"
 }
 
-/// Reinicia o jogo (o botão de reset do console). Entre frames, com o lock da sessão.
+/// Resets the game (the console's reset button). Between frames, with the session lock.
 pub fn reset() -> bool {
     let guard = lock(&SESSION);
     let Some(s) = guard.as_ref() else { return false };
     let Some(reset) = s.lib.reset_fn() else { return false };
-    // SAFETY: jogo carregado; entre frames.
+    // SAFETY: game loaded; between frames.
     unsafe { reset() };
     crate::cheevos::reset();
     true
 }
 
-/// Discos do jogo em JSON (ICore.getDiscs): `{"index","count","labels"}`,
-/// ou "{}" se o core não troca disco.
+/// The game's discs as JSON (ICore.getDiscs): `{"index","count","labels"}`,
+/// or "{}" if the core doesn't swap discs.
 pub fn discs_json() -> String {
     let guard = lock(&SESSION);
     let disk = guard.as_ref().and(env::disk_control());
     let Some((d, count, index)) = disk.and_then(|d| Some((d, d.get_num_images?, d.get_image_index?))) else {
         return "{}".into();
     };
-    // SAFETY: entre frames (lock da sessão); funções da interface do core.
+    // SAFETY: between frames (session lock); functions of the core's interface.
     unsafe {
         let n = count();
         let labels: Vec<String> = (0..n).map(|k| disc_label(&d, k).map_or("null".into(), |l| json(&l))).collect();
@@ -567,10 +567,10 @@ pub fn discs_json() -> String {
     }
 }
 
-/// Nome do disco: o rótulo que o core dá ou o nome do arquivo sem extensão.
+/// Disc name: the label the core gives or the file name without extension.
 unsafe fn disc_label(d: &DiskControl, k: c_uint) -> Option<String> {
     let mut buf = [0 as core::ffi::c_char; 512];
-    // SAFETY: buffer com o tamanho informado; o core escreve uma string C.
+    // SAFETY: buffer of the stated size; the core writes a C string.
     unsafe {
         if let Some(f) = d.get_image_label {
             if f(k, buf.as_mut_ptr(), buf.len()) && buf[0] != 0 {
@@ -588,7 +588,7 @@ unsafe fn disc_label(d: &DiskControl, k: c_uint) -> Option<String> {
     None
 }
 
-/// Troca pro disco `index`: abre a bandeja, troca e fecha.
+/// Switches to disc `index`: opens the tray, swaps and closes it.
 pub fn set_disc(index: u32) -> bool {
     let guard = lock(&SESSION);
     if guard.is_none() {
@@ -596,7 +596,7 @@ pub fn set_disc(index: u32) -> bool {
     }
     let Some(d) = env::disk_control() else { return false };
     let (Some(eject), Some(set)) = (d.set_eject_state, d.set_image_index) else { return false };
-    // SAFETY: entre frames (lock da sessão).
+    // SAFETY: between frames (session lock).
     unsafe {
         eject(true);
         let ok = set(index);
@@ -604,17 +604,17 @@ pub fn set_disc(index: u32) -> bool {
     }
 }
 
-/// Trapaças (ICore.setCheats): uma por linha, todas ligadas; substitui as
-/// anteriores. False se o core não tem trapaças.
+/// Cheats (ICore.setCheats): one per line, all enabled; replaces the
+/// previous ones. False if the core has no cheats.
 pub fn set_cheats(codes: &str) -> bool {
-    // Conquistas em hardcore: sem trapaça.
+    // Achievements in hardcore: no cheats.
     if crate::cheevos::hardcore() && !codes.trim().is_empty() {
         return false;
     }
     let guard = lock(&SESSION);
     let Some(s) = guard.as_ref() else { return false };
     let Some((reset, set)) = s.lib.cheat_fns() else { return false };
-    // SAFETY: entre frames (lock da sessão); códigos terminados em zero.
+    // SAFETY: between frames (session lock); zero-terminated codes.
     unsafe {
         reset();
         for (i, code) in codes.lines().map(str::trim).filter(|c| !c.is_empty()).enumerate() {
@@ -626,13 +626,13 @@ pub fn set_cheats(codes: &str) -> bool {
 }
 
 pub fn load_state(state: &[u8]) -> bool {
-    // Conquistas em hardcore: sem carregar estado.
+    // Achievements in hardcore: no loading states.
     if crate::cheevos::hardcore() {
         return false;
     }
     let guard = lock(&SESSION);
     let Some(s) = guard.as_ref() else { return false };
-    // SAFETY: entre frames; o core valida o conteúdo.
+    // SAFETY: between frames; the core validates the contents.
     let ok = unsafe { (s.lib.unserialize)(state.as_ptr().cast(), state.len()) };
     if ok {
         crate::cheevos::state_loaded();
@@ -640,12 +640,12 @@ pub fn load_state(state: &[u8]) -> bool {
     ok
 }
 
-// ---- Thread de emulação ----
+// ---- Emulation thread ----
 
 fn emu_loop() {
-    // O áudio abre aqui e não em load(): load() roda numa thread do binder,
-    // atendendo o shell, e o AAudio aberto nela se identifica com o pacote do
-    // shell e o uid do plugin. O audioserver recusa essa mistura.
+    // Audio opens here and not in load(): load() runs on a binder thread,
+    // serving the shell, and AAudio opened there identifies itself with the
+    // shell's package and the plugin's uid. The audioserver refuses that mix.
     let (audio_on, throttle) = with_options(|o| (o.audio, o.throttle));
     let timing = lock(&SESSION).as_ref().map(|s| (s.av.timing.sample_rate, s.av.timing.fps));
     if let (Some((rate, fps)), true, true) = (timing, audio_on, throttle) {
@@ -660,8 +660,8 @@ fn emu_loop() {
         }
     };
 
-    // Voltar no tempo: a fita, quantos frames faltam pro próximo estado e o
-    // buffer de serializar (reaproveitado, o estado tem até 16 MB).
+    // Rewind: the tape, how many frames until the next state and the
+    // serialize buffer (reused, the state can be up to 16 MB).
     let mut tape = Rewind::new(REWIND_BUDGET);
     let mut tape_wait = 0u32;
     let mut scratch = Vec::new();
@@ -669,7 +669,7 @@ fn emu_loop() {
     let mut last_shown = Instant::now();
     while RUNNING.load(Acquire) {
         if lock(&IO.window).is_none() {
-            // Sem tela (app no fundo): pausa a emulação e larga a superfície EGL.
+            // No screen (app in the background): pause the emulation and drop the EGL surface.
             if let Some(hw) = hw.as_mut() {
                 hw.drop_window();
             }
@@ -680,14 +680,14 @@ fn emu_loop() {
         }
         let (view, mut speed, mut rewind_on, rewinding, runahead) =
             with_options(|o| (o.view, o.speed, o.rewind, o.rewinding, o.runahead));
-        // Conquistas em hardcore: sem voltar no tempo nem câmera lenta.
+        // Achievements in hardcore: no rewind or slow motion.
         if crate::cheevos::hardcore() {
             rewind_on = false;
             speed = speed.max(1.0);
         }
         let rewinding = rewind_on && rewinding;
-        // Acelerado, em câmera lenta ou voltando no tempo o som fica mudo
-        // (como no RetroArch): tocado no ritmo certo ele seria só chiado ou eco.
+        // In fast forward, slow motion or rewind the sound is muted (as in
+        // RetroArch): played at the right pace it would be just hiss or echo.
         let normal = speed == 1.0 && !rewinding;
         env::FRAME_QUIET.store(!normal, Relaxed);
         let skip = speed > 1.0 && last_shown.elapsed() < FAST_PRESENT_EVERY;
@@ -700,10 +700,10 @@ fn emu_loop() {
         let fps = {
             let guard = lock(&SESSION);
             let Some(s) = guard.as_ref() else { break };
-            // SAFETY: jogo carregado; só esta thread chama retro_run.
+            // SAFETY: game loaded; only this thread calls retro_run.
             unsafe {
                 if rewinding {
-                    // Um passo pra trás por frame; no começo da fita, fica parado.
+                    // One step back per frame; at the start of the tape, stays put.
                     if let Some(state) = tape.step_back() {
                         if (s.lib.unserialize)(state.as_ptr().cast(), state.len()) {
                             (s.lib.run)();
@@ -720,7 +720,7 @@ fn emu_loop() {
                     }
                 }
             }
-            // Conquistas: só os frames que andam pra frente contam.
+            // Achievements: only frames that move forward count.
             if rewinding { crate::cheevos::idle() } else { crate::cheevos::frame() }
             s.av.timing.fps
         };
@@ -730,7 +730,7 @@ fn emu_loop() {
         RUNS.fetch_add(1, Relaxed);
         TARGET_FPS.store(fps.to_bits(), Relaxed);
         if let Some(hw) = hw.as_mut().filter(|_| !skip) {
-            // Com o lock da janela: o shell não troca a Surface no meio do desenho.
+            // With the window lock: the shell doesn't swap the Surface mid-draw.
             hw.present(lock(&IO.window).as_ref(), view);
         }
         let spent = u64::try_from(work.elapsed().as_nanos()).unwrap_or(u64::MAX).saturating_sub(WAIT_NS.load(Relaxed));
@@ -738,9 +738,9 @@ fn emu_loop() {
         WORK_MAX_NS.fetch_max(spent, Relaxed);
         flush_pending_audio();
 
-        // Com áudio, a espera pela fila já dita o ritmo. Sem áudio, ou fora da
-        // velocidade normal, dorme (a não ser que o shell tenha pedido
-        // velocidade máxima).
+        // With audio, waiting on the queue already sets the pace. Without audio,
+        // or off normal speed, sleep (unless the shell asked for maximum
+        // speed).
         if throttle && (!normal || lock(&IO.audio).is_none()) {
             let fps = if fps > 1.0 { fps } else { 60.0 };
             next += Duration::from_secs_f64(1.0 / (fps * f64::from(speed)));
@@ -757,15 +757,15 @@ fn emu_loop() {
     }
 }
 
-/// Memória da fita de voltar no tempo (as diferenças; o estado atual fica fora).
+/// Memory for the rewind tape (the deltas; the current state is not counted).
 const REWIND_BUDGET: usize = 48 << 20;
 
-/// Serializa o jogo em `buf` (redimensionado pro tamanho do core).
+/// Serializes the game into `buf` (resized to the core's size).
 ///
 /// # Safety
-/// Na thread de emulação, entre frames.
+/// On the emulation thread, between frames.
 unsafe fn serialize_into(s: &Session, buf: &mut Vec<u8>) -> bool {
-    // SAFETY: garantido por quem chama; buffer do tamanho pedido pelo core.
+    // SAFETY: guaranteed by the caller; buffer of the size the core asked for.
     unsafe {
         let size = (s.lib.serialize_size)();
         if size == 0 {
@@ -776,40 +776,40 @@ unsafe fn serialize_into(s: &Session, buf: &mut Vec<u8>) -> bool {
     }
 }
 
-/// Guarda o estado na fita de voltar no tempo, de tantos em tantos frames
-/// (pelo tamanho do estado; ver `rewind::interval_for`).
+/// Stores the state on the rewind tape, every so many frames
+/// (by the state's size; see `rewind::interval_for`).
 ///
 /// # Safety
-/// Na thread de emulação, entre frames.
+/// On the emulation thread, between frames.
 unsafe fn record(s: &Session, tape: &mut Rewind, wait: &mut u32, buf: &mut Vec<u8>) {
     if *wait > 0 {
         *wait -= 1;
         return;
     }
-    // SAFETY: garantido por quem chama.
+    // SAFETY: guaranteed by the caller.
     let size = unsafe { (s.lib.serialize_size)() };
     let Some(interval) = crate::rewind::interval_for(size) else {
-        // Estado grande demais: tenta de novo daqui a uns segundos (o tamanho pode mudar).
+        // State too large: try again in a few seconds (the size may change).
         *wait = 600;
         return;
     };
-    // SAFETY: idem.
+    // SAFETY: same as above.
     if unsafe { serialize_into(s, buf) } {
         tape.push(buf);
     }
     *wait = interval - 1;
 }
 
-/// Run-ahead: roda o frame de verdade sem mostrar, guarda o estado, roda
-/// `frames` à frente (só o último aparece, sem som) e volta pro estado
-/// guardado. O jogo responde `frames` frames antes, ao custo de rodar
-/// `frames + 1` por frame. Se o core não serializa, fica o frame normal.
+/// Run-ahead: runs the real frame without showing it, saves the state, runs
+/// `frames` ahead (only the last one is shown, with no sound) and goes back to
+/// the saved state. The game responds `frames` frames earlier, at the cost of
+/// running `frames + 1` per frame. If the core can't serialize, the normal frame stays.
 ///
 /// # Safety
-/// Na thread de emulação, entre frames.
+/// On the emulation thread, between frames.
 unsafe fn run_ahead(s: &Session, frames: u8, buf: &mut Vec<u8>) {
     let quiet = env::FRAME_QUIET.load(Relaxed);
-    // SAFETY: garantido por quem chama.
+    // SAFETY: guaranteed by the caller.
     unsafe {
         env::FRAME_HIDDEN.store(true, Relaxed);
         (s.lib.run)();
@@ -828,8 +828,8 @@ unsafe fn run_ahead(s: &Session, frames: u8, buf: &mut Vec<u8>) {
     }
 }
 
-/// Contexto EGL da sessão, se o core pediu GLES. Chama o context_reset do
-/// core, então segura a sessão (o binder não roda save state no meio).
+/// The session's EGL context, if the core asked for GLES. Calls the core's
+/// context_reset, so it holds the session (the binder can't save state midway).
 fn start_hw() -> Result<Option<Hw>, String> {
     let guard = lock(&SESSION);
     let Some(s) = guard.as_ref() else { return Ok(None) };
@@ -838,15 +838,15 @@ fn start_hw() -> Result<Option<Hw>, String> {
     Hw::new(cb, g.max_width.max(g.base_width), g.max_height.max(g.base_height)).map(Some)
 }
 
-/// Fim de uma sessão GLES, na thread de emulação: avisa o core que o
-/// contexto vai sumir (ele apaga os objetos GL dele), descarrega o jogo e
-/// desmonta o EGL.
+/// End of a GLES session, on the emulation thread: tells the core the
+/// context is going away (it deletes its GL objects), unloads the game and
+/// tears down EGL.
 fn stop_hw(hw: Hw) {
     if let Some(s) = lock(&SESSION).take() {
         flush_sram(&s);
-        // SAFETY: jogo carregado em load(); contexto ativo nesta thread.
+        // SAFETY: game loaded in load(); context current on this thread.
         unsafe {
-            // Mesma ordem do RetroArch: o contexto some antes do jogo.
+            // Same order as RetroArch: the context goes before the game.
             hw.context_destroy();
             (s.lib.unload_game)();
             (s.lib.deinit)();
@@ -873,11 +873,11 @@ fn write_audio(samples: &[i16]) {
     }
 }
 
-// ---- SRAM (save de bateria) ----
+// ---- SRAM (battery save) ----
 
 fn load_sram(s: &Session) {
     let Ok(bytes) = std::fs::read(&s.sram_path) else { return };
-    // SAFETY: região de memória do core, do tamanho que ele informa.
+    // SAFETY: the core's memory region, of the size it reports.
     unsafe {
         let data = (s.lib.get_memory_data)(MEMORY_SAVE_RAM) as *mut u8;
         let size = (s.lib.get_memory_size)(MEMORY_SAVE_RAM);
@@ -888,7 +888,7 @@ fn load_sram(s: &Session) {
 }
 
 fn flush_sram(s: &Session) {
-    // SAFETY: idem.
+    // SAFETY: same as above.
     let bytes = unsafe {
         let data = (s.lib.get_memory_data)(MEMORY_SAVE_RAM) as *const u8;
         let size = (s.lib.get_memory_size)(MEMORY_SAVE_RAM);
@@ -897,29 +897,29 @@ fn flush_sram(s: &Session) {
         }
         std::slice::from_raw_parts(data, size).to_vec()
     };
-    // Grava num temporário e renomeia: nunca deixa um save pela metade.
+    // Write to a temp file and rename: never leaves a half-written save.
     let tmp = s.sram_path.with_extension("srm.tmp");
     if std::fs::write(&tmp, &bytes).and_then(|_| std::fs::rename(&tmp, &s.sram_path)).is_err() {
         log(LOG_WARN, &format!("não consegui gravar {}", s.sram_path.display()));
     }
 }
 
-// ---- Callbacks libretro ----
+// ---- libretro callbacks ----
 
 unsafe extern "C" fn environment(cmd: c_uint, data: *mut c_void) -> bool {
-    // SAFETY: chamado pelo core, com `data` do tipo que `cmd` pede. Ver env.rs.
+    // SAFETY: called by the core, with `data` of the type `cmd` asks for. See env.rs.
     unsafe { env::environment(cmd, data, &IO.pixel_format) }
 }
 
 unsafe extern "C" fn video_refresh(data: *const c_void, width: c_uint, height: c_uint, pitch: usize) {
-    // data == NULL: frame repetido (GET_CAN_DUPE); a janela já mostra o anterior.
-    // Frame escondido (run-ahead): não aparece nem conta.
+    // data == NULL: repeated frame (GET_CAN_DUPE); the window already shows the previous one.
+    // Hidden frame (run-ahead): neither shown nor counted.
     if data.is_null() || env::FRAME_HIDDEN.load(Relaxed) {
         return;
     }
     FRAMES.fetch_add(1, Relaxed);
     if data == HW_FRAME_BUFFER_VALID {
-        // Frame no FBO: a thread de emulação desenha depois do retro_run.
+        // Frame in the FBO: the emulation thread draws it after retro_run.
         hw::frame_ready(width, height);
         return;
     }
@@ -938,7 +938,7 @@ unsafe extern "C" fn audio_sample(left: i16, right: i16) {
 
 unsafe extern "C" fn audio_sample_batch(data: *const i16, frames: usize) -> usize {
     if !data.is_null() && frames > 0 {
-        // SAFETY: o core entrega `frames` pares estéreo.
+        // SAFETY: the core hands over `frames` stereo pairs.
         write_audio(unsafe { std::slice::from_raw_parts(data, frames * 2) });
     }
     frames
@@ -969,7 +969,7 @@ unsafe extern "C" fn input_state(port: c_uint, device: c_uint, index: c_uint, id
     input_value(pad.buttons, &pad.axes, device, index, id)
 }
 
-/// Mensagens do core (ver env.rs) no logcat.
+/// Core messages (see env.rs) to logcat.
 fn core_log(level: Level, msg: &str) {
     let prio = match level {
         Level::Info => LOG_INFO,

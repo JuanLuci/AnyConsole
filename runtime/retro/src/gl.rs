@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
-//! Pedaço do OpenGL / OpenGL ES 3 que o adaptador usa na renderização por
-//! hardware, comum ao Windows (WGL) e ao Android (EGL).
+//! The slice of OpenGL / OpenGL ES 3 the adapter uses for hardware rendering,
+//! shared by Windows (WGL) and Android (EGL).
 //!
-//! Nada aqui é linkado: as funções vêm de um carregador (wglGetProcAddress,
-//! eglGetProcAddress) passado a [`Gl::load`], então o mesmo código serve aos
-//! dois. O FBO ([`Fbo`]) é onde o core desenha: textura RGBA8 (o Android
-//! desenha com ela na tela) mais depth/stencil se o core pediu.
+//! Nothing here is linked: the functions come from a loader (wglGetProcAddress,
+//! eglGetProcAddress) passed to [`Gl::load`], so the same code serves both.
+//! The FBO ([`Fbo`]) is where the core draws: an RGBA8 texture (Android draws
+//! it onto the screen) plus depth/stencil if the core asked for it.
 
 #![allow(clippy::upper_case_acronyms)]
 
@@ -40,7 +40,7 @@ pub const TEXTURE_2D: GLenum = 0x0DE1;
 pub const TEXTURE0: GLenum = 0x84C0;
 pub const RGBA: GLenum = 0x1908;
 pub const RGBA8: GLenum = 0x8058;
-/// Só no GL de desktop (o GLES não lê em BGRA sem extensão).
+/// Desktop GL only (GLES can't read in BGRA without an extension).
 pub const BGRA: GLenum = 0x80E1;
 pub const UNSIGNED_BYTE: GLenum = 0x1401;
 pub const FLOAT: GLenum = 0x1406;
@@ -64,7 +64,7 @@ pub const DEPTH_TEST: GLenum = 0x0B71;
 pub const STENCIL_TEST: GLenum = 0x0B90;
 pub const CULL_FACE: GLenum = 0x0B44;
 
-// Estado que o apresentador muda e devolve ao core (consultas glGet*).
+// State the presenter changes and hands back to the core (glGet* queries).
 pub const DRAW_FRAMEBUFFER_BINDING: GLenum = 0x8CA6;
 pub const VERTEX_ARRAY_BINDING: GLenum = 0x85B5;
 pub const CURRENT_PROGRAM: GLenum = 0x8B8D;
@@ -83,7 +83,7 @@ pub const TRIANGLE_STRIP: GLenum = 0x0005;
 pub const ARRAY_BUFFER: GLenum = 0x8892;
 pub const ELEMENT_ARRAY_BUFFER: GLenum = 0x8893;
 
-/// Declara uma tabela de funções GL e o carregador dela.
+/// Declares a table of GL functions and its loader.
 macro_rules! gl_table {
     ($(#[$doc:meta])* $table:ident { $($field:ident = $name:literal: fn($($arg:ty),*) $(-> $ret:ty)?;)* }) => {
         $(#[$doc])*
@@ -92,8 +92,8 @@ macro_rules! gl_table {
         }
 
         impl $table {
-            /// Carrega todas as funções com `f` (o contexto tem que estar
-            /// ativo). Falha na primeira que faltar.
+            /// Loads every function with `f` (the context must be current).
+            /// Fails on the first one missing.
             pub fn load(mut f: impl FnMut(&CStr) -> *const c_void) -> Result<$table, String> {
                 Ok($table {
                     $($field: {
@@ -101,7 +101,7 @@ macro_rules! gl_table {
                         if p.is_null() {
                             return Err(format!("função GL ausente: {}", $name.to_string_lossy()));
                         }
-                        // SAFETY: o símbolo tem a assinatura da especificação do GL.
+                        // SAFETY: the symbol has the signature from the GL specification.
                         unsafe { core::mem::transmute::<*const c_void, unsafe extern "system" fn($($arg),*) $(-> $ret)?>(p) }
                     },)*
                 })
@@ -111,7 +111,7 @@ macro_rules! gl_table {
 }
 
 gl_table! {
-    /// O que as duas plataformas usam: FBO, leitura de pixels e limpeza.
+    /// What both platforms use: FBO, pixel reads and clearing.
     Gl {
         get_error = c"glGetError": fn() -> GLenum;
         get_string = c"glGetString": fn(GLenum) -> *const u8;
@@ -143,8 +143,8 @@ gl_table! {
 }
 
 gl_table! {
-    /// Desenhar a textura do FBO na tela (só o Android usa; o Windows lê os
-    /// pixels e quem desenha é o shell).
+    /// Drawing the FBO texture onto the screen (only Android uses it; Windows
+    /// reads the pixels and the shell does the drawing).
     GlDraw {
         create_shader = c"glCreateShader": fn(GLenum) -> GLuint;
         shader_source = c"glShaderSource": fn(GLuint, GLsizei, *const *const c_char, *const GLint);
@@ -176,12 +176,12 @@ gl_table! {
 }
 
 impl Gl {
-    /// `glGetString` como texto ("?" se o driver devolver NULL).
+    /// `glGetString` as text ("?" if the driver returns NULL).
     ///
     /// # Safety
-    /// Contexto ativo nesta thread.
+    /// Context current on this thread.
     pub unsafe fn string(&self, name: GLenum) -> String {
-        // SAFETY: contexto ativo; o driver devolve uma string estática.
+        // SAFETY: context current; the driver returns a static string.
         unsafe {
             let p = (self.get_string)(name);
             if p.is_null() { "?".into() } else { CStr::from_ptr(p.cast()).to_string_lossy().into_owned() }
@@ -189,7 +189,7 @@ impl Gl {
     }
 }
 
-/// Framebuffer onde o core desenha.
+/// Framebuffer the core draws into.
 pub struct Fbo {
     pub fbo: GLuint,
     pub texture: GLuint,
@@ -199,15 +199,15 @@ pub struct Fbo {
 }
 
 impl Fbo {
-    /// Cria o FBO com a textura de cor `width`x`height` (o tamanho máximo do
-    /// core) e depth/stencil se pedidos, já limpo de preto.
+    /// Creates the FBO with a `width`x`height` color texture (the core's
+    /// maximum size) and depth/stencil if requested, already cleared to black.
     ///
     /// # Safety
-    /// Contexto ativo nesta thread.
+    /// Context current on this thread.
     pub unsafe fn new(gl: &Gl, width: u32, height: u32, depth: bool, stencil: bool) -> Result<Fbo, String> {
         let (w, h) = (width.max(1) as GLsizei, height.max(1) as GLsizei);
         let mut fbo = Fbo { fbo: 0, texture: 0, depth: 0, width: w as u32, height: h as u32 };
-        // SAFETY: contexto ativo; os nomes gerados aqui são deste FBO.
+        // SAFETY: context current; the names generated here belong to this FBO.
         unsafe {
             (gl.gen_textures)(1, &mut fbo.texture);
             (gl.bind_texture)(TEXTURE_2D, fbo.texture);
@@ -222,7 +222,7 @@ impl Fbo {
             (gl.bind_framebuffer)(FRAMEBUFFER, fbo.fbo);
             (gl.framebuffer_texture_2d)(FRAMEBUFFER, COLOR_ATTACHMENT0, TEXTURE_2D, fbo.texture, 0);
             if depth || stencil {
-                // Stencil sozinho não existe como formato portátil: vai junto do depth.
+                // Stencil alone doesn't exist as a portable format: it goes with depth.
                 let (format, attachment) = if stencil {
                     (DEPTH24_STENCIL8, DEPTH_STENCIL_ATTACHMENT)
                 } else {
@@ -249,9 +249,9 @@ impl Fbo {
     }
 
     /// # Safety
-    /// Contexto ativo nesta thread (o mesmo que criou o FBO).
+    /// Context current on this thread (the same one that created the FBO).
     pub unsafe fn delete(&self, gl: &Gl) {
-        // SAFETY: nomes criados em `new`; zero é ignorado pelo GL.
+        // SAFETY: names created in `new`; zero is ignored by GL.
         unsafe {
             (gl.delete_framebuffers)(1, &self.fbo);
             (gl.delete_textures)(1, &self.texture);
@@ -262,9 +262,9 @@ impl Fbo {
     }
 }
 
-/// Retângulo (x, y, largura, altura) onde a imagem `w`x`h` cabe inteira numa
-/// tela `screen_w`x`screen_h` mantendo a proporção, centralizado (tarjas nas
-/// sobras). Mesmo resultado visual do buffer com tarjas do software.
+/// Rectangle (x, y, width, height) where the `w`x`h` image fits whole on a
+/// `screen_w`x`screen_h` screen keeping its aspect ratio, centered (bars on the
+/// leftover space). Same visual result as the software letterboxed buffer.
 pub fn fit(w: u32, h: u32, screen_w: u32, screen_h: u32) -> (i32, i32, i32, i32) {
     if w == 0 || h == 0 || screen_w == 0 || screen_h == 0 {
         return (0, 0, screen_w as i32, screen_h as i32);
@@ -281,9 +281,9 @@ mod tests {
 
     #[test]
     fn fit_keeps_the_aspect() {
-        // 320x240 (4:3) numa tela 2400x1080: tarjas nas laterais.
+        // 320x240 (4:3) on a 2400x1080 screen: bars on the sides.
         assert_eq!(fit(320, 240, 2400, 1080), (480, 0, 1440, 1080));
-        // Em retrato: tarjas em cima e embaixo.
+        // In portrait: bars at the top and bottom.
         assert_eq!(fit(320, 240, 1080, 2400), (0, 795, 1080, 810));
         assert_eq!(fit(320, 240, 640, 480), (0, 0, 640, 480));
         assert_eq!(fit(0, 240, 640, 480), (0, 0, 640, 480));

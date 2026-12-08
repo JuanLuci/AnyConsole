@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! Pedaço da API libretro (libretro.h, API_VERSION 1) que o adaptador usa, e
-//! o carregamento de um core por dlopen (Android) ou LoadLibraryExW (Windows).
+//! The part of the libretro API (libretro.h, API_VERSION 1) the adapter uses, and
+//! loading a core through dlopen (Android) or LoadLibraryExW (Windows).
 
 #[cfg(target_os = "android")]
 use core::ffi::CStr;
@@ -71,8 +71,8 @@ pub const ENV_GET_HW_RENDER_INTERFACE: c_uint = 41 | 0x10000; // EXPERIMENTAL
 pub const ENV_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE: c_uint = 43 | 0x10000; // EXPERIMENTAL
 pub const ENV_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT: c_uint = 73 | 0x10000; // EXPERIMENTAL
 
-/// `data` do video_refresh quando o frame está no framebuffer do core
-/// (renderização por hardware): `RETRO_HW_FRAME_BUFFER_VALID`, `(void*)-1`.
+/// video_refresh `data` when the frame is in the core's framebuffer
+/// (hardware rendering): `RETRO_HW_FRAME_BUFFER_VALID`, `(void*)-1`.
 pub const HW_FRAME_BUFFER_VALID: *const c_void = usize::MAX as *const c_void;
 
 // enum retro_hw_context_type
@@ -81,7 +81,7 @@ pub const HW_CONTEXT_OPENGL: u32 = 1;
 pub const HW_CONTEXT_OPENGLES2: u32 = 2;
 pub const HW_CONTEXT_OPENGL_CORE: u32 = 3;
 pub const HW_CONTEXT_OPENGLES3: u32 = 4;
-/// GLES na versão de version_major/version_minor.
+/// GLES at the version given by version_major/version_minor.
 pub const HW_CONTEXT_OPENGLES_VERSION: u32 = 5;
 pub const HW_CONTEXT_VULKAN: u32 = 6;
 
@@ -137,31 +137,31 @@ pub struct GameInfo {
     pub meta: *const c_char,
 }
 
-/// retro_variable: SET_VARIABLES (lista terminada em key NULL) e GET_VARIABLE.
+/// retro_variable: SET_VARIABLES (list terminated by a NULL key) and GET_VARIABLE.
 #[repr(C)]
 pub struct RetroVariable {
     pub key: *const c_char,
     pub value: *const c_char,
 }
 
-/// retro_log_callback: o frontend preenche com a função de log (variádica).
+/// retro_log_callback: the frontend fills it in with the log function (variadic).
 #[repr(C)]
 pub struct RetroLogCallback {
     pub log: unsafe extern "C" fn(level: c_int, fmt: *const c_char, ...),
 }
 
 pub type HwContextResetFn = unsafe extern "C" fn();
-/// Devolve o FBO onde o core desenha o frame (uintptr_t).
+/// Returns the FBO where the core draws the frame (uintptr_t).
 pub type HwGetCurrentFramebufferFn = unsafe extern "C" fn() -> usize;
-/// retro_proc_address_t: ponteiro de função genérico (NULL = não existe).
+/// retro_proc_address_t: generic function pointer (NULL = doesn't exist).
 pub type ProcAddressFn = Option<unsafe extern "C" fn()>;
 pub type HwGetProcAddressFn = unsafe extern "C" fn(sym: *const c_char) -> ProcAddressFn;
 
-/// retro_hw_render_callback (SET_HW_RENDER). O core preenche o tipo de
-/// contexto, a versão e os callbacks dele; o frontend preenche
-/// `get_current_framebuffer` e `get_proc_address`.
-/// `retro_disk_control_ext_callback`: troca de disco. A interface antiga
-/// (`retro_disk_control_callback`) são só os 7 primeiros campos.
+/// retro_hw_render_callback (SET_HW_RENDER). The core fills in the context
+/// type, the version and its callbacks; the frontend fills in
+/// `get_current_framebuffer` and `get_proc_address`.
+/// `retro_disk_control_ext_callback`: disk swapping. The old interface
+/// (`retro_disk_control_callback`) is just the first 7 fields.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct DiskControl {
@@ -177,15 +177,15 @@ pub struct DiskControl {
     pub get_image_label: Option<unsafe extern "C" fn(c_uint, *mut c_char, usize) -> bool>,
 }
 
-/// Campos da interface antiga de troca de disco.
+/// Fields of the old disk swapping interface.
 pub const DISK_CONTROL_BASIC_FIELDS: usize = 7;
 
-/// `retro_cheat_reset` e `retro_cheat_set(index, enabled, code)`.
+/// `retro_cheat_reset` and `retro_cheat_set(index, enabled, code)`.
 pub type CheatResetFn = unsafe extern "C" fn();
 pub type CheatSetFn = unsafe extern "C" fn(c_uint, bool, *const c_char);
 
-/// `retro_rumble_interface`: o core chama pra ligar e desligar a vibração.
-/// `effect` 0 é o motor forte, 1 o fraco; força de 0 a 65535.
+/// `retro_rumble_interface`: the core calls it to turn rumble on and off.
+/// `effect` 0 is the strong motor, 1 the weak one; strength from 0 to 65535.
 #[repr(C)]
 pub struct RumbleInterface {
     pub set_rumble_state: Option<unsafe extern "C" fn(port: c_uint, effect: c_uint, strength: u16) -> bool>,
@@ -195,23 +195,23 @@ pub struct RumbleInterface {
 #[derive(Clone, Copy, Debug)]
 pub struct HwRenderCallback {
     pub context_type: u32,
-    /// Chamado com o contexto ativo logo depois de criado (ou recriado).
+    /// Called with the context current right after it is created (or recreated).
     pub context_reset: Option<HwContextResetFn>,
     pub get_current_framebuffer: Option<HwGetCurrentFramebufferFn>,
     pub get_proc_address: Option<HwGetProcAddressFn>,
     pub depth: bool,
     pub stencil: bool,
-    /// true (o padrão do GL): a linha 0 do FBO é a de baixo da imagem.
+    /// true (the GL default): row 0 of the FBO is the bottom of the image.
     pub bottom_left_origin: bool,
     pub version_major: c_uint,
     pub version_minor: c_uint,
     pub cache_context: bool,
-    /// Chamado com o contexto ativo antes de destruí-lo.
+    /// Called with the context current before destroying it.
     pub context_destroy: Option<HwContextResetFn>,
     pub debug_context: bool,
 }
 
-/// Funções exportadas por um core libretro.
+/// Functions exported by a libretro core.
 pub struct CoreLib {
     #[cfg_attr(not(any(target_os = "android", windows)), allow(dead_code))]
     handle: *mut c_void,
@@ -237,17 +237,17 @@ pub struct CoreLib {
     pub get_memory_size: unsafe extern "C" fn(c_uint) -> usize,
 }
 
-// SAFETY: as funções do core só são chamadas com o lock da sessão.
+// SAFETY: the core's functions are only called with the session lock held.
 unsafe impl Send for CoreLib {}
 
 #[cfg(target_os = "android")]
 impl CoreLib {
-    /// dlopen pelo nome (ex.: "libmgba_libretro.so"). O linker procura no
-    /// namespace do app, que inclui as libs do próprio APK.
+    /// dlopen by name (e.g. "libmgba_libretro.so"). The linker searches the
+    /// app's namespace, which includes the APK's own libs.
     pub fn open(name: &CStr) -> Result<CoreLib, String> {
         use crate::android::{RTLD_NOW, dlerror, dlopen, dlsym};
 
-        // SAFETY: nome válido terminado em zero.
+        // SAFETY: valid zero-terminated name.
         let handle = unsafe { dlopen(name.as_ptr(), RTLD_NOW) };
         if handle.is_null() {
             return Err(format!("dlopen({name:?}): {}", last_dl_error(unsafe { dlerror() })));
@@ -255,7 +255,7 @@ impl CoreLib {
 
         macro_rules! sym {
             ($name:literal) => {{
-                // SAFETY: handle válido; o símbolo tem a assinatura de libretro.h.
+                // SAFETY: valid handle; the symbol has the libretro.h signature.
                 let p = unsafe { dlsym(handle, concat!($name, "\0").as_ptr().cast()) };
                 if p.is_null() {
                     return Err(format!("símbolo ausente: {}", $name));
@@ -293,18 +293,19 @@ impl CoreLib {
         self.handle
     }
 
-    /// Entrega a JavaVM do processo a um core que usa JNI por conta própria.
-    /// O Play! cria a thread de emulação no `retro_init` e a prende na VM
-    /// (`Framework::CJavaVM::AttachCurrentThread`); sem a VM, a thread lê um
-    /// ponteiro nulo. No app do Play! a VM chega pelo JNI_OnLoad dele, que o
-    /// build libretro não tem. Core sem o símbolo não é tocado.
+    /// Hands the process's JavaVM to a core that uses JNI on its own.
+    /// Play! creates the emulation thread in `retro_init` and attaches it to the
+    /// VM (`Framework::CJavaVM::AttachCurrentThread`); without the VM, the thread
+    /// reads a null pointer. In the Play! app the VM arrives through its own
+    /// JNI_OnLoad, which the libretro build lacks. A core without the symbol is
+    /// left alone.
     pub fn give_java_vm(&self, vm: *mut c_void) {
         use crate::android::dlsym;
         if vm.is_null() {
             return;
         }
-        // SAFETY: handle válido; o símbolo é `void SetJavaVM(JavaVM*)` do
-        // framework do Play! (Framework/Android/JavaVM.h).
+        // SAFETY: valid handle; the symbol is `void SetJavaVM(JavaVM*)` from
+        // the Play! framework (Framework/Android/JavaVM.h).
         unsafe {
             let p = dlsym(self.handle, c"_ZN9Framework7CJavaVM9SetJavaVMEP7_JavaVM".as_ptr());
             if !p.is_null() {
@@ -314,11 +315,11 @@ impl CoreLib {
         }
     }
 
-    /// `retro_reset`, se o core exportar (é obrigatório na API, mas nem todo
-    /// core o implementa de verdade).
+    /// `retro_reset`, if the core exports it (it's mandatory in the API, but not
+    /// every core really implements it).
     pub fn cheat_fns(&self) -> Option<(CheatResetFn, CheatSetFn)> {
         use crate::android::dlsym;
-        // SAFETY: handle válido; as assinaturas são as da API libretro.
+        // SAFETY: valid handle; the signatures are the libretro API's.
         unsafe {
             let reset = dlsym(self.handle, c"retro_cheat_reset".as_ptr());
             let set = dlsym(self.handle, c"retro_cheat_set".as_ptr());
@@ -334,7 +335,7 @@ impl CoreLib {
 
     pub fn reset_fn(&self) -> Option<unsafe extern "C" fn()> {
         use crate::android::dlsym;
-        // SAFETY: handle válido; a assinatura é a da API libretro.
+        // SAFETY: valid handle; the signature is the libretro API's.
         unsafe {
             let p = dlsym(self.handle, c"retro_reset".as_ptr());
             (!p.is_null()).then(|| core::mem::transmute::<*mut c_void, unsafe extern "C" fn()>(p))
@@ -342,9 +343,9 @@ impl CoreLib {
     }
 }
 
-/// Windows: o core é uma DLL (ex.: `mgba_libretro.dll`), carregada pelo
-/// caminho com LoadLibraryExW. A DLL nunca é descarregada: o processo do core
-/// (`anyconsole-corehost.exe`) roda uma sessão e termina, como no Android.
+/// Windows: the core is a DLL (e.g. `mgba_libretro.dll`), loaded by path
+/// with LoadLibraryExW. The DLL is never unloaded: the core process
+/// (`anyconsole-corehost.exe`) runs one session and exits, as on Android.
 #[cfg(windows)]
 #[allow(clippy::missing_transmute_annotations)]
 impl CoreLib {
@@ -357,13 +358,13 @@ impl CoreLib {
             fn GetProcAddress(module: *mut c_void, name: *const c_char) -> *mut c_void;
             fn GetLastError() -> u32;
         }
-        // Procura as dependências da DLL na pasta dela, não na do executável.
+        // Looks for the DLL's dependencies in its own folder, not the executable's.
         const LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR: u32 = 0x100;
         const LOAD_LIBRARY_SEARCH_DEFAULT_DIRS: u32 = 0x1000;
 
         let abs = std::path::absolute(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let wide: Vec<u16> = abs.as_os_str().encode_wide().chain(Some(0)).collect();
-        // SAFETY: caminho absoluto terminado em zero.
+        // SAFETY: zero-terminated absolute path.
         let handle = unsafe {
             LoadLibraryExW(
                 wide.as_ptr(),
@@ -372,13 +373,13 @@ impl CoreLib {
             )
         };
         if handle.is_null() {
-            // SAFETY: sem argumentos.
+            // SAFETY: no arguments.
             return Err(format!("LoadLibraryExW({}): erro {}", abs.display(), unsafe { GetLastError() }));
         }
 
         macro_rules! sym {
             ($name:literal) => {{
-                // SAFETY: handle válido; o símbolo tem a assinatura de libretro.h.
+                // SAFETY: valid handle; the symbol has the libretro.h signature.
                 let p = unsafe { GetProcAddress(handle, concat!($name, "\0").as_ptr().cast()) };
                 if p.is_null() {
                     return Err(format!("símbolo ausente: {}", $name));
@@ -412,7 +413,7 @@ impl CoreLib {
         })
     }
 
-    /// HMODULE da DLL, pra procurar símbolos opcionais (ex.: `retro_reset`).
+    /// The DLL's HMODULE, for looking up optional symbols (e.g. `retro_reset`).
     pub fn handle(&self) -> *mut c_void {
         self.handle
     }
@@ -423,29 +424,29 @@ fn last_dl_error(msg: *const c_char) -> String {
     if msg.is_null() {
         "erro desconhecido".into()
     } else {
-        // SAFETY: dlerror devolve uma string C válida.
+        // SAFETY: dlerror returns a valid C string.
         unsafe { CStr::from_ptr(msg) }.to_string_lossy().into_owned()
     }
 }
 
-/// Converte um botão do RetroPad (RETRO_DEVICE_ID_JOYPAD_*) pro bit do
-/// AnyConsole (ICore.BUTTON_*).
+/// Converts a RetroPad button (RETRO_DEVICE_ID_JOYPAD_*) to the AnyConsole
+/// bit (ICore.BUTTON_*).
 ///
-/// O RetroPad segue o layout do SNES (B embaixo, A na direita, Y na esquerda,
-/// X em cima). O AnyConsole segue o Android (A embaixo, B na direita, X na
-/// esquerda, Y em cima). A conversão é por posição física, não por letra.
+/// The RetroPad follows the SNES layout (B at the bottom, A on the right, Y on
+/// the left, X on top). AnyConsole follows Android (A at the bottom, B on the
+/// right, X on the left, Y on top). The mapping is by physical position, not by letter.
 pub fn joypad_bit(id: c_uint) -> u32 {
     match id {
-        0 => 16,     // B (embaixo)   -> BUTTON_A
-        1 => 64,     // Y (esquerda)  -> BUTTON_X
+        0 => 16,     // B (bottom)    -> BUTTON_A
+        1 => 64,     // Y (left)      -> BUTTON_X
         2 => 32768,  // SELECT
         3 => 16384,  // START
         4 => 1,      // UP
         5 => 2,      // DOWN
         6 => 4,      // LEFT
         7 => 8,      // RIGHT
-        8 => 32,     // A (direita)   -> BUTTON_B
-        9 => 128,    // X (em cima)   -> BUTTON_Y
+        8 => 32,     // A (right)     -> BUTTON_B
+        9 => 128,    // X (top)       -> BUTTON_Y
         10 => 256,   // L
         11 => 512,   // R
         12 => 1024,  // L2
@@ -460,17 +461,17 @@ pub const DEVICE_INDEX_ANALOG_BUTTON: c_uint = 2;
 pub const DEVICE_ID_JOYPAD_L2: c_uint = 12;
 pub const DEVICE_ID_JOYPAD_R2: c_uint = 13;
 
-/// Resposta do `retro_input_state` pra um controle com os bits [buttons]
-/// (ICore.BUTTON_*) e os eixos [axes] (analógico esquerdo X/Y, direito X/Y,
-/// gatilhos L2/R2; o Y cresce pra baixo, como no libretro).
+/// `retro_input_state` answer for a controller with the bits [buttons]
+/// (ICore.BUTTON_*) and the axes [axes] (left stick X/Y, right stick X/Y,
+/// L2/R2 triggers; Y grows downwards, as in libretro).
 ///
-/// Botão analógico (`RETRO_DEVICE_INDEX_ANALOG_BUTTON`, os gatilhos do
-/// GameCube no Dolphin e do Dreamcast no Flycast): L2 e R2 pelo eixo; sem
-/// eixo, ou nos outros botões, cheio quando o bit está apertado, como o
-/// RetroArch faz com controle digital (e com o controle na tela).
+/// Analog button (`RETRO_DEVICE_INDEX_ANALOG_BUTTON`, the GameCube triggers
+/// in Dolphin and the Dreamcast ones in Flycast): L2 and R2 from the axis; with
+/// no axis, or for the other buttons, full when the bit is pressed, as
+/// RetroArch does with a digital controller (and with the on-screen controller).
 pub fn input_value(buttons: u32, axes: &[f32; 6], device: c_uint, index: c_uint, id: c_uint) -> i16 {
     let full = |v: f32| (v.clamp(-1.0, 1.0) * 32767.0) as i16;
-    // Dispositivos podem vir com subclasse (RETRO_DEVICE_SUBCLASS): a base é o byte baixo.
+    // Devices may come with a subclass (RETRO_DEVICE_SUBCLASS): the base is the low byte.
     match device & 0xFF {
         DEVICE_JOYPAD if id == DEVICE_ID_JOYPAD_MASK => {
             (0..16).filter(|&i| buttons & joypad_bit(i) != 0).fold(0i16, |m, i| m | (1 << i))
@@ -499,8 +500,8 @@ pub fn input_value(buttons: u32, axes: &[f32; 6], device: c_uint, index: c_uint,
     }
 }
 
-/// O dedo na tela, já no frame do jogo: x e y de 0 a 1, se caiu dentro da
-/// imagem e se está encostado.
+/// The finger on the screen, already mapped to the game frame: x and y from 0
+/// to 1, whether it landed inside the image and whether it is touching.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Aim {
     pub x: f32,
@@ -509,10 +510,10 @@ pub struct Aim {
     pub down: bool,
 }
 
-/// Ponteiro (Wii, tela de toque) e pistola: o dedo aponta, encostar na
-/// imagem atira e encostar fora dela recarrega (como no RetroArch no
-/// celular). Coordenadas de -0x7FFF a 0x7FFF; fora da imagem, -0x8000. Os
-/// botões extras da pistola vêm do controle (A, B, Y, Start, Select, direcional).
+/// Pointer (Wii, touch screen) and light gun: the finger aims, touching the
+/// image fires and touching outside it reloads (as in RetroArch on the
+/// phone). Coordinates from -0x7FFF to 0x7FFF; outside the image, -0x8000. The
+/// gun's extra buttons come from the controller (A, B, Y, Start, Select, D-pad).
 pub fn pointer_value(buttons: u32, aim: Option<Aim>, device: c_uint, index: c_uint, id: c_uint) -> i16 {
     let coord = |f: f32| ((f * 2.0 - 1.0).clamp(-1.0, 1.0) * 32767.0) as i16;
     let pad = |joypad_id: c_uint| (buttons & joypad_bit(joypad_id) != 0) as i16;
@@ -568,10 +569,10 @@ mod tests {
         assert_eq!(pointer_value(0, out, DEVICE_LIGHTGUN, 0, DEVICE_ID_LIGHTGUN_RELOAD), 1);
         assert_eq!(pointer_value(0, out, DEVICE_LIGHTGUN, 0, DEVICE_ID_LIGHTGUN_TRIGGER), 0);
         assert_eq!(pointer_value(0, out, DEVICE_POINTER, 0, DEVICE_ID_POINTER_X), -0x8000);
-        // Sem dedo nem imagem: fora da tela, nada apertado.
+        // No finger and no image: offscreen, nothing pressed.
         assert_eq!(pointer_value(0, None, DEVICE_LIGHTGUN, 0, DEVICE_ID_LIGHTGUN_IS_OFFSCREEN), 1);
         assert_eq!(pointer_value(0, None, DEVICE_POINTER, 0, DEVICE_ID_POINTER_PRESSED), 0);
-        // Start da pistola vem do controle.
+        // The gun's Start comes from the controller.
         assert_eq!(pointer_value(joypad_bit(3), None, DEVICE_LIGHTGUN, 0, DEVICE_ID_LIGHTGUN_START), 1);
     }
 
@@ -607,17 +608,17 @@ mod tests {
     fn input_value_reads_sticks_and_analog_triggers() {
         let axes = [0.5, -1.0, 0.0, 0.25, 0.0, 0.75];
         let l2 = 1024; // ICore.BUTTON_L2
-        let a = 16; // ICore.BUTTON_A, o B do RetroPad
+        let a = 16; // ICore.BUTTON_A, the RetroPad's B
         assert_eq!(input_value(0, &axes, DEVICE_ANALOG, DEVICE_INDEX_ANALOG_LEFT, DEVICE_ID_ANALOG_X), 16383);
         assert_eq!(input_value(0, &axes, DEVICE_ANALOG, DEVICE_INDEX_ANALOG_LEFT, DEVICE_ID_ANALOG_Y), -32767);
         assert_eq!(input_value(0, &axes, DEVICE_ANALOG, DEVICE_INDEX_ANALOG_RIGHT, DEVICE_ID_ANALOG_Y), 8191);
-        // R2 pelo eixo; L2 sem eixo vale o bit (controle digital, toque).
+        // R2 from the axis; L2 with no axis uses the bit (digital controller, touch).
         assert_eq!(input_value(0, &axes, DEVICE_ANALOG, DEVICE_INDEX_ANALOG_BUTTON, DEVICE_ID_JOYPAD_R2), 24575);
         assert_eq!(input_value(0, &axes, DEVICE_ANALOG, DEVICE_INDEX_ANALOG_BUTTON, DEVICE_ID_JOYPAD_L2), 0);
         assert_eq!(input_value(l2, &axes, DEVICE_ANALOG, DEVICE_INDEX_ANALOG_BUTTON, DEVICE_ID_JOYPAD_L2), i16::MAX);
         assert_eq!(input_value(a, &axes, DEVICE_ANALOG, DEVICE_INDEX_ANALOG_BUTTON, 0), i16::MAX);
         assert_eq!(input_value(a | l2, &axes, DEVICE_JOYPAD, 0, DEVICE_ID_JOYPAD_MASK), 1 | (1 << 12));
-        // Subclasse de dispositivo: vale o byte baixo.
+        // Device subclass: the low byte is what counts.
         assert_eq!(input_value(a, &axes, DEVICE_JOYPAD | 0x100, 0, 0), 1);
     }
 }

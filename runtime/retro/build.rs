@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 fn main() {
     println!("cargo::rerun-if-changed=csrc/log.c");
-    // O shim de log entra em todos os alvos: o env.rs serve ao host do
-    // Android e ao corehost do Windows (no MSVC, o cc acha o cl.exe sozinho).
+    // The log shim goes into every target: env.rs serves the Android host
+    // and the Windows corehost (on MSVC, cc finds cl.exe on its own).
     cc::Build::new().file("csrc/log.c").opt_level(2).compile("anyconsole_retro_log");
 
-    // RetroAchievements (rcheevos, em rcheevos/) só no host do Android.
+    // RetroAchievements (rcheevos, in rcheevos/) only on the Android host.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
         println!("cargo::rerun-if-changed=csrc/cheevos.c");
         println!("cargo::rerun-if-changed=rcheevos");

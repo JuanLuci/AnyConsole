@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
-//! Saída de áudio por AAudio, no próprio processo do core.
+//! Audio output through AAudio, in the core's own process.
 //!
-//! O AAudio puxa as amostras por callback (é o modo que ganha o caminho rápido
-//! do mixer, com bursts de poucos milissegundos). A emulação empurra cada
-//! frame numa fila e espera quando a fila passa do alvo: é isso que dá o ritmo
-//! da emulação (sincronia pelo áudio).
+//! AAudio pulls the samples through a callback (that's the mode that gets the
+//! mixer's fast path, with bursts of a few milliseconds). The emulation pushes
+//! each frame into a queue and waits when the queue goes past the target: that
+//! is what sets the emulation pace (audio sync).
 
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
@@ -14,12 +14,12 @@ use crate::android::*;
 use crate::resample::Resampler;
 use crate::ring::Ring;
 
-/// Estado dividido com o callback (thread de tempo real do AAudio).
+/// State shared with the callback (AAudio's real-time thread).
 struct Shared {
     ring: Ring,
-    /// Dispositivo de saída mudou ou sumiu (fone, Bluetooth): reabrir.
+    /// Output device changed or went away (headphones, Bluetooth): reopen.
     disconnected: AtomicBool,
-    /// Callbacks que acharam a fila vazia (estalo audível).
+    /// Callbacks that found the queue empty (audible pop).
     underruns: AtomicU32,
 }
 
@@ -28,18 +28,18 @@ pub struct Audio {
     started: bool,
     core_rate: f64,
     fps: f64,
-    /// Só existe quando a taxa do core difere da do aparelho.
+    /// Only exists when the core's rate differs from the device's.
     resampler: Option<Resampler>,
-    /// Quantas amostras deixar na fila antes de rodar o próximo frame.
+    /// How many samples to leave in the queue before running the next frame.
     target: usize,
-    /// Box: o callback guarda o endereço, que precisa ficar fixo.
+    /// Box: the callback keeps the address, which must stay fixed.
     shared: Box<Shared>,
 }
 
-// SAFETY: AAudioStream pode ser usado de qualquer thread; o host serializa com Mutex.
+// SAFETY: AAudioStream can be used from any thread; the host serializes with a Mutex.
 unsafe impl Send for Audio {}
 
-/// Tempo máximo que a emulação espera a fila esvaziar (stream travado ou parado).
+/// Longest the emulation waits for the queue to drain (stream stuck or stopped).
 const WAIT_LIMIT: Duration = Duration::from_millis(100);
 
 unsafe extern "C" fn data_callback(
@@ -48,8 +48,8 @@ unsafe extern "C" fn data_callback(
     data: *mut c_void,
     frames: i32,
 ) -> i32 {
-    // SAFETY: `user` é o Shared do Audio dono do stream, vivo até o close;
-    // `data` tem `frames` frames estéreo de i16.
+    // SAFETY: `user` is the Shared of the Audio that owns the stream, alive until
+    // close; `data` holds `frames` stereo i16 frames.
     let (shared, out) = unsafe {
         (&*(user as *const Shared), core::slice::from_raw_parts_mut(data as *mut i16, frames.max(0) as usize * 2))
     };
@@ -62,19 +62,19 @@ unsafe extern "C" fn data_callback(
 }
 
 unsafe extern "C" fn error_callback(_stream: *mut AAudioStream, user: *mut c_void, _error: i32) {
-    // SAFETY: idem. Não pode fechar o stream aqui; a emulação reabre.
+    // SAFETY: same as above. Can't close the stream here; the emulation reopens it.
     unsafe { &*(user as *const Shared) }.disconnected.store(true, Release);
 }
 
 impl Audio {
-    /// Abre um stream estéreo de 16 bits na taxa nativa do aparelho (a única
-    /// que o caminho de baixa latência aceita) e converte a taxa do core.
+    /// Opens a 16-bit stereo stream at the device's native rate (the only one
+    /// the low-latency path accepts) and converts the core's rate.
     pub fn open(core_rate: f64, fps: f64) -> Option<Audio> {
         if core_rate <= 0.0 {
             return None;
         }
         let fps = if fps > 1.0 { fps } else { 60.0 };
-        // Fila pra ~4 frames de vídeo a 48 kHz (sobra pra taxas maiores).
+        // Queue for ~4 video frames at 48 kHz (room to spare for higher rates).
         let capacity = ((192_000.0 / fps) as usize * 2).max(8192);
         let shared = Box::new(Shared {
             ring: Ring::new(capacity),
@@ -94,8 +94,8 @@ impl Audio {
     }
 
     fn open_stream(&mut self) -> bool {
-        // SAFETY: builder e stream são criados, checados e liberados aqui; o
-        // ponteiro pro Shared vive até Drop, que fecha o stream antes.
+        // SAFETY: builder and stream are created, checked and released here; the
+        // pointer to Shared lives until Drop, which closes the stream first.
         unsafe {
             let mut builder = core::ptr::null_mut();
             if AAudio_createStreamBuilder(&mut builder) != AAUDIO_OK {
@@ -118,8 +118,8 @@ impl Audio {
 
             let rate = AAudioStream_getSampleRate(stream);
             let burst = AAudioStream_getFramesPerBurst(stream).max(1);
-            // Buffer do AAudio no mínimo seguro (2 bursts); a folga fica na
-            // nossa fila, que a emulação mantém em ~1 frame de vídeo.
+            // AAudio buffer at the safe minimum (2 bursts); the slack lives in
+            // our queue, which the emulation keeps at ~1 video frame.
             let buffer = AAudioStream_setBufferSizeInFrames(stream, burst * 2);
             let per_frame = (rate as f64 / self.fps).ceil() as usize;
             self.target = ((per_frame + burst as usize * 2) * 2).min(self.shared.ring.capacity() / 2);
@@ -141,7 +141,7 @@ impl Audio {
 
     fn close_stream(&mut self) {
         if !self.stream.is_null() {
-            // SAFETY: stream aberto em open_stream; close espera o callback terminar.
+            // SAFETY: stream opened in open_stream; close waits for the callback to finish.
             unsafe { AAudioStream_close(self.stream) };
             self.stream = core::ptr::null_mut();
         }
@@ -149,7 +149,7 @@ impl Audio {
 
     pub fn start(&mut self) {
         if !self.started && !self.stream.is_null() {
-            // SAFETY: stream válido.
+            // SAFETY: valid stream.
             unsafe { AAudioStream_requestStart(self.stream) };
             self.started = true;
         }
@@ -157,7 +157,7 @@ impl Audio {
 
     pub fn pause(&mut self) {
         if self.started && !self.stream.is_null() {
-            // SAFETY: idem.
+            // SAFETY: same as above.
             unsafe { AAudioStream_requestPause(self.stream) };
             self.started = false;
             let underruns = self.shared.underruns.swap(0, Relaxed);
@@ -167,8 +167,8 @@ impl Audio {
         }
     }
 
-    /// Enfileira amostras intercaladas (L, R, L, R...) e espera a fila
-    /// baixar até o alvo. Essa espera é o que segura a emulação no ritmo.
+    /// Queues interleaved samples (L, R, L, R...) and waits for the queue to
+    /// drop to the target. That wait is what holds the emulation to its pace.
     pub fn write(&mut self, samples: &[i16]) {
         if self.shared.disconnected.load(Acquire) {
             log(LOG_INFO, "saída de áudio mudou, reabrindo o stream");
@@ -192,7 +192,7 @@ impl Audio {
                 return;
             }
             if Instant::now() > deadline {
-                return; // stream parado: descarta em vez de travar a emulação
+                return; // stream stopped: drop instead of stalling the emulation
             }
             std::thread::sleep(Duration::from_micros(500));
         }

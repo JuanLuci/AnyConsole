@@ -1,21 +1,21 @@
 // SPDX-License-Identifier: MIT
-//! Renderização por hardware no Android: EGL + GLES 3 (aqui) ou Vulkan
-//! (`hwvk.rs`), conforme o tipo que o core pede no SET_HW_RENDER.
+//! Hardware rendering on Android: EGL + GLES 3 (here) or Vulkan
+//! (`hwvk.rs`), depending on the type the core asks for in SET_HW_RENDER.
 //!
-//! O core pede GLES (2, 3 ou 3.x) com SET_HW_RENDER no retro_load_game; a
-//! thread de emulação cria o contexto EGL antes do primeiro frame e o mantém
-//! ativo até o fim (o retro_run só roda nela). Sem Surface, o contexto fica
-//! num pbuffer 1x1; com Surface, numa superfície EGL da janela. Uma sessão
-//! assim nunca usa o ANativeWindow_lock do software (`video.rs`): a mesma
-//! janela não aceita os dois produtores.
+//! The core asks for GLES (2, 3 or 3.x) with SET_HW_RENDER in retro_load_game;
+//! the emulation thread creates the EGL context before the first frame and keeps
+//! it current until the end (retro_run only runs on it). Without a Surface, the
+//! context sits on a 1x1 pbuffer; with a Surface, on an EGL window surface. Such
+//! a session never uses the software ANativeWindow_lock (`video.rs`): the same
+//! window doesn't accept both producers.
 //!
-//! O core desenha num FBO do tamanho máximo dele. Depois do retro_run, a
-//! textura do FBO vai pra tela com um shader, mantendo a proporção (tarjas
-//! pretas, como no software), e eglSwapBuffers. Na captura (ImageReader do
-//! harness) o buffer da janela tem o tamanho do frame e não há tarjas.
+//! The core draws into an FBO of its maximum size. After retro_run, the FBO
+//! texture goes to the screen through a shader, keeping the aspect ratio (black
+//! bars, as in software), and eglSwapBuffers. In capture (the harness's
+//! ImageReader) the window buffer has the frame's size and there are no bars.
 //!
-//! save state e load state vêm de threads do binder, sem o contexto: cores
-//! que mexem em GL no retro_serialize não vão gostar (os comuns não mexem).
+//! save state and load state come from binder threads, without the context:
+//! cores that touch GL in retro_serialize won't like it (the common ones don't).
 
 use core::ffi::{CStr, c_char, c_void};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::*};
@@ -28,12 +28,12 @@ use crate::hwvk::{self, VkHw};
 use crate::retro::*;
 use crate::video::Window;
 
-/// Pedido aceito no SET_HW_RENDER, esperando o fim do retro_load_game.
+/// Request accepted in SET_HW_RENDER, waiting for retro_load_game to finish.
 static PENDING: Mutex<Option<HwRenderCallback>> = Mutex::new(None);
-/// FBO do core, lido sem lock pelo get_current_framebuffer.
+/// The core's FBO, read without a lock by get_current_framebuffer.
 static FBO: AtomicU32 = AtomicU32::new(0);
-/// Tamanho do último frame entregue com RETRO_HW_FRAME_BUFFER_VALID
-/// (largura << 32 | altura), ainda não apresentado; 0 = nenhum.
+/// Size of the last frame delivered with RETRO_HW_FRAME_BUFFER_VALID
+/// (width << 32 | height), not yet presented; 0 = none.
 static FRAME: AtomicU64 = AtomicU64::new(0);
 static WARNED_SURFACE: AtomicBool = AtomicBool::new(false);
 
@@ -41,8 +41,8 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// O que o host registra no `env`: GLES 3 como preferido (aceita 2 e 3.x
-/// também) e Vulkan pra quem pedir (ver `hwvk.rs`).
+/// What the host registers in `env`: GLES 3 as preferred (accepts 2 and 3.x
+/// too) and Vulkan for whoever asks (see `hwvk.rs`).
 pub fn hook() -> HwHook {
     HwHook {
         preferred: HW_CONTEXT_OPENGLES3,
@@ -55,7 +55,7 @@ pub fn hook() -> HwHook {
     }
 }
 
-/// Início de um load: esquece pedido e negociação de um load anterior.
+/// Start of a load: forgets the request and negotiation of a previous load.
 pub fn reset() {
     lock(&PENDING).take();
     hwvk::reset_negotiation();
@@ -86,12 +86,12 @@ fn request(cb: &mut HwRenderCallback) -> bool {
     true
 }
 
-/// O pedido do SET_HW_RENDER, se houve (e esquece ele).
+/// The SET_HW_RENDER request, if there was one (and forgets it).
 pub fn take_pending() -> Option<HwRenderCallback> {
     lock(&PENDING).take()
 }
 
-/// video_refresh com RETRO_HW_FRAME_BUFFER_VALID: o frame está no FBO.
+/// video_refresh with RETRO_HW_FRAME_BUFFER_VALID: the frame is in the FBO.
 pub fn frame_ready(width: u32, height: u32) {
     FRAME.store((width as u64) << 32 | height as u64, Release);
 }
@@ -109,15 +109,15 @@ unsafe extern "C" fn proc_address(sym: *const c_char) -> ProcAddressFn {
     if sym.is_null() {
         return None;
     }
-    // SAFETY: nome terminado em zero vindo do core; ponteiro de função ou NULL.
+    // SAFETY: zero-terminated name from the core; function pointer or NULL.
     unsafe { core::mem::transmute::<*const c_void, ProcAddressFn>(gl_proc(CStr::from_ptr(sym))) }
 }
 
-/// eglGetProcAddress e, se ele não achar (função do núcleo do GLES em EGL
-/// antigo), a libGLESv3.so.
+/// eglGetProcAddress and, if it doesn't find it (a GLES core function on old
+/// EGL), libGLESv3.so.
 fn gl_proc(name: &CStr) -> *const c_void {
     static GLES: OnceLock<usize> = OnceLock::new();
-    // SAFETY: nomes terminados em zero.
+    // SAFETY: zero-terminated names.
     unsafe {
         let p = eglGetProcAddress(name.as_ptr());
         if !p.is_null() {
@@ -138,9 +138,9 @@ void main() {
 }
 ";
 
-// u_fx: (efeito, largura e altura da textura em texels). Efeito 1: scanline
-// (escurece as bordas de cima e de baixo de cada linha do jogo); 2: LCD
-// (também as dos lados). highp: a posição em texels passa de mil.
+// u_fx: (effect, texture width and height in texels). Effect 1: scanline
+// (darkens the top and bottom edges of each game line); 2: LCD (the side
+// edges too). highp: the position in texels goes past a thousand.
 const FRAGMENT: &CStr = c"#version 300 es
 precision highp float;
 uniform sampler2D u_tex;
@@ -159,24 +159,24 @@ void main() {
 }
 ";
 
-/// Superfície EGL da janela atual.
+/// EGL surface of the current window.
 struct WindowSurface {
     native: *mut ANativeWindow,
     surface: EGLSurface,
-    /// Tamanho pedido ao buffer da janela (só na captura; 0x0 = o da Surface).
+    /// Size requested for the window buffer (capture only; 0x0 = the Surface's).
     geometry: (u32, u32),
 }
 
-/// Renderização por hardware da sessão: GLES (aqui) ou Vulkan (`hwvk.rs`),
-/// conforme o core pediu. Vive na thread de emulação.
+/// The session's hardware rendering: GLES (here) or Vulkan (`hwvk.rs`),
+/// as the core asked. Lives on the emulation thread.
 pub enum Hw {
     Gles(Box<Gles>),
     Vulkan(Box<VkHw>),
 }
 
 impl Hw {
-    /// Cria o contexto do tipo pedido no SET_HW_RENDER e chama o
-    /// context_reset do core. Na thread de emulação, com o lock da sessão.
+    /// Creates a context of the type requested in SET_HW_RENDER and calls the
+    /// core's context_reset. On the emulation thread, with the session lock.
     pub fn new(cb: HwRenderCallback, max_w: u32, max_h: u32) -> Result<Hw, String> {
         if cb.context_type == HW_CONTEXT_VULKAN {
             VkHw::new(cb).map(|v| Hw::Vulkan(Box::new(v)))
@@ -185,12 +185,12 @@ impl Hw {
         }
     }
 
-    /// "Vulkan" ou "GLES", pro log.
+    /// "Vulkan" or "GLES", for the log.
     pub fn api(cb: &HwRenderCallback) -> &'static str {
         if cb.context_type == HW_CONTEXT_VULKAN { "Vulkan" } else { "GLES" }
     }
 
-    /// Larga a superfície da janela (Surface sumiu ou trocou).
+    /// Lets go of the window surface (the Surface went away or changed).
     pub fn drop_window(&mut self) {
         match self {
             Hw::Gles(g) => g.drop_window(),
@@ -198,8 +198,8 @@ impl Hw {
         }
     }
 
-    /// Depois do retro_run: se saiu frame novo, desenha na janela.
-    /// `window` é a da sessão, com o lock dela seguro pelo chamador.
+    /// After retro_run: if a new frame came out, draws it on the window.
+    /// `window` is the session's, with its lock held by the caller.
     pub fn present(&mut self, window: Option<&Window>, view: crate::options::View) {
         let Some(frame) = take_frame() else { return };
         match self {
@@ -208,7 +208,7 @@ impl Hw {
         }
     }
 
-    /// context_destroy do core. Vem antes do retro_unload_game.
+    /// The core's context_destroy. Comes before retro_unload_game.
     pub fn context_destroy(&self) {
         match self {
             Hw::Gles(g) => g.context_destroy(),
@@ -216,7 +216,7 @@ impl Hw {
         }
     }
 
-    /// Fim da sessão.
+    /// End of the session.
     pub fn destroy(self) {
         match self {
             Hw::Gles(g) => g.destroy(),
@@ -225,7 +225,7 @@ impl Hw {
     }
 }
 
-/// Contexto EGL da sessão. Vive na thread de emulação.
+/// The session's EGL context. Lives on the emulation thread.
 pub struct Gles {
     cb: HwRenderCallback,
     display: EGLDisplay,
@@ -244,10 +244,11 @@ pub struct Gles {
 }
 
 impl Gles {
-    /// Cria o contexto (num pbuffer 1x1), o FBO e o shader da tela, e chama
-    /// o context_reset do core. Na thread de emulação, com o lock da sessão.
+    /// Creates the context (on a 1x1 pbuffer), the FBO and the screen shader,
+    /// and calls the core's context_reset. On the emulation thread, with the
+    /// session lock.
     pub fn new(cb: HwRenderCallback, max_w: u32, max_h: u32) -> Result<Gles, String> {
-        // SAFETY: EGL/GL na ordem da especificação; erros checados.
+        // SAFETY: EGL/GL in specification order; errors checked.
         unsafe {
             let display = eglGetDisplay(core::ptr::null_mut());
             if display.is_null() || eglInitialize(display, core::ptr::null_mut(), core::ptr::null_mut()) == 0 {
@@ -314,10 +315,11 @@ impl Gles {
         }
     }
 
-    /// Larga a superfície da janela (Surface sumiu ou trocou) e volta pro pbuffer.
+    /// Lets go of the window surface (the Surface went away or changed) and goes
+    /// back to the pbuffer.
     pub fn drop_window(&mut self) {
         if let Some(ws) = self.window.take() {
-            // SAFETY: superfície criada em `ensure_surface`; o pbuffer é deste contexto.
+            // SAFETY: surface created in `ensure_surface`; the pbuffer belongs to this context.
             unsafe {
                 eglMakeCurrent(self.display, self.pbuffer, self.pbuffer, self.context);
                 eglDestroySurface(self.display, ws.surface);
@@ -325,8 +327,8 @@ impl Gles {
         }
     }
 
-    /// Deixa ativa uma superfície EGL da janela `win`, com o buffer do
-    /// tamanho do frame na captura. Recria se a janela ou o tamanho mudou.
+    /// Makes an EGL surface of window `win` current, with the buffer at the
+    /// frame's size in capture. Recreates it if the window or the size changed.
     fn ensure_surface(&mut self, win: &Window, w: u32, h: u32) -> bool {
         let native = win.native();
         let geometry = if win.capture() { (w, h) } else { (0, 0) };
@@ -334,10 +336,10 @@ impl Gles {
             return true;
         }
         self.drop_window();
-        // SAFETY: janela viva (o chamador segura o lock dela); sem superfície
-        // EGL nela agora, então dá pra mudar a geometria.
+        // SAFETY: window alive (the caller holds its lock); no EGL surface on it
+        // right now, so the geometry can be changed.
         unsafe {
-            // 0x0 volta ao tamanho da Surface; o formato é o da config do EGL.
+            // 0x0 goes back to the Surface's size; the format is the EGL config's.
             ANativeWindow_setBuffersGeometry(native, geometry.0 as i32, geometry.1 as i32, self.visual);
             let attribs = [EGL_NONE];
             let surface = eglCreateWindowSurface(self.display, self.config, native, attribs.as_ptr());
@@ -352,12 +354,12 @@ impl Gles {
                 }
                 return false;
             }
-            // Na tela, intervalo 0: o eglSwapBuffers não espera a tela pegar o
-            // frame anterior (com 1, no LRPS2, essa espera levava ~1/4 do tempo
-            // da thread que desenha e emula). Um frame ainda não mostrado é
-            // trocado pelo novo; quem dita o ritmo é o áudio.
-            // Na captura fica o padrão (1): o ImageReader conta um frame por
-            // imagem e não pode perder nenhum.
+            // On screen, interval 0: eglSwapBuffers doesn't wait for the screen to
+            // take the previous frame (with 1, on LRPS2, that wait took ~1/4 of the
+            // time of the thread that draws and emulates). A frame not yet shown is
+            // replaced by the new one; the audio sets the pace.
+            // In capture the default (1) stays: the ImageReader counts one frame
+            // per image and must not lose any.
             if !win.capture() {
                 eglSwapInterval(self.display, 0);
             }
@@ -366,7 +368,7 @@ impl Gles {
         true
     }
 
-    /// Desenha o frame novo (`w` x `h` no FBO) na janela e troca o buffer.
+    /// Draws the new frame (`w` x `h` in the FBO) on the window and swaps the buffer.
     fn present(&mut self, (w, h): (u32, u32), window: Option<&Window>, view: crate::options::View) {
         let Some(win) = window else { return };
         let (w, h) = (w.min(self.fbo.width), h.min(self.fbo.height));
@@ -375,7 +377,7 @@ impl Gles {
         }
         let Some(ws) = self.window.as_ref() else { return };
         let (gl, draw) = (&self.gl, &self.draw);
-        // SAFETY: contexto ativo com a superfície da janela (ensure_surface).
+        // SAFETY: context current with the window surface (ensure_surface).
         unsafe {
             let (mut sw, mut sh) = (0, 0);
             eglQuerySurface(self.display, ws.surface, EGL_WIDTH, &mut sw);
@@ -387,12 +389,12 @@ impl Gles {
             if !win.capture() {
                 crate::video::note_viewport((x, y, vw, vh), (sw, sh), (w, h), (cx, cy, cw, ch));
             }
-            // O viewport do GL conta de baixo.
+            // The GL viewport counts from the bottom.
             let y = sh as i32 - y - vh;
 
-            // O estado é do core, e ele lembra o que deixou ligado (o LRPS2
-            // não religa o VAO dele se acha que continua ali): guarda tudo
-            // que o desenho muda e devolve depois.
+            // The state belongs to the core, and it remembers what it left on
+            // (LRPS2 doesn't rebind its VAO if it thinks it's still there): save
+            // everything the drawing changes and give it back afterwards.
             let saved = CoreState::save(gl, draw);
             (gl.bind_framebuffer)(gl::FRAMEBUFFER, 0);
             for cap in CoreState::CAPS {
@@ -404,9 +406,9 @@ impl Gles {
             (gl.clear)(gl::COLOR_BUFFER_BIT);
             (gl.viewport)(x, y, vw, vh);
 
-            // O frame ocupa o canto (0,0)-(w,h) da textura. bottom_left_origin:
-            // a linha 0 é a de baixo, como na tela; senão, vira.
-            // Com zoom, só o recorte (cx, cy, cw, ch), contado de cima no frame.
+            // The frame takes the (0,0)-(w,h) corner of the texture. bottom_left_origin:
+            // row 0 is the bottom one, as on screen; otherwise, flip.
+            // With zoom, only the crop (cx, cy, cw, ch), counted from the top of the frame.
             let (fw, fh) = (self.fbo.width as f32, self.fbo.height as f32);
             let (u0, du) = (cx as f32 / fw, cw as f32 / fw);
             let (v0, dv) = if self.cb.bottom_left_origin {
@@ -436,21 +438,21 @@ impl Gles {
         }
     }
 
-    /// Chama o context_destroy do core (contexto ativo). Vem antes do
-    /// retro_unload_game, como no RetroArch: o SwanStation, por exemplo, volta
-    /// pro renderizador por software aqui e conta com o jogo ainda carregado.
+    /// Calls the core's context_destroy (context current). Comes before
+    /// retro_unload_game, as in RetroArch: SwanStation, for example, falls back
+    /// to its software renderer here and counts on the game still being loaded.
     pub fn context_destroy(&self) {
         if let Some(destroy) = self.cb.context_destroy {
-            // SAFETY: callback do core, com o contexto ativo nesta thread.
+            // SAFETY: core callback, with the context current on this thread.
             unsafe { destroy() };
         }
     }
 
-    /// Fim da sessão: apaga tudo e solta o contexto desta thread.
+    /// End of the session: deletes everything and releases this thread's context.
     pub fn destroy(mut self) {
         self.drop_window();
         FBO.store(0, Relaxed);
-        // SAFETY: objetos criados em `new`, com o contexto ativo.
+        // SAFETY: objects created in `new`, with the context current.
         unsafe {
             (self.draw.delete_vertex_arrays)(1, &self.vao);
             (self.draw.delete_program)(self.program);
@@ -463,21 +465,21 @@ impl Gles {
     }
 }
 
-/// O estado GL do core que o [Gles::present] muda: volta igual depois do
-/// desenho, pro próximo retro_run achar tudo como deixou.
+/// The core's GL state that [Gles::present] changes: restored as it was after
+/// drawing, so the next retro_run finds everything as it left it.
 struct CoreState {
     draw_fbo: u32,
     read_fbo: u32,
     vao: u32,
     program: u32,
     active_texture: u32,
-    /// Textura 2D e sampler da unidade 0, a que o desenho usa.
+    /// 2D texture and sampler of unit 0, the one the drawing uses.
     texture0: u32,
     sampler0: u32,
     viewport: [i32; 4],
     color_mask: [u8; 4],
     clear_color: [f32; 4],
-    /// Quais de [CoreState::CAPS] estavam ligados (o desenho desliga todos).
+    /// Which of [CoreState::CAPS] were enabled (the drawing disables them all).
     enabled: [bool; 5],
 }
 
@@ -485,9 +487,9 @@ impl CoreState {
     const CAPS: [u32; 5] = [gl::SCISSOR_TEST, gl::BLEND, gl::DEPTH_TEST, gl::STENCIL_TEST, gl::CULL_FACE];
 
     /// # Safety
-    /// Contexto do core ativo nesta thread.
+    /// The core's context current on this thread.
     unsafe fn save(gl: &Gl, draw: &GlDraw) -> CoreState {
-        // SAFETY: só consultas, no contexto ativo (garantido por quem chama).
+        // SAFETY: queries only, on the current context (guaranteed by the caller).
         unsafe {
             let int = |name| {
                 let mut v = 0;
@@ -521,9 +523,9 @@ impl CoreState {
     }
 
     /// # Safety
-    /// O mesmo contexto do [CoreState::save].
+    /// The same context as [CoreState::save].
     unsafe fn restore(&self, gl: &Gl, draw: &GlDraw) {
-        // SAFETY: objetos do core, que continuam vivos (garantido por quem chama).
+        // SAFETY: the core's objects, still alive (guaranteed by the caller).
         unsafe {
             (gl.bind_framebuffer)(gl::DRAW_FRAMEBUFFER, self.draw_fbo);
             (gl.bind_framebuffer)(gl::READ_FRAMEBUFFER, self.read_fbo);
@@ -548,12 +550,12 @@ impl CoreState {
     }
 }
 
-/// Config RGB8 que serve a janela e o pbuffer com GLES 3. Prefere sem alfa e
-/// com o formato RGBX_8888: o ImageReader da captura é RGBX e recusa buffer
-/// de outro formato.
+/// RGB8 config that serves the window and the pbuffer with GLES 3. Prefers no
+/// alpha and the RGBX_8888 format: the capture's ImageReader is RGBX and refuses
+/// buffers in any other format.
 ///
 /// # Safety
-/// `display` inicializado.
+/// `display` initialized.
 unsafe fn choose_config(display: EGLDisplay) -> Result<(EGLConfig, EGLint), String> {
     let attribs = [
         EGL_RENDERABLE_TYPE,
@@ -570,7 +572,7 @@ unsafe fn choose_config(display: EGLDisplay) -> Result<(EGLConfig, EGLint), Stri
     ];
     let mut configs = [core::ptr::null_mut(); 64];
     let mut count = 0;
-    // SAFETY: arrays do tamanho informado.
+    // SAFETY: arrays of the given size.
     unsafe {
         if eglChooseConfig(display, attribs.as_ptr(), configs.as_mut_ptr(), configs.len() as EGLint, &mut count) == 0
             || count <= 0
@@ -597,9 +599,9 @@ unsafe fn choose_config(display: EGLDisplay) -> Result<(EGLConfig, EGLint), Stri
 }
 
 /// # Safety
-/// Contexto ativo.
+/// Context current.
 unsafe fn link_program(draw: &GlDraw) -> Result<u32, String> {
-    // SAFETY: contexto ativo; fontes terminadas em zero.
+    // SAFETY: context current; zero-terminated sources.
     unsafe {
         let compile = |kind, src: &CStr| {
             let shader = (draw.create_shader)(kind);
