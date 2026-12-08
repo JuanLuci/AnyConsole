@@ -16,6 +16,7 @@ object Consoles {
         ConsoleInfo("gc", "GC", "GameCube"),
         ConsoleInfo("wii", "Wii", "Wii"),
         ConsoleInfo("wiiu", "Wii U", "Wii U"),
+        ConsoleInfo("switch", "NS", "Nintendo Switch"),
         ConsoleInfo("md", "MD", "Mega Drive"),
         ConsoleInfo("sms", "SMS", "Master System"),
         ConsoleInfo("gg", "GG", "Game Gear"),

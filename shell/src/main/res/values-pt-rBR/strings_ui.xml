@@ -60,6 +60,7 @@
     <string name="cores_title">Cores</string>
     <string name="cores_subtitle">Cada emulador é um app separado. O AnyConsole encontra os que estão instalados neste aparelho.</string>
     <string name="core_ready">Pronto</string>
+    <string name="core_external">Abre no app dele</string>
     <string name="core_version">Versão %1$s</string>
     <string name="core_any_extension">Qualquer arquivo</string>
     <string name="cores_about_title">O que é um core?</string>

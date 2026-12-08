@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.anyconsole.shell.CoreInfo
 import com.anyconsole.shell.CoreRegistry
+import com.anyconsole.shell.ExternalApps
 import com.anyconsole.shell.GameActivity
 import com.anyconsole.shell.game.SaveStates
 import com.anyconsole.shell.R
@@ -177,6 +178,16 @@ fun AppRoot(launchGame: String? = null, onLaunched: () -> Unit = {}) {
             return
         }
         library.markPlayed(game)
+        if (core.external) {
+            try {
+                context.startActivity(ExternalApps.intent(core, game.uri))
+            } catch (e: android.content.ActivityNotFoundException) {
+                toast.show(strCoreMissing)
+            } catch (e: SecurityException) {
+                toast.show(strCoreMissing)
+            }
+            return
+        }
         context.startActivity(GameActivity.intent(context, core, game.uri, game.extras, game.console, resume))
     }
 

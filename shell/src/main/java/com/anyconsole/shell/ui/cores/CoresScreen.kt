@@ -117,7 +117,11 @@ private fun CoreCard(core: CoreInfo, onRemove: (String) -> Unit) {
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.size(7.dp).background(c.success, CircleShape))
-                Text(stringResource(R.string.core_ready), style = AcTheme.type.caption, color = c.textSecondary)
+                Text(
+                    stringResource(if (core.external) R.string.core_external else R.string.core_ready),
+                    style = AcTheme.type.caption,
+                    color = c.textSecondary,
+                )
             }
         }
         Spacer(Modifier.height(14.dp))

@@ -11,6 +11,12 @@
         <intent>
             <action android:name="com.anyconsole.CORE" />
         </intent>
+        <!-- Apps externos que abrem o jogo por conta própria (ExternalApps):
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="content" android:mimeType="*/*" />
+        </intent>
+        <package android:name="dev.bananative.android" />
     </queries>
 
     <application

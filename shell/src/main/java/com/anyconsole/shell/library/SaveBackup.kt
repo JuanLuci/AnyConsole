@@ -112,7 +112,13 @@ object SaveBackup {
         resolver.openOutputStream(doc, "wt")?.use { write(context, it) } != null
     }.onFailure { Log.w(TAG, "Backup automático falhou", it) }.getOrDefault(false)
 
-    /** Os plugins de core instalados (os cores baixados ficam em `saves/` do app). */
+    /**
+     * Os plugins de core instalados (os cores baixados ficam em `saves/` do
+     * app). Apps externos não: os saves deles são deles.
+     */
     private fun plugins(context: Context): List<String> =
-        CoreRegistry.query(context).filter { it.runtimeId == null && it.packageName != context.packageName }.map { it.packageName }.distinct()
+        CoreRegistry.query(context)
+            .filter { it.runtimeId == null && !it.external && it.packageName != context.packageName }
+            .map { it.packageName }
+            .distinct()
 }

@@ -15,6 +15,21 @@ Por isso dá pra trocar, acrescentar e escrever cores sem mexer no app.
 | Versão do GitHub | Sim | Sim (baixa do catálogo) |
 | Quem pode fazer | Qualquer pessoa, com qualquer assinatura | Por enquanto só o catálogo oficial |
 
+### E um terceiro: app externo (lançador)
+
+Alguns consoles a gente não roda, mas outro app roda e aceita receber o jogo
+de um frontend. Para esses, o AnyConsole só lança o app de fora, como o
+ES-DE e o Daijisho fazem
+([`ExternalApps`](../shell/src/main/java/com/anyconsole/shell/ExternalApps.kt)).
+O app aparece em Cores como "Abre no app dele", e os jogos dele entram na
+biblioteca normalmente. Ao jogar, o jogo roda na tela do outro app: sem o
+menu do jogo, sem save states e sem o controle na tela do AnyConsole. Os
+saves também ficam com ele e não entram no backup.
+
+
+
+
+
 ### Por que a versão da Play Store só aceita plugin APK
 
 A política da Play proíbe um app da loja de baixar ou carregar código

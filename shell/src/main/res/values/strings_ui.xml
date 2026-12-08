@@ -61,6 +61,7 @@
     <string name="cores_title">Cores</string>
     <string name="cores_subtitle">Each emulator is a separate app. AnyConsole finds the ones installed on this device.</string>
     <string name="core_ready">Ready</string>
+    <string name="core_external">Opens in its own app</string>
     <string name="core_version">Version %1$s</string>
     <string name="core_any_extension">Any file</string>
     <string name="cores_about_title">What\'s a core?</string>

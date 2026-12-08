@@ -23,6 +23,12 @@ data class CoreInfo(
     val versionName: String?,
     /** Id do core baixado (ver [com.anyconsole.shell.store.CoreStore]); null nos plugins APK. */
     val runtimeId: String? = null,
+    /**
+     * App de fora que abre o jogo na tela dele ([ExternalApps]): sem serviço
+     * de core, sem menu do jogo nem save state nosso. [serviceName] é a
+     * activity que recebe o jogo.
+     */
+    val external: Boolean = false,
 ) {
     /** Fica salvo na biblioteca como o core de cada jogo. */
     val id: String get() = if (runtimeId != null) "runtime/$runtimeId/$console" else "$packageName/$serviceName"
@@ -48,6 +54,7 @@ object CoreRegistry {
             .filter { it.exported }
             .map { toCoreInfo(pm, it) }
             .plus(CoreStore.coreInfos(context))
+            .plus(ExternalApps.query(context))
             .sortedWith(compareBy({ it.console }, { it.label }))
     }
 
@@ -67,7 +74,7 @@ object CoreRegistry {
         )
     }
 
-    private fun versionName(pm: PackageManager, packageName: String): String? = try {
+    internal fun versionName(pm: PackageManager, packageName: String): String? = try {
         if (Build.VERSION.SDK_INT >= 33) {
             pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0)).versionName
         } else {
