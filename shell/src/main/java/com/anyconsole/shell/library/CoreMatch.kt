@@ -24,7 +24,8 @@ object CoreMatch {
      * - `.iso`: GameCube/Wii magic number in the header; otherwise the
      *   ISO 9660 volume's system identifier (byte 0x8008), "PSP GAME"
      *   on PSP and "PLAYSTATION" on PS1 and PS2 (the PS2 one has "BOOT2" in
-     *   SYSTEM.CNF); PS3_DISC.SFB at the root is PS3; an XDVDFS volume
+     *   SYSTEM.CNF); "PlayStation3" in sector 1 or PS3_DISC.SFB at the root
+     *   is PS3; an XDVDFS volume
      *   (Xbox's file system) is Xbox with default.xbe and Xbox 360 with
      *   default.xex;
      * - `.pkg`: the header's type, 1 on PS3 and 2 on PSP/Vita;
@@ -86,6 +87,7 @@ object CoreMatch {
                     if (h.u32le(0) == 0xA39E1C5DL) return "wii"
                 }
                 xbox(read)?.let { return it }
+                if (read(0x800, 12)?.text(12) == "PlayStation3") return "ps3"
                 val id = read(0x8008, 11) ?: return null
                 when {
                     id.text(8) == "PSP GAME" -> "psp"

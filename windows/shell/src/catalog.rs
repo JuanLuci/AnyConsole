@@ -24,6 +24,7 @@ const CONSOLES: &[ConsoleInfo] = &[
     ConsoleInfo { id: "pce", short: "PCE", full: "PC Engine" },
     ConsoleInfo { id: "a2600", short: "2600", full: "Atari 2600" },
     ConsoleInfo { id: "nds", short: "NDS", full: "Nintendo DS" },
+    ConsoleInfo { id: "3ds", short: "3DS", full: "Nintendo 3DS" },
     ConsoleInfo { id: "dos", short: "DOS", full: "DOS" },
     ConsoleInfo { id: "psp", short: "PSP", full: "PSP" },
     ConsoleInfo { id: "dc", short: "DC", full: "Dreamcast" },
@@ -159,6 +160,38 @@ pub const CORES: &[CoreSpec] = &[
         file: "mednafen_saturn_libretro",
         name: "Beetle Saturn",
         exts: &[("cue", "saturn"), ("ccd", "saturn"), ("chd", "saturn"), ("m3u", "saturn")],
+        options: NONE,
+    },
+    // Libretro ports of the newer consoles, the same cores as the Android
+    // before the external emulators below: with both installed, the core
+    // runs the game inside AnyConsole.
+    CoreSpec {
+        exts: &[("3ds", "3ds"), ("3dsx", "3ds"), ("cci", "3ds"), ("cxi", "3ds"), ("app", "3ds"), ("z3dsx", "3ds"), ("zcci", "3ds"), ("zcxi", "3ds")],
+        options: NONE,
+    },
+    // Needs mcpx_1.0.bin and Complex_4627v1.03.bin in <system>/xemu.
+    CoreSpec { file: "xemu_libretro", name: "xemu", exts: &[("iso", "xbox"), ("xiso", "xbox")], options: NONE },
+    // Vulkan (or Direct3D 12); no BIOS.
+    CoreSpec {
+        file: "xenia_edge_libretro",
+        name: "Xenia Edge",
+        exts: &[("iso", "x360"), ("xex", "x360"), ("zar", "x360"), ("xcp", "x360")],
+        options: NONE,
+    },
+    // Vulkan; the Vita firmware in <system>/vita3k (firmware.pup, preinst.pup).
+    CoreSpec { file: "vita3k_libretro", name: "Vita3K", exts: &[("vpk", "vita"), ("pkg", "vita")], options: NONE },
+    // Vulkan or OpenGL 4.5; keys.txt in <system>/Cemu for encrypted titles.
+    CoreSpec {
+        file: "cemu_libretro",
+        name: "Cemu",
+        exts: &[("wua", "wiiu"), ("wud", "wiiu"), ("wux", "wiiu"), ("rpx", "wiiu"), ("tmd", "wiiu")],
+        options: NONE,
+    },
+    // PS3UPDAT.PUP in <system>; its Vulkan renderer hands frames over in memory.
+    CoreSpec {
+        file: "rpcs3_libretro",
+        name: "RPCS3",
+        exts: &[("iso", "ps3"), ("pkg", "ps3"), ("sfo", "ps3"), ("sfb", "ps3"), ("bin", "ps3"), ("self", "ps3")],
         options: NONE,
     },
     // External emulators (see `LAUNCH`): `file` is the .exe name. Each one
@@ -297,7 +330,7 @@ fn cue_console(cue: &Path) -> Option<&'static str> {
 const XBOX_MEDIA: &[u8] = b"MICROSOFT*XBOX*MEDIA";
 
 /// Extensions that more than one console uses.
-const AMBIGUOUS: &[&str] = &["exe", "iso", "pbp", "elf", "zip", "bin"];
+const AMBIGUOUS: &[&str] = &["exe", "iso", "pbp", "elf", "zip", "bin", "pkg"];
 
 /// The same `CoreMatch.sniff` as on Android, with `read(offset, n)` reading the
 /// file:
@@ -307,10 +340,13 @@ const AMBIGUOUS: &[&str] = &["exe", "iso", "pbp", "elf", "zip", "bin"];
 /// - `.pbp` (EBOOT): the `DATA.PSAR` of a converted PS1 game starts with
 ///   "PSISOIMG" or "PSTITLEIMG"; otherwise it's PSP.
 ///
-/// Windows only (the consoles of the external emulators):
-/// - Xbox `.iso` (XDVDFS, "MICROSOFT*XBOX*MEDIA" in sector 32 of the game
-///   partition, which on Xbox 360 comes after the video one) and PS3
-///   ("PlayStation3" in sector 1);
+/// - Xbox and Xbox 360 `.iso`: the XDVDFS volume ("MICROSOFT*XBOX*MEDIA" in
+///   its sector 32) at the start of an XISO or after the video partition of
+///   a full dump; default.xbe in its root is Xbox, default.xex Xbox 360;
+/// - PS3 `.iso`: "PlayStation3" in sector 1, or PS3_DISC.SFB at the root;
+/// - `.pkg`: the header's type, 1 on PS3 and 2 on PSP/Vita.
+///
+/// Windows only (shadPS4, the external emulator):
 /// - `.bin` (EBOOT.BIN): "SCE\0" is a PS3 SELF; ELF x86-64, or the signed
 ///   PS4 SELF, is PS4.
 pub fn sniff_with(ext: &str, mut read: impl FnMut(u64, usize) -> Option<Vec<u8>>) -> Option<&'static str> {
@@ -335,14 +371,10 @@ pub fn sniff_with(ext: &str, mut read: impl FnMut(u64, usize) -> Option<Vec<u8>>
                     return Some("wii");
                 }
             }
-            if read(0x10000, 20).is_some_and(|h| h == XBOX_MEDIA) {
-                return Some("xbox");
+            if let Some(console) = xbox_disc(&mut read) {
+                return Some(console);
             }
-            // Game partition on XGD3, XGD2 and XGD1.
-            if [0x2090000, 0xFDA0000, 0x18310000].into_iter().any(|at| read(at, 20).is_some_and(|h| h == XBOX_MEDIA)) {
-                return Some("x360");
-            }
-            if read(0x800, 12).is_some_and(|h| h == b"PlayStation3") {
+            if read(0x800, 12).is_some_and(|h| h == b"PlayStation3") || iso_file(&mut read, b"PS3_DISC.SFB").is_some() {
                 return Some("ps3");
             }
             let id = read(0x8008, 11)?;
@@ -382,6 +414,17 @@ pub fn sniff_with(ext: &str, mut read: impl FnMut(u64, usize) -> Option<Vec<u8>>
                 None
             }
         }
+        "pkg" => {
+            let h = read(0, 8)?;
+            if &h[..4] != b"\x7fPKG" {
+                return None;
+            }
+            match u16::from_be_bytes([h[6], h[7]]) {
+                1 => Some("ps3"),
+                2 => Some("vita"),
+                _ => None,
+            }
+        }
         "pbp" => {
             let h = read(0, 0x28)?;
             if &h[..4] != b"\0PBP" {
@@ -395,6 +438,35 @@ pub fn sniff_with(ext: &str, mut read: impl FnMut(u64, usize) -> Option<Vec<u8>>
         }
         _ => None,
     }
+}
+
+/// Xbox or Xbox 360 by the XDVDFS volume: at 0 (XISO), or after the video
+/// partition of a full dump (XGD1, XGD2, XGD3). The game's executable in the
+/// root folder tells them apart; without it, a full XGD1 dump is Xbox and
+/// XGD2/XGD3 are Xbox 360.
+fn xbox_disc(read: &mut impl FnMut(u64, usize) -> Option<Vec<u8>>) -> Option<&'static str> {
+    for base in [0u64, 0x1830_0000, 0xFD9_0000, 0x208_0000] {
+        let Some(h) = read(base + 0x10000, 28) else { continue };
+        if &h[..20] != XBOX_MEDIA {
+            continue;
+        }
+        let sector = u32::from_le_bytes(h[20..24].try_into().ok()?) as u64;
+        let size = (u32::from_le_bytes(h[24..28].try_into().ok()?) as usize).min(16 * 1024);
+        let names = read(base + sector * 2048, size).map(|d| d.to_ascii_lowercase()).unwrap_or_default();
+        let has = |n: &[u8]| names.windows(n.len()).any(|w| w == n);
+        return if has(b"default.xex") {
+            Some("x360")
+        } else if has(b"default.xbe") {
+            Some("xbox")
+        } else if base == 0x1830_0000 {
+            Some("xbox")
+        } else if base != 0 {
+            Some("x360")
+        } else {
+            None
+        };
+    }
+    None
 }
 
 /// Content of a file in the root of an ISO 9660 volume (up to 4 KB), by its name
@@ -540,14 +612,25 @@ mod tests {
         assert_eq!(status.code(), Some(7));
     }
 
+    /// XDVDFS volume at `base`: the header in sector 32, the root folder in
+    /// sector 0x22 naming `exe`.
+    fn xdvdfs(base: usize, exe: &[u8]) -> Vec<u8> {
+        let mut d = vec![0u8; base + 0x12000];
+        d[base + 0x10000..base + 0x10014].copy_from_slice(XBOX_MEDIA);
+        d[base + 0x10014..base + 0x10018].copy_from_slice(&0x22u32.to_le_bytes());
+        d[base + 0x10018..base + 0x1001C].copy_from_slice(&2048u32.to_le_bytes());
+        d[base + 0x11000 + 14..base + 0x11000 + 14 + exe.len()].copy_from_slice(exe);
+        d
+    }
+
     #[test]
     fn xbox_and_ps3_isos_go_by_content() {
-        let mut xbox = vec![0u8; 0x10000 + 20];
-        xbox[0x10000..].copy_from_slice(XBOX_MEDIA);
-        assert_eq!(sniff_with("iso", mem(xbox)), Some("xbox"));
-        let mut x360 = vec![0u8; 0x2090000 + 20];
-        x360[0x2090000..].copy_from_slice(XBOX_MEDIA);
-        assert_eq!(sniff_with("iso", mem(x360)), Some("x360"));
+        assert_eq!(sniff_with("iso", mem(xdvdfs(0, b"default.xbe"))), Some("xbox"));
+        assert_eq!(sniff_with("iso", mem(xdvdfs(0, b"default.xex"))), Some("x360"));
+        assert_eq!(sniff_with("iso", mem(xdvdfs(0x208_0000, b"other.bin"))), Some("x360"));
+        assert_eq!(sniff_with("iso", mem(xdvdfs(0, b"readme.txt"))), None);
+        assert_eq!(sniff_with("pkg", mem(b"\x7fPKG\x80\0\0\x01".to_vec())), Some("ps3"));
+        assert_eq!(sniff_with("pkg", mem(b"\x7fPKG\x80\0\0\x02".to_vec())), Some("vita"));
         let mut ps3 = vec![0u8; 0x9000];
         ps3[0x800..0x80C].copy_from_slice(b"PlayStation3");
         assert_eq!(sniff_with("iso", mem(ps3)), Some("ps3"));
