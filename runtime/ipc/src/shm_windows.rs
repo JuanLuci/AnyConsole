@@ -1,23 +1,23 @@
 // SPDX-License-Identifier: MIT
-//! Região de memória compartilhada no Windows: um mapeamento de arquivo
-//! anônimo (`CreateFileMappingW` sobre o pagefile), sem nome.
+//! Shared memory region on Windows: an anonymous file mapping
+//! (`CreateFileMappingW` backed by the pagefile), with no name.
 //!
-//! Como o core recebe a região: o shell duplica o HANDLE do mapeamento com
-//! [`SharedMemory::share`] (acesso reduzido ao que o core precisa e herdável),
-//! passa o número do handle na linha de comando do processo do core e fecha a
-//! cópia dele depois do `CreateProcess`. O core abre com
-//! [`SharedMemory::open`], que duplica o handle de novo (o chamador pode
-//! fechar o dele, como o `fcntl(F_DUPFD)` do Android).
+//! How the core receives the region: the shell duplicates the mapping's HANDLE
+//! with [`SharedMemory::share`] (access reduced to what the core needs, and
+//! inheritable), passes the handle number on the core process's command line
+//! and closes its copy after `CreateProcess`. The core opens it with
+//! [`SharedMemory::open`], which duplicates the handle again (the caller can
+//! close its own, like Android's `fcntl(F_DUPFD)`).
 //!
-//! Por que herança e não nome: um mapeamento com nome (`Local\...`) pode ser
-//! aberto por qualquer processo da sessão que adivinhe o nome; o handle
-//! herdado só existe no processo filho. Pra um core que já está rodando, o
-//! shell pode usar `DuplicateHandle` direto no processo dele; o valor que
-//! chega em `open` é o mesmo tipo de coisa.
+//! Why inheritance and not a name: a named mapping (`Local\...`) can be
+//! opened by any process in the session that guesses the name; the inherited
+//! handle only exists in the child process. For a core that is already running,
+//! the shell can use `DuplicateHandle` straight into its process; the value
+//! that reaches `open` is the same kind of thing.
 //!
-//! O acesso é travado pelo próprio handle: o canal de input vai pro core com
-//! `FILE_MAP_READ` (o core não consegue mapear pra escrita), o equivalente do
-//! `ASharedMemory_setProt(PROT_READ)` do Android.
+//! Access is locked by the handle itself: the input channel goes to the core
+//! with `FILE_MAP_READ` (the core can't map it for writing), the equivalent of
+//! Android's `ASharedMemory_setProt(PROT_READ)`.
 
 use core::ffi::c_void;
 use core::ptr;
@@ -33,18 +33,18 @@ pub struct SharedMemory {
     writable: bool,
 }
 
-// SAFETY: o SharedMemory é dono do handle e da view; a sincronização do
-// conteúdo é responsabilidade de quem usa (tudo atômico ou seqlock).
+// SAFETY: SharedMemory owns the handle and the view; synchronizing the
+// contents is the user's responsibility (all atomics or seqlock).
 unsafe impl Send for SharedMemory {}
 unsafe impl Sync for SharedMemory {}
 
 impl SharedMemory {
-    /// Cria uma região zerada de `len` bytes, mapeada pra leitura e escrita.
+    /// Creates a zeroed region of `len` bytes, mapped read-write.
     pub fn create(len: usize) -> Option<SharedMemory> {
         if len == 0 {
             return None;
         }
-        // SAFETY: argumentos válidos; falhas checadas e handles fechados.
+        // SAFETY: valid arguments; failures checked and handles closed.
         unsafe {
             let size = len as u64;
             let handle = CreateFileMappingW(
@@ -67,15 +67,15 @@ impl SharedMemory {
         }
     }
 
-    /// Abre uma região recebida de outro processo. Duplica o handle, então
-    /// quem chamou pode fechar o dele. `min_len` é o tamanho mínimo esperado;
-    /// a view mapeia a região inteira. Com `writable` falso, mapeia só pra
-    /// leitura (e funciona com um handle que só tem `FILE_MAP_READ`).
+    /// Opens a region received from another process. Duplicates the handle, so
+    /// the caller can close its own. `min_len` is the minimum expected size;
+    /// the view maps the whole region. With `writable` false, it maps read-only
+    /// (and works with a handle that only has `FILE_MAP_READ`).
     pub fn open(handle: HANDLE, min_len: usize, writable: bool) -> Option<SharedMemory> {
         if handle == 0 || handle == INVALID_HANDLE_VALUE {
             return None;
         }
-        // SAFETY: idem; a região só é devolvida depois de conferir o tamanho.
+        // SAFETY: same as above; the region is only returned after checking the size.
         unsafe {
             let me = GetCurrentProcess();
             let mut own: HANDLE = 0;
@@ -90,23 +90,23 @@ impl SharedMemory {
             }
             let mut info: MEMORY_BASIC_INFORMATION = core::mem::zeroed();
             let got = VirtualQuery(view, &mut info, size_of::<MEMORY_BASIC_INFORMATION>());
-            // RegionSize vem arredondado pra página: é >= o tamanho pedido em create.
+            // RegionSize comes rounded up to a page: it is >= the size requested in create.
             let len = if got == 0 { 0 } else { info.RegionSize };
             let shm = SharedMemory { handle: own, ptr: view.cast(), len, writable };
             if len < min_len {
-                return None; // Drop desfaz o mapeamento
+                return None; // Drop undoes the mapping
             }
             Some(shm)
         }
     }
 
-    /// Duplica o handle com acesso `access` (ex.: [`FILE_MAP_READ`]) pra
-    /// entregar a outro processo. Com `inheritable`, o handle passa pro filho
-    /// criado em seguida (o `Command` da std cria processos com herança
-    /// ligada). Quem chamou fecha a cópia com [`close_handle`] depois de criar
-    /// o processo.
+    /// Duplicates the handle with access `access` (e.g. [`FILE_MAP_READ`]) to
+    /// hand to another process. With `inheritable`, the handle goes to the child
+    /// created next (std's `Command` creates processes with inheritance
+    /// turned on). The caller closes the copy with [`close_handle`] after
+    /// creating the process.
     pub fn share(&self, access: u32, inheritable: bool) -> Option<HANDLE> {
-        // SAFETY: handle próprio e válido.
+        // SAFETY: our own, valid handle.
         unsafe {
             let me = GetCurrentProcess();
             let mut dup: HANDLE = 0;
@@ -140,7 +140,7 @@ impl SharedMemory {
 
 impl Drop for SharedMemory {
     fn drop(&mut self) {
-        // SAFETY: view e handle obtidos em create/open e ainda não liberados.
+        // SAFETY: view and handle obtained in create/open and not released yet.
         unsafe {
             UnmapViewOfFile(self.ptr as *const c_void);
             CloseHandle(self.handle);
@@ -148,29 +148,29 @@ impl Drop for SharedMemory {
     }
 }
 
-/// Evento sem nome, de reset automático: o core avisa o shell que publicou
-/// um frame (ver `frame`), pra o shell não precisar ficar consultando a
-/// região. Passa pro core do mesmo jeito que a região: [`Event::share`]
-/// herdável, número na linha de comando e [`Event::open`] do outro lado.
+/// Unnamed auto-reset event: the core tells the shell it has published
+/// a frame (see `frame`), so the shell doesn't have to keep polling the
+/// region. It reaches the core the same way as the region: inheritable
+/// [`Event::share`], number on the command line and [`Event::open`] on the other side.
 pub struct Event(HANDLE);
 
-// SAFETY: um handle de evento pode ser usado de qualquer thread.
+// SAFETY: an event handle can be used from any thread.
 unsafe impl Send for Event {}
 unsafe impl Sync for Event {}
 
 impl Event {
     pub fn create() -> Option<Event> {
-        // SAFETY: sem nome e sem atributos; falha checada.
+        // SAFETY: no name and no attributes; failure checked.
         let h = unsafe { CreateEventW(ptr::null(), 0, 0, ptr::null()) };
         (h != 0).then_some(Event(h))
     }
 
-    /// Abre um evento recebido de outro processo (duplica o handle).
+    /// Opens an event received from another process (duplicates the handle).
     pub fn open(handle: HANDLE) -> Option<Event> {
         if handle == 0 || handle == INVALID_HANDLE_VALUE {
             return None;
         }
-        // SAFETY: duplicar um handle inválido só falha.
+        // SAFETY: duplicating an invalid handle just fails.
         unsafe {
             let me = GetCurrentProcess();
             let mut own: HANDLE = 0;
@@ -178,10 +178,10 @@ impl Event {
         }
     }
 
-    /// Cópia pro core: só pode sinalizar (`EVENT_MODIFY_STATE`), não esperar.
-    /// Quem chamou fecha com [`close_handle`] depois de criar o processo.
+    /// Copy for the core: it can only signal (`EVENT_MODIFY_STATE`), not wait.
+    /// The caller closes it with [`close_handle`] after creating the process.
     pub fn share(&self, inheritable: bool) -> Option<HANDLE> {
-        // SAFETY: handle próprio e válido.
+        // SAFETY: our own, valid handle.
         unsafe {
             let me = GetCurrentProcess();
             let mut dup: HANDLE = 0;
@@ -190,14 +190,14 @@ impl Event {
     }
 
     pub fn signal(&self) {
-        // SAFETY: handle próprio e válido.
+        // SAFETY: our own, valid handle.
         unsafe { SetEvent(self.0) };
     }
 
-    /// Espera o sinal por até `ms` milissegundos (0 só consulta). Consome o
-    /// sinal: vários frames antes da espera viram um aviso só.
+    /// Waits for the signal for up to `ms` milliseconds (0 just checks). Consumes
+    /// the signal: several frames before the wait turn into a single notice.
     pub fn wait(&self, ms: u32) -> bool {
-        // SAFETY: handle próprio e válido.
+        // SAFETY: our own, valid handle.
         unsafe { WaitForSingleObject(self.0, ms) == WAIT_OBJECT_0 }
     }
 
@@ -208,15 +208,15 @@ impl Event {
 
 impl Drop for Event {
     fn drop(&mut self) {
-        // SAFETY: handle obtido em create/open e ainda não fechado.
+        // SAFETY: handle obtained in create/open and not closed yet.
         unsafe { CloseHandle(self.0) };
     }
 }
 
-/// Fecha um handle devolvido por [`SharedMemory::share`] ou [`Event::share`].
+/// Closes a handle returned by [`SharedMemory::share`] or [`Event::share`].
 pub fn close_handle(handle: HANDLE) {
     if handle != 0 && handle != INVALID_HANDLE_VALUE {
-        // SAFETY: o chamador garante que o handle é dele e não foi fechado.
+        // SAFETY: the caller guarantees the handle is theirs and wasn't closed.
         unsafe { CloseHandle(handle) };
     }
 }
@@ -228,15 +228,15 @@ mod tests {
     #[test]
     fn create_share_and_open_read_only() {
         let shm = SharedMemory::create(10_000).unwrap();
-        // SAFETY: região de 10 000 bytes, mapeada pra escrita.
+        // SAFETY: 10 000-byte region, mapped writable.
         unsafe { shm.as_ptr().add(9_999).write(0xAB) };
         let ro = shm.share(FILE_MAP_READ, false).unwrap();
         let other = SharedMemory::open(ro, 10_000, false).unwrap();
-        close_handle(ro); // open duplicou: o original pode ir embora
+        close_handle(ro); // open duplicated it: the original can go away
         assert!(other.len() >= 10_000);
-        // SAFETY: idem, só leitura.
+        // SAFETY: same as above, read-only.
         assert_eq!(unsafe { other.as_ptr().add(9_999).read() }, 0xAB);
-        // Handle só de leitura não mapeia pra escrita.
+        // A read-only handle doesn't map for writing.
         let ro = shm.share(FILE_MAP_READ, false).unwrap();
         assert!(SharedMemory::open(ro, 10_000, true).is_none());
         close_handle(ro);

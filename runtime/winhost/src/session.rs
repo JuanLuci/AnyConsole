@@ -1,23 +1,23 @@
 // SPDX-License-Identifier: MIT
-//! Sessão libretro do corehost: carrega o core, roda a emulação numa thread
-//! própria e atende os callbacks (vídeo, áudio, input, environment).
+//! The corehost's libretro session: loads the core, runs emulation on its own
+//! thread and serves the callbacks (video, audio, input, environment).
 //!
-//! O `environment` (opções do core, log, pastas) e os nomes de arquivo de
-//! SRAM vêm de `anyconsole_retro::env`, os mesmos do Android. Cores com
-//! OpenGL: ver `hw.rs`; toda chamada ao core roda dentro de um `hw::bind()`.
+//! The `environment` (core options, log, folders) and the SRAM file names
+//! come from `anyconsole_retro::env`, the same as on Android. OpenGL cores:
+//! see `hw.rs`; every call into the core runs inside an `hw::bind()`.
 //!
-//! TODO: o resto ainda é parecido com `runtime/retro/src/host.rs` (callbacks
-//! de vídeo/áudio/input, SRAM, save state, ritmo); o que muda é a saída de
-//! vídeo (Surface x shared memory), o áudio (AAudio x WASAPI) e de onde vêm
-//! os comandos (JNI x linhas no stdin).
+//! TODO: the rest is still similar to `runtime/retro/src/host.rs` (video/audio/input
+//! callbacks, SRAM, save state, pacing); what differs is the video output
+//! (Surface vs shared memory), the audio (AAudio vs WASAPI) and where the
+//! commands come from (JNI vs lines on stdin).
 //!
-//! Callbacks libretro não recebem ponteiro de contexto, então o estado vive em
-//! estáticos. Um corehost roda um jogo e termina (como o processo do core no
-//! Android), então isso não limita nada.
+//! libretro callbacks don't get a context pointer, so the state lives in
+//! statics. A corehost runs one game and exits (like the core process on
+//! Android), so this doesn't limit anything.
 //!
-//! Locks: a thread de emulação segura SESSION durante retro_run(); os
-//! callbacks, chamados de dentro de retro_run(), só tocam em IO. Comandos do
-//! shell pegam SESSION entre frames (esperam no máximo um frame).
+//! Locks: the emulation thread holds SESSION during retro_run(); the
+//! callbacks, called from inside retro_run(), only touch IO. Shell commands
+//! take SESSION between frames (they wait one frame at most).
 
 use core::ffi::{c_uint, c_void};
 use std::ffi::CString;
@@ -41,7 +41,7 @@ pub struct Options {
     pub core: PathBuf,
     pub input_handle: Option<isize>,
     pub frame_handle: Option<isize>,
-    /// Evento que o core sinaliza a cada frame publicado (`--frame-event`).
+    /// Event the core signals for every published frame (`--frame-event`).
     pub frame_event: Option<isize>,
     pub save_dir: PathBuf,
     pub system_dir: PathBuf,
@@ -53,21 +53,21 @@ struct Session {
     av: SystemAvInfo,
     sram_path: PathBuf,
     reset: Option<unsafe extern "C" fn()>,
-    /// O core pode guardar ponteiros pro conteúdo e pro caminho da ROM.
+    /// The core may keep pointers to the ROM's contents and path.
     _rom: Vec<u8>,
     _rom_path: CString,
 }
 
-/// Estado tocado pelos callbacks (thread de emulação) e pelos comandos.
+/// State touched by the callbacks (emulation thread) and by the commands.
 struct Io {
     frames: Mutex<Option<SharedFrames>>,
     input: Mutex<Option<Box<Channel>>>,
     pads: Mutex<[PadState; PORTS]>,
     audio: Mutex<Option<Audio>>,
-    /// Amostras do callback de amostra única, enviadas no fim do frame.
+    /// Samples from the single-sample callback, sent at the end of the frame.
     pending: Mutex<Vec<i16>>,
     pixel_format: AtomicU32,
-    /// Já avisou que o frame não cabe na região?
+    /// Already warned that the frame doesn't fit in the region?
     warned_size: AtomicBool,
 }
 
@@ -83,15 +83,15 @@ static IO: Io = Io {
     warned_size: AtomicBool::new(false),
 };
 
-/// Aviso de frame novo pro shell, se ele mandou um evento.
+/// New-frame notice for the shell, if it sent an event.
 static FRAME_EVENT: std::sync::OnceLock<Event> = std::sync::OnceLock::new();
 
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
-/// A DLL, carregada no início; vai pra Session no `load`.
+/// The DLL, loaded at startup; moves into the Session on `load`.
 static LIB: Mutex<Option<CoreLib>> = Mutex::new(None);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static QUIT: AtomicBool = AtomicBool::new(false);
-/// Frames rodados desde o load.
+/// Frames run since load.
 static FRAME: AtomicU64 = AtomicU64::new(0);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -102,7 +102,7 @@ fn log(msg: &str) {
     eprintln!("[corehost] {msg}");
 }
 
-/// Mensagens do core (ver `anyconsole_retro::env`).
+/// Messages from the core (see `anyconsole_retro::env`).
 fn core_log(level: Level, msg: &str) {
     match level {
         Level::Info => log(msg),
@@ -111,20 +111,20 @@ fn core_log(level: Level, msg: &str) {
     }
 }
 
-/// Carrega a DLL e abre as regiões de input e de frames. A thread de
-/// emulação sobe aqui e fica parada até o `resume`.
+/// Loads the DLL and opens the input and frame regions. The emulation
+/// thread starts here and stays idle until `resume`.
 pub fn start(opts: &Options) -> Result<std::thread::JoinHandle<()>, String> {
     for dir in [&opts.save_dir, &opts.system_dir] {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    // Pasta com acento (ex.: C:\Users\João) vai pelo nome curto: ver `win::ascii_path`.
+    // A folder with accents (e.g. C:\Users\João) goes by its short name: see `win::ascii_path`.
     let to_c = |p: &Path| {
         CString::new(crate::win::ascii_path(p).to_string_lossy().as_bytes()).map_err(|_| "caminho com NUL".to_string())
     };
     env::init_dirs(&to_c(&opts.system_dir)?, &to_c(&opts.save_dir)?);
     env::set_logger(core_log);
     env::set_hw_hook(Some(crate::hw::hook()));
-    // `--no-audio` é a mesma opção do contrato que o shell pode mandar com `option`.
+    // `--no-audio` is the same contract option the shell can send with `option`.
     if !opts.audio {
         env::set_option("anyconsole.audio", "off");
     }
@@ -146,7 +146,7 @@ pub fn start(opts: &Options) -> Result<std::thread::JoinHandle<()>, String> {
     std::thread::Builder::new().name("retro-emu".into()).spawn(emu_loop).map_err(|e| format!("thread de emulação: {e}"))
 }
 
-/// Atende um comando do shell e devolve a linha de resposta.
+/// Handles a shell command and returns the reply line.
 pub fn handle(cmd: Command) -> String {
     let result = match cmd {
         Command::Load(path) => load(Path::new(path)),
@@ -164,7 +164,7 @@ pub fn handle(cmd: Command) -> String {
         Command::LoadState(path) => load_state(Path::new(path)),
         Command::SaveSram => with_session(|s| Ok(if flush_sram(s) { String::new() } else { "sram=none".into() })),
         Command::Reset => with_session(|s| match s.reset {
-            // SAFETY: entre frames, com o lock da sessão.
+            // SAFETY: between frames, holding the session lock.
             Some(reset) => unsafe {
                 let _gl = hw::bind();
                 reset();
@@ -197,19 +197,19 @@ fn with_session<T>(f: impl FnOnce(&Session) -> Result<T, String>) -> Result<T, S
 
 fn load(path: &Path) -> Result<String, String> {
     let rom = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    // Core sem VFS abre a ROM com fopen (página ANSI): com acento, vai o nome curto.
+    // A core without VFS opens the ROM with fopen (ANSI code page): with accents, the short name goes.
     let core_path = crate::win::ascii_path(path);
     if core_path.to_str().is_none_or(|s| !s.is_ascii()) {
         log(&format!("aviso: {} não tem nome curto só com ASCII; core sem VFS pode não abrir", path.display()));
     }
     let rom_path = CString::new(core_path.to_string_lossy().as_bytes()).map_err(|_| "caminho com NUL")?;
     let (_, save_dir) = env::dirs().ok_or("pastas não configuradas")?;
-    // Core libretro não é confiável pra reiniciar no mesmo processo: um jogo por corehost.
+    // libretro cores aren't reliable at restarting in the same process: one game per corehost.
     let Some(lib) = lock(&LIB).take() else {
         return Err("este corehost já carregou um jogo; suba outro processo pra trocar de jogo".into());
     };
 
-    // SAFETY: funções do core, chamadas na ordem exigida por libretro.h.
+    // SAFETY: core functions, called in the order libretro.h requires.
     unsafe {
         let api = (lib.api_version)();
         if api != API_VERSION {
@@ -230,10 +230,10 @@ fn load(path: &Path) -> Result<String, String> {
         let name = cstr_or(info.library_name, "core");
         let version = cstr_or(info.library_version, "?");
 
-        hw::take_pending(); // só vale o pedido feito durante este load
+        hw::take_pending(); // only the request made during this load counts
         let game = GameInfo {
             path: rom_path.as_ptr(),
-            // Com need_fullpath o core lê o arquivo sozinho pelo caminho.
+            // With need_fullpath the core reads the file itself from the path.
             data: if info.need_fullpath { core::ptr::null() } else { rom.as_ptr().cast() },
             size: rom.len(),
             meta: core::ptr::null(),
@@ -246,7 +246,7 @@ fn load(path: &Path) -> Result<String, String> {
 
         let mut av: SystemAvInfo = core::mem::zeroed();
         (lib.get_system_av_info)(&mut av);
-        // O contexto nasce depois do retro_load_game, como libretro.h pede.
+        // The context is created after retro_load_game, as libretro.h asks.
         let render = match hw::take_pending() {
             None => "software",
             Some(cb) => {
@@ -269,7 +269,7 @@ fn load(path: &Path) -> Result<String, String> {
             (lib.set_controller_port_device)(port, DEVICE_JOYPAD);
         }
 
-        // Mesmo nome de arquivo do Android: o save de um vale no outro.
+        // Same file name as on Android: a save from one works on the other.
         let sram_path =
             PathBuf::from(save_dir.to_string_lossy().as_ref()).join(sram_name(&name, rom_id(&rom, rom.len())));
         let reset = {
@@ -324,7 +324,7 @@ fn resume() -> Result<String, String> {
 
 fn pause() {
     RUNNING.store(false, Release);
-    // Pegar o lock espera o frame em andamento terminar.
+    // Taking the lock waits for the frame in progress to finish.
     if let Some(s) = lock(&SESSION).as_ref() {
         flush_sram(s);
     }
@@ -348,7 +348,7 @@ fn step(n: u64) -> Result<String, String> {
 
 fn save_state(path: &Path) -> Result<String, String> {
     let bytes = with_session(|s| {
-        // SAFETY: entre frames (lock da sessão); buffer do tamanho pedido pelo core.
+        // SAFETY: between frames (session lock); buffer of the size the core asked for.
         unsafe {
             let _gl = hw::bind();
             let size = (s.lib.serialize_size)();
@@ -370,7 +370,7 @@ fn load_state(path: &Path) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     with_session(|s| {
         let _gl = hw::bind();
-        // SAFETY: entre frames; o core valida o conteúdo.
+        // SAFETY: between frames; the core validates the contents.
         if unsafe { (s.lib.unserialize)(bytes.as_ptr().cast(), bytes.len()) } {
             Ok(String::new())
         } else {
@@ -379,28 +379,28 @@ fn load_state(path: &Path) -> Result<String, String> {
     })
 }
 
-/// Fim do processo: para a emulação, grava o SRAM e descarrega o jogo.
+/// End of the process: stops emulation, writes the SRAM and unloads the game.
 pub fn shutdown() {
     RUNNING.store(false, Release);
     QUIT.store(true, Release);
     if let Some(s) = lock(&SESSION).take() {
         flush_sram(&s);
-        // SAFETY: jogo carregado em load().
+        // SAFETY: game loaded in load().
         unsafe {
             let gl = hw::bind();
-            // Mesma ordem do RetroArch: o contexto some antes do jogo.
+            // Same order as RetroArch: the context goes away before the game.
             hw::context_destroy();
             (s.lib.unload_game)();
             (s.lib.deinit)();
             drop(gl);
         }
         hw::teardown();
-        // A DLL continua carregada até o processo sair.
+        // The DLL stays loaded until the process exits.
     }
     lock(&IO.audio).take();
 }
 
-/// Grava em `path.tmp` e renomeia por cima: nunca deixa um arquivo pela metade.
+/// Writes to `path.tmp` and renames over the target: never leaves a half-written file.
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -409,19 +409,19 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     tmp.push(".tmp");
     let tmp = PathBuf::from(tmp);
     std::fs::write(&tmp, bytes)
-        .and_then(|_| std::fs::rename(&tmp, path)) // MoveFileEx com REPLACE_EXISTING
+        .and_then(|_| std::fs::rename(&tmp, path)) // MoveFileEx with REPLACE_EXISTING
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-// ---- Thread de emulação ----
+// ---- Emulation thread ----
 
-/// Roda um frame (se houver jogo). Devolve o fps do core.
+/// Runs one frame (if there is a game). Returns the core's fps.
 fn run_frame() -> Option<f64> {
     let fps = {
         let guard = lock(&SESSION);
         let s = guard.as_ref()?;
         let _gl = hw::bind();
-        // SAFETY: jogo carregado; o lock da sessão serializa retro_run.
+        // SAFETY: game loaded; the session lock serializes retro_run.
         unsafe { (s.lib.run)() };
         FRAME.fetch_add(1, AcqRel);
         s.av.timing.fps
@@ -445,19 +445,19 @@ fn emu_loop() {
             std::thread::sleep(Duration::from_millis(5));
             continue;
         };
-        // Com áudio, a escrita na fila já dita o ritmo. Sem áudio, timer.
+        // With audio, writing to the queue already sets the pace. Without audio, a timer.
         if lock(&IO.audio).is_none() {
             next += Duration::from_secs_f64(1.0 / if fps > 1.0 { fps } else { 60.0 });
             sleep_until(next);
             if Instant::now() > next + Duration::from_millis(100) {
-                next = Instant::now(); // atrasou demais (máquina lenta): não tenta compensar
+                next = Instant::now(); // fell too far behind (slow machine): don't try to catch up
             }
         }
     }
 }
 
-/// Dorme até `deadline` com precisão de ~0,1 ms: `sleep` até perto (o
-/// corehost pede timer de 1 ms com timeBeginPeriod) e o resto em yield.
+/// Sleeps until `deadline` with ~0.1 ms precision: `sleep` until close (the
+/// corehost asks for a 1 ms timer with timeBeginPeriod) and the rest in yield.
 fn sleep_until(deadline: Instant) {
     loop {
         let now = Instant::now();
@@ -479,11 +479,11 @@ fn write_audio(samples: &[i16]) {
     }
 }
 
-// ---- SRAM (save de bateria) ----
+// ---- SRAM (battery save) ----
 
 fn load_sram(s: &Session) {
     let Ok(bytes) = std::fs::read(&s.sram_path) else { return };
-    // SAFETY: região de memória do core, do tamanho que ele informa.
+    // SAFETY: the core's memory region, of the size it reports.
     unsafe {
         let data = (s.lib.get_memory_data)(MEMORY_SAVE_RAM) as *mut u8;
         let size = (s.lib.get_memory_size)(MEMORY_SAVE_RAM);
@@ -494,9 +494,9 @@ fn load_sram(s: &Session) {
     }
 }
 
-/// Grava o SRAM. Devolve false se o jogo não tem save de bateria.
+/// Writes the SRAM. Returns false if the game has no battery save.
 fn flush_sram(s: &Session) -> bool {
-    // SAFETY: idem.
+    // SAFETY: same as above.
     let bytes = unsafe {
         let data = (s.lib.get_memory_data)(MEMORY_SAVE_RAM) as *const u8;
         let size = (s.lib.get_memory_size)(MEMORY_SAVE_RAM);
@@ -511,15 +511,15 @@ fn flush_sram(s: &Session) -> bool {
     true
 }
 
-// ---- Callbacks libretro ----
+// ---- libretro callbacks ----
 
 unsafe extern "C" fn environment(cmd: c_uint, data: *mut c_void) -> bool {
-    // SAFETY: chamado pelo core, com `data` do tipo que `cmd` pede.
+    // SAFETY: called by the core, with `data` of the type `cmd` requires.
     unsafe { env::environment(cmd, data, &IO.pixel_format) }
 }
 
 unsafe extern "C" fn video_refresh(data: *const c_void, width: c_uint, height: c_uint, pitch: usize) {
-    // data == NULL: frame repetido (GET_CAN_DUPE); a região já tem o anterior.
+    // data == NULL: repeated frame (GET_CAN_DUPE); the region already holds the previous one.
     if data.is_null() || width == 0 || height == 0 {
         return;
     }
@@ -527,7 +527,7 @@ unsafe extern "C" fn video_refresh(data: *const c_void, width: c_uint, height: c
     let Some(mut writer) = frames.as_mut().and_then(|f| f.writer()) else { return };
     let frame = FRAME.load(Acquire) + 1;
     let (w, h, ok) = if data == HW_FRAME_BUFFER_VALID {
-        // O frame está no FBO: lê de volta (o contexto está ativo, ver run_frame).
+        // The frame is in the FBO: read it back (the context is current, see run_frame).
         let (w, h) = hw::clamp(width, height);
         if w == 0 || h == 0 {
             return;
@@ -536,7 +536,7 @@ unsafe extern "C" fn video_refresh(data: *const c_void, width: c_uint, height: c
     } else {
         let format = IO.pixel_format.load(Relaxed);
         let ok = writer.write(width, height, FORMAT_XRGB8888, frame, |dst, dst_pitch| {
-            // SAFETY: o core garante `height` linhas de `pitch` bytes em `data`.
+            // SAFETY: the core guarantees `height` rows of `pitch` bytes in `data`.
             unsafe { crate::pixels::convert(data.cast(), width as usize, height as usize, pitch, format, dst, dst_pitch) }
         });
         (width, height, ok)
@@ -557,7 +557,7 @@ unsafe extern "C" fn audio_sample(left: i16, right: i16) {
 
 unsafe extern "C" fn audio_sample_batch(data: *const i16, frames: usize) -> usize {
     if !data.is_null() && frames > 0 {
-        // SAFETY: o core entrega `frames` pares estéreo.
+        // SAFETY: the core hands over `frames` stereo pairs.
         write_audio(unsafe { std::slice::from_raw_parts(data, frames * 2) });
     }
     frames

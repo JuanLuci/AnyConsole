@@ -1,22 +1,22 @@
 // SPDX-License-Identifier: MIT
-//! Declarações mínimas de libc / libandroid / kernel32, sem crate `libc` nem
-//! `windows-sys`.
+//! Minimal libc / libandroid / kernel32 declarations, without the `libc` or
+//! `windows-sys` crates.
 
-/// CLOCK_MONOTONIC em nanossegundos: o mesmo relógio em todos os processos.
+/// CLOCK_MONOTONIC in nanoseconds: the same clock in every process.
 #[cfg(target_os = "android")]
 pub fn now_ns() -> u64 {
     let mut ts = android::Timespec { tv_sec: 0, tv_nsec: 0 };
-    // SAFETY: ponteiro válido pra uma struct do tamanho certo.
+    // SAFETY: valid pointer to a struct of the right size.
     unsafe { android::clock_gettime(android::CLOCK_MONOTONIC, &mut ts) };
     ts.tv_sec as u64 * 1_000_000_000 + ts.tv_nsec as u64
 }
 
-/// Windows: QueryPerformanceCounter em nanossegundos. O contador é do sistema
-/// (não do processo), então shell e core comparam `time_ns` direto.
+/// Windows: QueryPerformanceCounter in nanoseconds. The counter is system-wide
+/// (not per process), so the shell and the core compare `time_ns` directly.
 #[cfg(windows)]
 pub fn now_ns() -> u64 {
     let (mut count, mut freq) = (0i64, 0i64);
-    // SAFETY: ponteiros válidos pra i64; as duas chamadas não falham do XP em diante.
+    // SAFETY: valid pointers to i64; both calls can't fail from XP onwards.
     unsafe {
         windows::QueryPerformanceCounter(&mut count);
         windows::QueryPerformanceFrequency(&mut freq);
@@ -25,7 +25,7 @@ pub fn now_ns() -> u64 {
     (count * 1_000_000_000 / freq) as u64
 }
 
-/// Fora do Android e do Windows (testes no PC): relógio monotônico do processo.
+/// Outside Android and Windows (tests on the PC): the process's monotonic clock.
 #[cfg(not(any(target_os = "android", windows)))]
 pub fn now_ns() -> u64 {
     use std::sync::OnceLock;
@@ -45,7 +45,7 @@ pub mod android {
     pub const F_DUPFD_CLOEXEC: c_int = 1030;
     pub const CLOCK_MONOTONIC: c_int = 1;
 
-    // arm64-v8a e x86_64: time_t e long são 64 bits.
+    // arm64-v8a and x86_64: time_t and long are 64 bits.
     #[repr(C)]
     pub struct Timespec {
         pub tv_sec: i64,

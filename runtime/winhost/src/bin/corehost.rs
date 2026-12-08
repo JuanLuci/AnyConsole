@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! `anyconsole-corehost.exe`: processo de core do AnyConsole no Windows.
-//! Protocolo e argumentos: `anyconsole_winhost::protocol`.
+//! `anyconsole-corehost.exe`: AnyConsole's core process on Windows.
+//! Protocol and arguments: `anyconsole_winhost::protocol`.
 
 #[cfg(not(windows))]
 fn main() {
@@ -67,24 +67,24 @@ mod windows_main {
             return Err(format!("falta --core\n{USAGE}"));
         }
 
-        // Timer do processo em 1 ms: o ritmo sem áudio e a espera da fila de
-        // áudio usam sleep curto (o padrão do Windows é ~15,6 ms).
-        // SAFETY: sem ponteiros; pareado com timeEndPeriod no fim.
+        // Process timer at 1 ms: pacing without audio and the audio queue wait
+        // use short sleeps (the Windows default is ~15.6 ms).
+        // SAFETY: no pointers; paired with timeEndPeriod at the end.
         unsafe { anyconsole_winhost::win::timeBeginPeriod(1) };
         let result = serve(&opts);
         unsafe { anyconsole_winhost::win::timeEndPeriod(1) };
         result
     }
 
-    /// O stdout é o canal de controle, mas tem core que escreve nele (o Stella
-    /// imprime "File open/read error" com printf), e uma linha dessas no
-    /// meio embaralha o protocolo. Fica com o handle original só pras
-    /// respostas e aponta o stdout do processo pro stderr antes de carregar
-    /// o core: o da std do Rust (que consulta GetStdHandle a cada escrita) e
-    /// o fd 1 das CRTs que já estiverem carregadas (a ucrt, que é a nossa e
-    /// a dos cores compilados com MSVC, e a msvcrt.dll dos compilados com
-    /// MinGW). Uma CRT carregada depois, junto com o core, já nasce com o
-    /// stdout trocado.
+    /// stdout is the control channel, but some cores write to it (Stella
+    /// prints "File open/read error" with printf), and one such line in the
+    /// middle scrambles the protocol. Keeps the original handle just for the
+    /// replies and points the process's stdout at stderr before loading
+    /// the core: Rust std's (which queries GetStdHandle on every write) and
+    /// fd 1 of the CRTs already loaded (the ucrt, which is ours and that of
+    /// cores built with MSVC, and msvcrt.dll for those built with
+    /// MinGW). A CRT loaded later, along with the core, starts out with
+    /// stdout already swapped.
     fn take_protocol_stdout() -> std::fs::File {
         use std::os::windows::io::{AsRawHandle, FromRawHandle};
         type Handle = *mut core::ffi::c_void;
@@ -102,13 +102,13 @@ mod windows_main {
         const DUPLICATE_SAME_ACCESS: u32 = 2;
         let original = std::io::stdout().as_raw_handle();
         let stderr = std::io::stderr().as_raw_handle();
-        // SAFETY: handles do próprio processo. O File fica com uma cópia: o
-        // _dup2 abaixo fecha o handle que estava no fd 1, que é o original.
+        // SAFETY: the process's own handles. The File keeps a copy: the
+        // _dup2 below closes the handle that was on fd 1, which is the original.
         unsafe {
             let process = GetCurrentProcess();
             let mut own: Handle = core::ptr::null_mut();
             if DuplicateHandle(process, original, process, &mut own, 0, 0, DUPLICATE_SAME_ACCESS) == 0 {
-                // Sem cópia não dá pra trocar o stdout sem perder o canal.
+                // Without a copy, stdout can't be swapped without losing the channel.
                 return std::fs::File::from_raw_handle(original);
             }
             SetStdHandle(STD_OUTPUT_HANDLE, stderr);
@@ -143,14 +143,14 @@ mod windows_main {
                 Err(e) => format!("err {e}"),
             };
             if writeln!(stdout, "{reply}").and_then(|_| stdout.flush()).is_err() {
-                break; // shell sumiu
+                break; // shell is gone
             }
             if quit {
                 break;
             }
         }
         if !quit {
-            // stdin fechou sem quit: o shell morreu ou desistiu. Salva e sai.
+            // stdin closed without quit: the shell died or gave up. Save and exit.
             session::shutdown();
         }
         let _ = emu.join();

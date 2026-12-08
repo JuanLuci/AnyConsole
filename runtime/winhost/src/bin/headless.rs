@@ -1,46 +1,46 @@
 // SPDX-License-Identifier: MIT
-//! `anyconsole-headless.exe`: faz o papel do shell sem tela e sem som, pra
-//! testar cores no Windows.
+//! `anyconsole-headless.exe`: plays the shell's role with no screen and no sound,
+//! to test cores on Windows.
 //!
-//! Cria o canal de input e a região de frames, sobe o corehost com
-//! `--no-audio` e sem janela, carrega a ROM e roda frame a frame (`step`),
-//! aplicando um roteiro de input; salva frames em PNG e compara com
-//! referências pixel a pixel.
+//! Creates the input channel and the frame region, starts the corehost with
+//! `--no-audio` and no window, loads the ROM and runs frame by frame (`step`),
+//! applying an input script; saves frames as PNG and compares them with
+//! references pixel by pixel.
 //!
 //! ```text
-//! anyconsole-headless --core mgba_libretro.dll --rom teste.gba --frames 300
-//!     --press 120:RIGHT,150:-RIGHT,200:B,230:-B --dump 1,120,150,220 --out saida
-//! anyconsole-headless --core ... --rom ... --script roteiro.txt
+//! anyconsole-headless --core mgba_libretro.dll --rom test.gba --frames 300
+//!     --press 120:RIGHT,150:-RIGHT,200:B,230:-B --dump 1,120,150,220 --out output
+//! anyconsole-headless --core ... --rom ... --script script.txt
 //! anyconsole-headless --core ... --rom ... --option mgba_skip_bios=ON --frames 60
 //! ```
 //!
-//! Roteiro (`--script`), uma ação por linha, `#` comenta:
+//! Script (`--script`), one action per line, `#` starts a comment:
 //!
 //! ```text
-//! 120 press RIGHT UP      # aperta (soma aos que já estão apertados)
-//! 150 release RIGHT       # solta
+//! 120 press RIGHT UP      # press (adds to the ones already pressed)
+//! 150 release RIGHT       # release
 //! 160 release-all
-//! 150 dump                # <saída>/frame-000150.png
-//! 150 dump direita.png    # <saída>/direita.png
-//! 150 expect ref.png      # compara com a referência (relativa ao roteiro)
-//! 150 expect out:a.png    # ... ou com um dump anterior (relativo à saída)
-//! 100 save-state s.state  # relativo à pasta de saída
+//! 150 dump                # <output>/frame-000150.png
+//! 150 dump right.png      # <output>/right.png
+//! 150 expect ref.png      # compare with the reference (relative to the script)
+//! 150 expect out:a.png    # ... or with an earlier dump (relative to the output)
+//! 100 save-state s.state  # relative to the output folder
 //! 200 load-state s.state
 //! 250 save-sram
-//! 0   option mgba_skip_bios=ON  # opção da sessão (comando `option` do corehost)
-//! 300 end                 # roda até o frame 300 (ou --frames)
+//! 0   option mgba_skip_bios=ON  # session option (the corehost's `option` command)
+//! 300 end                 # run until frame 300 (or --frames)
 //! ```
 //!
-//! O frame F de uma ação é "depois de F frames rodados": `dump 120` salva o
-//! 120º frame; `press` no frame 120 vale a partir do 121º. Ações no mesmo
-//! frame rodam na ordem em que aparecem. `option` no frame 0 (e `--option`)
-//! vai antes do `load`, então vale já na carga do jogo; em outro frame, o
-//! core vê a mudança no frame seguinte.
+//! An action's frame F means "after F frames have run": `dump 120` saves the
+//! 120th frame; `press` at frame 120 applies from the 121st on. Actions on the
+//! same frame run in the order they appear. `option` at frame 0 (and `--option`)
+//! goes before `load`, so it already applies when the game loads; at any other
+//! frame, the core sees the change on the following frame.
 //!
-//! Botões: nomes do AnyConsole (layout Android, ver `buttons.rs`). Num GBA, o
-//! A do console é o `B` daqui e o B do console é o `A`.
+//! Buttons: AnyConsole names (Android layout, see `buttons.rs`). On a GBA, the
+//! console's A is `B` here and the console's B is `A`.
 //!
-//! Código de saída: 0 tudo certo, 1 alguma comparação falhou, 2 erro.
+//! Exit code: 0 all good, 1 some comparison failed, 2 error.
 
 #[cfg(not(windows))]
 fn main() {
@@ -132,7 +132,7 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
         s.trim().parse().map_err(|_| format!("frame inválido: {s}"))
     }
 
-    /// `f:valor`
+    /// `f:value`
     fn split_frame(s: &str) -> Result<(u64, &str), String> {
         let (f, v) = s.split_once(':').ok_or_else(|| format!("esperado <frame>:<valor>, veio {s}"))?;
         Ok((parse_frame(f)?, v))
@@ -153,7 +153,7 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
         Ok(())
     }
 
-    /// `chave=valor` de uma opção.
+    /// `key=value` of an option.
     fn parse_option(s: &str) -> Result<Action, String> {
         match s.split_once('=') {
             Some((k, v)) if !k.trim().is_empty() && !v.trim().is_empty() && !k.trim().contains(' ') => {
@@ -189,7 +189,7 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
                 "release" => Action::Release(buttons::mask(need("botões")?).map_err(err)?),
                 "release-all" => Action::ReleaseAll,
                 "dump" => Action::Dump((!arg.is_empty()).then(|| PathBuf::from(arg))),
-                // Caminho relativo que sobra aqui é resolvido contra a pasta de saída em run().
+                // A relative path left over here is resolved against the output folder in run().
                 "expect" => Action::Expect(match need("a referência")?.strip_prefix("out:") {
                     Some(p) => PathBuf::from(p),
                     None => resolve(base, arg),
@@ -239,7 +239,7 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
                 }
                 "--dump-every" => {
                     let k = parse_frame(&value()?)?.max(1);
-                    // Expandido depois, quando o total de frames for conhecido.
+                    // Expanded later, once the total number of frames is known.
                     cfg.events.push(Event { frame: k, action: Action::Dump(Some(PathBuf::from(format!("*every*{k}")))) });
                 }
                 "--expect" => {
@@ -285,20 +285,20 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
         Ok(cfg)
     }
 
-    /// O corehost rodando, com o stdin dele e as linhas do stdout.
+    /// The running corehost, with its stdin and the lines from its stdout.
     struct Core {
-        /// No Job Object: se o harness cair, o corehost cai junto.
+        /// In the Job Object: if the harness crashes, the corehost goes down with it.
         process: CoreProcess,
         stdin: File,
         lines: Receiver<String>,
         timeout: Duration,
         quiet: bool,
-        /// Sinalizado pelo core a cada frame publicado (`--frame-event`).
+        /// Signaled by the core for every published frame (`--frame-event`).
         frame_event: FrameEvent,
     }
 
     impl Core {
-        /// Manda um comando e espera a resposta. `err ...` vira Err.
+        /// Sends a command and waits for the reply. `err ...` becomes Err.
         fn cmd(&mut self, line: &str) -> Result<String, String> {
             if !self.quiet {
                 eprintln!("[headless] > {line}");
@@ -320,8 +320,8 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
     }
 
     fn spawn(cfg: &Config, channel: &Channel, frames: &SharedFrames, save_dir: &Path, system_dir: &Path) -> Result<Core, String> {
-        // Handles herdáveis só durante o spawn: o filho herda, e o shell fecha
-        // as cópias dele logo depois.
+        // Handles are inheritable only during the spawn: the child inherits them,
+        // and the shell closes its copies right after.
         let input = channel.share_read_only(true).ok_or("não consegui duplicar o handle do input")?;
         let Some(frame) = frames.share(true) else {
             close_handle(input);
@@ -333,7 +333,7 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
             close_handle(frame);
             return Err("não consegui duplicar o evento de frame".into());
         };
-        // O corehost herda só estes três handles (e os pipes): ver `spawn.rs`.
+        // The corehost inherits only these three handles (and the pipes): see `spawn.rs`.
         let (input_s, frame_s, event_s) = (input.to_string(), frame.to_string(), event.to_string());
         let args: [&OsStr; 13] = [
             "--core".as_ref(),
@@ -357,7 +357,7 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
         let mut process = spawned.map_err(|e| format!("{}: {e}", cfg.corehost.display()))?;
         let stdin = process.stdin.take().ok_or("sem stdin do corehost")?;
         let stdout = process.stdout.take().ok_or("sem stdout do corehost")?;
-        // O log do core (stderr) tem que ser lido, senão o pipe enche e o core trava.
+        // The core's log (stderr) has to be read, otherwise the pipe fills up and the core blocks.
         let stderr = process.stderr.take().ok_or("sem stderr do corehost")?;
         let quiet = cfg.quiet;
         std::thread::spawn(move || {
@@ -380,8 +380,8 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
         Ok(Core { process, stdin, lines, timeout: cfg.timeout, quiet: cfg.quiet, frame_event })
     }
 
-    /// `step <n>`, conferindo o aviso de frame novo: se a região ganhou frame,
-    /// o evento tem que estar sinalizado (o shell de verdade dorme nele).
+    /// `step <n>`, checking the new-frame notice: if the region got a frame,
+    /// the event must be signaled (the real shell sleeps on it).
     fn step(core: &mut Core, frames: &mut SharedFrames, n: u64) -> Result<String, String> {
         let published = |frames: &mut SharedFrames| frames.reader().map_or(0, |r| r.published());
         let before = published(frames);
@@ -393,7 +393,7 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
         Ok(reply)
     }
 
-    /// O frame atual da região, em RGB, conferindo que é o frame esperado.
+    /// The region's current frame, as RGB, checking that it is the expected frame.
     fn grab(frames: &mut SharedFrames, expected: u64) -> Result<png::Image, String> {
         let mut reader = frames.reader().ok_or("região de frames inválida")?;
         let f = reader.latest().ok_or("o core ainda não publicou nenhum frame")?;
@@ -410,7 +410,7 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
         })
     }
 
-    /// Compara pixel a pixel. Devolve a descrição da diferença, se houver.
+    /// Compares pixel by pixel. Returns a description of the difference, if any.
     fn compare(actual: &png::Image, reference: &png::Image) -> Option<String> {
         if (actual.width, actual.height) != (reference.width, reference.height) {
             return Some(format!(
@@ -446,7 +446,7 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
     pub fn run() -> Result<u32, String> {
         let mut cfg = parse_args()?;
 
-        // Total de frames e expansão do --dump-every.
+        // Total number of frames and expansion of --dump-every.
         let last = cfg.events.iter().map(|e| e.frame).max().unwrap_or(0);
         let total = cfg.frames.unwrap_or(if last > 0 { last } else { 60 });
         let mut events = Vec::new();
@@ -459,7 +459,7 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
                 _ => events.push(ev),
             }
         }
-        events.sort_by_key(|e| e.frame); // estável: mesma ordem dentro do frame
+        events.sort_by_key(|e| e.frame); // stable: same order within the frame
         if let Some(e) = events.iter().find(|e| e.frame > total) {
             return Err(format!("ação no frame {} passa do total ({total})", e.frame));
         }
@@ -474,7 +474,7 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
             SharedFrames::create(cfg.max_size.0, cfg.max_size.1).ok_or("não consegui criar a região de frames")?;
         let mut core = spawn(&cfg, &channel, &frames, &save_dir, &system_dir)?;
 
-        // Opções do frame 0 vão antes do load: valem já na carga do jogo.
+        // Frame 0 options go before load: they already apply when the game loads.
         let (early, events): (Vec<Event>, Vec<Event>) =
             events.into_iter().partition(|e| e.frame == 0 && matches!(e.action, Action::Option(..)));
         for ev in &early {
