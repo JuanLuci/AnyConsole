@@ -30,6 +30,8 @@ saves também ficam com ele e não entram no backup.
 
 
 
+
+
 ### Por que a versão da Play Store só aceita plugin APK
 
 A política da Play proíbe um app da loja de baixar ou carregar código

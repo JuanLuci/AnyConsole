@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="18 18 72 72">
+  <title>AnyConsole</title>
+  <!-- The part of the 108x108 adaptive icon a launcher shows (shell/src/main/res/drawable/ic_launcher_foreground.xml). -->
+  <rect x="18" y="18" width="72" height="72" rx="16" fill="#16191F"/>
+  <!-- D-pad -->
+  <path d="M34 42 H42 V50 H50 V58 H42 V66 H34 V58 H26 V50 H34 Z" fill="#EEF0F4" stroke="#EEF0F4" stroke-width="2" stroke-linejoin="round"/>
+  <!-- Face buttons -->
+  <circle cx="70" cy="45.5" r="4.6" fill="#EEF0F4"/>
+  <circle cx="61.5" cy="54" r="4.6" fill="#EEF0F4"/>
+  <circle cx="70" cy="62.5" r="4.6" fill="#EEF0F4"/>
+  <circle cx="78.5" cy="54" r="4.6" fill="#FF7A59"/>
+</svg>

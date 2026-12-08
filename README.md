@@ -1,50 +1,45 @@
+<p align="center"><img src="assets/icon/anyconsole.svg" width="128" alt="AnyConsole icon: a D-pad and four face buttons"></p>
+
 # AnyConsole
 
-**One app for all your emulators, on Android and Windows.**
+AnyConsole is one app for all your emulators, on Android and Windows: one
+library, one set of controls and one look, whatever the console.
 
-AnyConsole is a frontend that brings open-source emulators together under one
-library, one set of controls and one look. Every emulator ("core") runs in its
-own process (its own APK on Android, its own `.exe` host on Windows) and talks
-to the app through a small, stable contract. A core that crashes never takes
-the app down, and cores can be added, swapped or written by anyone without
-touching the app.
+Each emulator ("core") runs in its own process (its own APK on Android, its
+own host process on Windows) and talks to the app through a small, stable
+contract. A core that crashes never takes the app down, and anyone can add,
+swap or write a core without touching the app.
 
-> AnyConsole ships no BIOS, firmware, keys or games. Bring dumps of what you own.
+AnyConsole is not affiliated with, endorsed by or connected to any console
+maker. All trademarks belong to their owners.
 
-## Features
+## What this repository contains
 
-**Library**
-- Every game in one place, grouped by console, with recently played,
-  favorites, search and renaming.
-- Automatic covers from [libretro-thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails),
-  or pick your own image.
-- Add files, whole folders, `.zip` and `.7z`. Discs are told apart by their
-  content (`.cue`, `.iso`, `.bin`...), not just by the extension.
-- Home screen shortcuts for single games.
-- A BIOS vault: drop a BIOS once and every core that needs it gets a copy.
+Only code and documentation written for AnyConsole.
 
-**In game**
-- Four save-state slots with thumbnails, plus undo for the last save and the
-  last load. Resume where you left off.
-- Rewind, fast-forward, slow motion and run-ahead (input lag reduction).
-- Cheats.
-- [RetroAchievements](https://retroachievements.org), including hardcore mode.
-- Per-game video settings: scaling, smooth or sharp pixels, aspect ratio, zoom,
-  position, and CRT/LCD effects.
-- FPS counter with frame time, battery temperature and charge.
-- Screenshots and rumble.
+- **No emulator source.** Cores are built from their own upstream
+  repositories by scripts pinned to a commit (`cores/*/build-core.ps1`), or
+  taken from an emulator's own release, pinned by its hash. Each core keeps
+  its own license, listed in its `cores/<name>/README.md`.
+- **No BIOS, firmware, keys or games**, here or in builds. Bring dumps of what
+  you own. A BIOS added once in the app is shared with every core that needs it.
 
-**Controls**
-- Touch controls laid out per console, with a layout editor. Layouts can be
-  saved per game, with turbo, toggle and aim modes per button, combo buttons
-  and auto-hide.
-- Physical controllers, with remapping and hotkeys.
+## What it does
 
-**Everything else**
-- Save backup: one tap to a `.zip`, or automatic to a folder (for example a
-  cloud-synced one).
-- Themes: built-in palettes or your own, checked for contrast.
-- Remote play over the internet *(planned)*.
+- **Library:** every game in one place, grouped by console, with recently
+  played, favorites, search, covers from
+  [libretro-thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails)
+  and home screen shortcuts. Files, folders, `.zip` and `.7z`; discs are told
+  apart by their content, not only by the extension.
+- **In game:** four save-state slots with thumbnails and undo, resume where you
+  left off, rewind, fast-forward, slow motion, run-ahead, cheats,
+  [RetroAchievements](https://retroachievements.org) (hardcore too), per-game
+  video settings with CRT and LCD effects, an FPS counter, screenshots and rumble.
+- **Controls:** touch controls laid out per console, with a layout editor
+  (per game, turbo, toggle, combos, auto-hide), and physical controllers with
+  remapping and hotkeys.
+- **Everything else:** save backup to a `.zip` or automatically to a folder,
+  and themes with built-in or custom palettes checked for contrast.
 
 ## Supported systems
 
@@ -56,10 +51,11 @@ touching the app.
 | NEC / SNK / Bandai | PC Engine (Beetle PCE Fast), PC-FX (Beetle PC-FX), Neo Geo CD (NeoCD), Neo Geo Pocket (Beetle NGP), WonderSwan (Beetle Cygne) |
 | Atari & others | Atari 2600 (Stella), 7800 (ProSystem), Lynx (Handy), Jaguar (Virtual Jaguar), ColecoVision (Gearcoleco), Arcade (MAME), DOS (DOSBox Pure) |
 
-On Windows, Wii U, PS3, PS4, PS Vita, Xbox and Xbox 360 games open in the
-project's own emulator (Cemu, RPCS3, shadPS4, Vita3K, xemu, Xenia), which you
-place in an `emulators` folder. What is still missing, and the plan for it, is
-in [docs/cores-plano.md](docs/cores-plano.md).
+
+
+On Windows, Wii U, PS3, PS4, PS Vita, Xbox and Xbox 360 games open in that
+console's own emulator (Cemu, RPCS3, shadPS4, Vita3K, xemu, Xenia), placed in
+an `emulators` folder.
 
 ## How it works
 
@@ -72,52 +68,43 @@ in [docs/cores-plano.md](docs/cores-plano.md).
 └────────────────────────────────────────────┘        └───────────────────────────────────┘
 ```
 
-- **[`core-api`](core-api)**: the contract. An AIDL interface (`ICore`), the
-  shared-memory input channel, and a C header for native cores.
-- **[`runtime/retro`](runtime/retro)**: a Rust adapter that turns any libretro
-  core into an AnyConsole core. It handles video (software, GLES and Vulkan),
-  audio, save states, rewind, run-ahead and RetroAchievements.
-- **[`libretro-host`](libretro-host)**: the Android library that wraps that
-  adapter in a plugin service. Most cores are a few lines of Kotlin on top of it.
-- On Windows the same adapter runs in `anyconsole-corehost.exe`, and frames come
-  back to the shell through shared memory.
-
-Emulator source code is not kept in this repository. Cores are built from their
-upstream repositories by scripts (`cores/*/build-core.ps1`). The large ones are
-built on GitHub Actions.
+- [`core-api`](core-api) is the contract: an AIDL interface (`ICore`), the
+  shared-memory input channel and a C header for native cores.
+- [`runtime/retro`](runtime/retro) turns any libretro core into an AnyConsole
+  core (video in software, GLES or Vulkan, audio, save states, rewind,
+  run-ahead, RetroAchievements). [`libretro-host`](libretro-host) wraps it in
+  a plugin service, so most cores are a few lines of Kotlin.
+- On Windows the same adapter runs in `anyconsole-corehost.exe`, and frames
+  come back to the app through shared memory.
 
 Want to write a core? See [docs/cores.md](docs/cores.md).
 
-## Getting AnyConsole
-
-There are no public releases yet. Builds come out of the
-[Android workflow](.github/workflows/android.yml) as the `apks` artifact.
-
-There are two Android builds:
+## Builds
 
 | Build | Package | Cores |
 |---|---|---|
 | `play` | `com.anyconsole` | Plugin APKs only (Google Play rules) |
-| `github` | `com.anyconsole.github` | Plugin APKs, plus core packages downloaded from inside the app |
+| `github` | `com.anyconsole.github` | Plugin APKs and core packages downloaded in the app |
+
+There are no public releases yet. Builds come out of the
+[Android workflow](.github/workflows/android.yml) as artifacts.
 
 ## Building
 
-Short version (Android): JDK 17+, Android SDK 36 with NDK 28.2, Rust with
-`aarch64-linux-android` and `cargo-ndk`, then:
+Android needs JDK 17+, Android SDK 36 with NDK 28.2, and Rust with the
+`aarch64-linux-android` target and `cargo-ndk`:
 
 ```powershell
 .\gradlew.bat :shell:assemblePlayDebug :cores:testpattern:assembleDebug
 ```
 
-Everything else is in [docs/development.md](docs/development.md):
-- building single cores;
-- the Windows shell and core host;
-- the headless test harness;
-- test ROMs.
+Large cores (PPSSPP, Dolphin, the PS2 cores, MAME...) are built on GitHub
+Actions. Single cores, the Windows app, the headless test harness and the test
+ROMs are in [docs/development.md](docs/development.md).
 
-## Repository layout
+## Layout
 
-| Path | What it is | License |
+| Path | What | License |
 |---|---|---|
 | `shell` | The Android app | PolyForm Shield |
 | `windows/shell` | The Windows app (Rust + [iced](https://github.com/iced-rs/iced)) | PolyForm Shield |
@@ -125,17 +112,26 @@ Everything else is in [docs/development.md](docs/development.md):
 | `runtime/ipc` | Shared-memory input and frame channels (Rust) | MIT |
 | `runtime/retro` | libretro adapter (Rust) | MIT |
 | `runtime/winhost` | Windows core host and headless test harness | MIT |
-| `runtime/testgl` | Our own OpenGL test core | MIT |
 | `libretro-host` | Android plugin wrapper for libretro cores | MIT |
-| `cores/*` | One plugin per core, with its build script and license notes | MIT (each emulator keeps its own license) |
+| `cores/*` | One plugin per core, with its build script and license notes | MIT |
 | `docs` | Design notes, decisions and plans | |
+
+## Status
+
+Most retro cores run on a phone. Not checked on a device yet: the 11 newest
+retro cores, save backup restore and RetroAchievements with a real account.
+Known problems: Dolphin crashes in the Adreno driver, and the PS2 cores run at
+30–50 % speed. What is missing, and the plan for it, is in
+[docs/cores-plano.md](docs/cores-plano.md).
 
 ## License
 
-- The app (`shell`, `windows/shell`): [PolyForm Shield 1.0.0](https://polyformproject.org/licenses/shield/1.0.0/).
-- The contract, runtime, plugin wrappers and core modules: MIT, so anyone can
-  build cores for AnyConsole.
-- Each emulator keeps its own license, listed in its `cores/<name>/README.md`.
+AnyConsole is **source-available**, in two parts:
 
-AnyConsole is not affiliated with any console maker. All trademarks belong to
-their owners.
+- **The app** (`shell`, `windows/shell`) is under
+  [PolyForm Shield 1.0.0](https://polyformproject.org/licenses/shield/1.0.0/).
+  In plain words: you may read, build, use and change it, and use it for
+  anything except making a product that competes with AnyConsole.
+- **The contract, runtime, plugin wrappers and core modules** are MIT, so
+  anyone can build cores for AnyConsole, open or closed.
+- Each emulator keeps its own license, listed in its `cores/<name>/README.md`.
