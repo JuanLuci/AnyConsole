@@ -6,23 +6,23 @@ import android.os.Binder
 import android.os.Process
 
 /**
- * Recusa chamadas ao core que não venham do shell do AnyConsole.
+ * Rejects calls to the core that do not come from the AnyConsole shell.
  *
- * O Service do core é exportado (o shell é outro app), então sem isto
- * qualquer app instalado poderia se conectar, mandar arquivos e ler save
- * states. A checagem é pelo nome do pacote de quem chama: com o shell
- * instalado, nenhum outro app pode ter o mesmo nome. Uma permissão
- * `signature` seria mais forte, mas impediria cores assinados por outras
- * pessoas.
+ * The core's Service is exported (the shell is another app), so without this
+ * any installed app could connect, send files and read save
+ * states. The check is by the caller's package name: with the shell
+ * installed, no other app can have the same name. A `signature`
+ * permission would be stronger, but would rule out cores signed by other
+ * people.
  *
- * Chame [enforce] no começo de cada método do binder (o uid de quem chama
- * só existe durante a chamada).
+ * Call [enforce] at the start of every binder method (the caller's uid
+ * only exists during the call).
  */
 class CallerCheck(context: Context) {
 
     private val pm = context.applicationContext.packageManager
 
-    /** uid já aprovado: evita consultar o PackageManager a cada chamada. */
+    /** Already approved uid: avoids querying the PackageManager on every call. */
     @Volatile private var allowedUid = -1
 
     fun enforce() {
@@ -36,7 +36,7 @@ class CallerCheck(context: Context) {
     }
 
     companion object {
-        /** Os pacotes do shell: versão da Play e versão do GitHub. */
+        /** The shell's packages: Play build and GitHub build. */
         val SHELL_PACKAGES = setOf("com.anyconsole", "com.anyconsole.github")
     }
 }

@@ -33,8 +33,8 @@ kotlin {
     }
 }
 
-// libanyconsole_ipc.so (runtime/ipc) vai junto no AAR, então o shell e todo
-// core que depende do core-api recebem a lib sem configurar nada.
+// libanyconsole_ipc.so (runtime/ipc) ships inside the AAR, so the shell and
+// every core that depends on core-api get the lib without any setup.
 val runtimeDir = rootProject.file("runtime")
 val rustOut = layout.buildDirectory.dir("rustJniLibs")
 
@@ -52,8 +52,8 @@ val cargoBuild = tasks.register<Exec>("cargoBuild") {
     inputs.dir(runtimeDir.resolve("ipc/src"))
     inputs.files(runtimeDir.resolve("Cargo.toml"), runtimeDir.resolve("ipc/Cargo.toml"))
     outputs.dir(rustOut)
-    // O cargo-ndk copia todo .so que achar em target/, inclusive o de outro
-    // pacote do workspace; dois módulos com a mesma lib quebram o merge.
+    // cargo-ndk copies every .so it finds in target/, including another
+    // workspace package's; two modules with the same lib break the merge.
     doLast {
         rustOut.get().asFile.walk()
             .filter { it.isFile && it.name.endsWith(".so") && it.name != "libanyconsole_ipc.so" }

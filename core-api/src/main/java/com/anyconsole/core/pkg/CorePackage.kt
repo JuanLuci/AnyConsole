@@ -6,30 +6,30 @@ import java.io.IOException
 import java.util.zip.ZipFile
 
 /**
- * Instala um pacote de core (.zip) em `cores/<id>/`:
+ * Installs a core package (.zip) into `cores/<id>/`:
  *
  * ```
  * core.json
  * lib/<library>.so
- * system/...        (opcional: fontes e tabelas do emulador, não BIOS)
- * README.md         (licença do core e onde está o código-fonte)
+ * system/...        (optional: the emulator's fonts and tables, not BIOS)
+ * README.md         (the core's license and where the source code is)
  * ```
  *
- * Extrai numa pasta temporária ao lado e só troca no fim, então um pacote
- * quebrado ou uma falha no meio nunca estraga o core que já estava lá.
+ * Extracts into a temporary folder next to it and only swaps at the end, so a
+ * broken package or a failure halfway never breaks the core that was already there.
  *
- * MIT, no core-api: roda também no processo do core (versão GitHub), junto
- * do core GPL, e por isso não pode ser código do shell.
+ * MIT, in core-api: it also runs in the core's process (GitHub build), alongside
+ * the GPL core, and so it cannot be shell code.
  */
 object CorePackage {
 
-    /** Pastas do app que roda cores baixados (dentro de `filesDir`). */
+    /** Folders of the app that runs downloaded cores (inside `filesDir`). */
     fun coresDir(filesDir: File) = File(filesDir, "cores")
 
-    /** BIOS e arquivos de sistema: uma pasta pra todos os cores. */
+    /** BIOS and system files: one folder for all cores. */
     fun systemDir(filesDir: File) = File(filesDir, "system")
 
-    /** Saves e dados de cada core. */
+    /** Saves and data of each core. */
     fun saveDir(filesDir: File, id: String) = File(File(filesDir, "saves"), id)
 
     fun install(zip: File, coresDir: File): CoreManifest {
@@ -44,7 +44,7 @@ object CorePackage {
                     val name = e.name
                     if (!safeName(name)) throw IOException("caminho recusado no pacote: $name")
                     val out = File(tmp, name)
-                    // Confere de novo depois de resolver (link, "..", maiúsculas no Windows).
+                    // Check again after resolving (link, "..", case on Windows).
                     if (!out.canonicalFile.path.startsWith(root.path + File.separator)) throw IOException("caminho fora do pacote: $name")
                     if (e.isDirectory) {
                         out.mkdirs()
@@ -62,7 +62,7 @@ object CorePackage {
         }
     }
 
-    /** O core instalado em `cores/<id>`, ou null se não houver (ou estiver quebrado). */
+    /** The core installed in `cores/<id>`, or null if there is none (or it is broken). */
     fun read(dir: File): CoreManifest? = runCatching {
         val m = CoreManifest.parse(File(dir, MANIFEST).readText())
         m.takeIf { it.id == dir.name && File(dir, "lib/${it.library}").isFile }
@@ -81,14 +81,14 @@ object CorePackage {
         if (dir.renameTo(trash)) trash.deleteRecursively()
     }
 
-    /** Só `core.json`, `README.md`, `lib/...` e `system/...`, sem "..", barra invertida nem caminho absoluto. */
+    /** Only `core.json`, `README.md`, `lib/...` and `system/...`, no "..", backslash or absolute path. */
     fun safeName(name: String): Boolean {
         if (name.isEmpty() || name.startsWith('/') || '\\' in name || ':' in name) return false
         if (name.split('/').any { it == ".." || it == "." }) return false
         return name == MANIFEST || name == NOTICE || name.startsWith("lib/") || name.startsWith("system/")
     }
 
-    /** Troca a pasta do core pela nova; a antiga vai embora só depois. */
+    /** Swaps the core's folder for the new one; the old one is removed only afterwards. */
     private fun swap(fresh: File, target: File) {
         val old = File(target.parentFile, ".old-${target.name}-${System.nanoTime()}")
         if (target.exists() && !target.renameTo(old)) throw IOException("não consegui tirar a versão antiga de ${target.name}")
@@ -101,6 +101,6 @@ object CorePackage {
 
     const val MANIFEST = "core.json"
 
-    /** Licença do core e oferta do código-fonte, que a GPL pede junto do binário. */
+    /** The core's license and source code offer, which the GPL requires alongside the binary. */
     const val NOTICE = "README.md"
 }

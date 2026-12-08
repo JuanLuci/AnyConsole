@@ -1,22 +1,22 @@
 // SPDX-License-Identifier: MIT
 //
-// Canal de input do AnyConsole pra cores em C/C++.
-// Implementação: runtime/ipc (Rust), distribuída como libanyconsole_ipc.so
-// dentro do AAR do core-api.
+// AnyConsole input channel for C/C++ cores.
+// Implementation: runtime/ipc (Rust), distributed as libanyconsole_ipc.so
+// inside the core-api AAR.
 //
-// Uso no core:
-//   1. Em ICore::setInputChannel(pfd): ch = aci_input_open(pfd.get()); feche o seu pfd.
-//   2. Uma vez por frame, no ponto em que o emulador lê o controle:
+// Usage in the core:
+//   1. In ICore::setInputChannel(pfd): ch = aci_input_open(pfd.get()); close your pfd.
+//   2. Once per frame, at the point where the emulator reads the controller:
 //        AciPadState s;
 //        if (aci_input_poll(ch, 0, &s)) { ... s.buttons, s.axes[ACI_AXIS_LX] ... }
-//   3. Ao descarregar o jogo: aci_input_close(ch).
+//   3. When unloading the game: aci_input_close(ch).
 //
-// Um leitor por canal: não chame aci_input_poll do mesmo canal em duas threads.
+// One reader per channel: do not call aci_input_poll on the same channel from two threads.
 //
-// Windows: a implementação é anyconsole_ipc.dll (runtime/ipc). O shell passa o
-// HANDLE do mapeamento (herdado, só leitura) na linha de comando do core;
-// passe o valor dele em aci_input_open no lugar do fd (handles do Windows
-// cabem em 32 bits). Lá, time_ns e aci_now_ns usam QueryPerformanceCounter.
+// Windows: the implementation is anyconsole_ipc.dll (runtime/ipc). The shell passes the
+// mapping HANDLE (inherited, read-only) on the core's command line;
+// pass its value to aci_input_open instead of the fd (Windows handles
+// fit in 32 bits). There, time_ns and aci_now_ns use QueryPerformanceCounter.
 
 #ifndef ANYCONSOLE_IPC_H
 #define ANYCONSOLE_IPC_H
@@ -40,27 +40,27 @@ enum {
     ACI_AXIS_R2 = 5,
 };
 
-// Botões: mesmos valores de ICore::BUTTON_* (ICore.aidl).
+// Buttons: same values as ICore::BUTTON_* (ICore.aidl).
 
 typedef struct AciPadState {
-    uint64_t time_ns;      // CLOCK_MONOTONIC de quando o shell escreveu
-    uint32_t buttons;      // máscara ICore::BUTTON_*
-    float axes[ACI_AXES];  // sticks de -1 a 1; gatilhos de 0 a 1
+    uint64_t time_ns;      // CLOCK_MONOTONIC of when the shell wrote it
+    uint32_t buttons;      // ICore::BUTTON_* mask
+    float axes[ACI_AXES];  // sticks from -1 to 1; triggers from 0 to 1
 } AciPadState;
 
 typedef struct AciChannel AciChannel;
 
-// NULL se o fd (ou HANDLE, no Windows) não for um canal válido. Duplica o
-// fd/handle: o chamador fecha o dele.
+// NULL if the fd (or HANDLE, on Windows) is not a valid channel. Duplicates the
+// fd/handle: the caller closes its own.
 AciChannel* aci_input_open(int fd);
 
-// false se a porta não existir ou o shell travou no meio de uma escrita
-// (nesse caso *out não muda).
+// false if the port does not exist or the shell stalled in the middle of a write
+// (in that case *out is unchanged).
 bool aci_input_poll(AciChannel* channel, uint32_t port, AciPadState* out);
 
 void aci_input_close(AciChannel* channel);
 
-// CLOCK_MONOTONIC em ns, pra comparar com AciPadState::time_ns.
+// CLOCK_MONOTONIC in ns, to compare with AciPadState::time_ns.
 uint64_t aci_now_ns(void);
 
 #ifdef __cplusplus

@@ -5,19 +5,19 @@ import android.os.ParcelFileDescriptor
 import java.io.Closeable
 
 /**
- * Canal de input por shared memory (implementado em Rust, `runtime/ipc`).
+ * Shared memory input channel (implemented in Rust, `runtime/ipc`).
  *
- * - Shell: [create], [write] a cada evento de controle e [fileDescriptor] pra
- *   mandar ao core via `ICore.setInputChannel`.
- * - Core: [open] com o descritor recebido; uma vez por frame, [poll] e depois
- *   [buttons], [axis] e [timeNs].
+ * - Shell: [create], [write] on every controller event and [fileDescriptor] to
+ *   send to the core via `ICore.setInputChannel`.
+ * - Core: [open] with the received descriptor; once per frame, [poll] and then
+ *   [buttons], [axis] and [timeNs].
  *
- * Não é thread-safe: cada instância deve ser usada (e fechada) por uma thread
- * de cada vez.
+ * Not thread-safe: each instance must be used (and closed) by one thread
+ * at a time.
  */
 class InputChannel private constructor(private var handle: Long) : Closeable {
 
-    /** Duplica o descritor da região, pra mandar ao core. Quem recebe fecha. */
+    /** Duplicates the region's descriptor, to send to the core. The receiver closes it. */
     fun fileDescriptor(): ParcelFileDescriptor = ParcelFileDescriptor.fromFd(InputNative.fd(checkOpen()))
 
     fun write(
@@ -29,22 +29,22 @@ class InputChannel private constructor(private var handle: Long) : Closeable {
         ry: Float = 0f,
         l2: Float = 0f,
         r2: Float = 0f,
-        /** Dedo apontando, de 0 a 1 na tela (x pra direita, y pra baixo); vale com [POINTER_DOWN]. */
+        /** Pointing finger, from 0 to 1 on the screen (x to the right, y down); valid with [POINTER_DOWN]. */
         pointerX: Float = 0f,
         pointerY: Float = 0f,
         pointerFlags: Int = 0,
     ): Boolean = InputNative.write(checkOpen(), port, buttons, lx, ly, rx, ry, l2, r2, pointerX, pointerY, pointerFlags)
 
-    /** Tira um retrato consistente da porta. false = shell travou no meio de uma escrita. */
+    /** Takes a consistent snapshot of the port. false = the shell stalled in the middle of a write. */
     fun poll(port: Int): Boolean = InputNative.poll(checkOpen(), port)
 
-    /** Do último [poll]. Máscara `ICore.BUTTON_*`. */
+    /** From the last [poll]. `ICore.BUTTON_*` mask. */
     val buttons: Int get() = InputNative.buttons(checkOpen())
 
-    /** Do último [poll]. Índices [AXIS_LX]..[AXIS_R2], de -1 a 1 (gatilhos de 0 a 1). */
+    /** From the last [poll]. Indices [AXIS_LX]..[AXIS_R2], from -1 to 1 (triggers from 0 to 1). */
     fun axis(index: Int): Float = InputNative.axis(checkOpen(), index)
 
-    /** Do último [poll]: CLOCK_MONOTONIC (ns) de quando o shell escreveu. */
+    /** From the last [poll]: CLOCK_MONOTONIC (ns) of when the shell wrote it. */
     val timeNs: Long get() = InputNative.timeNs(checkOpen())
 
     override fun close() {
@@ -64,22 +64,22 @@ class InputChannel private constructor(private var handle: Long) : Closeable {
         const val AXIS_L2 = 4
         const val AXIS_R2 = 5
 
-        /** `pointerFlags`: um dedo apontando (Wii, pistola). */
+        /** `pointerFlags`: a finger pointing (Wii, light gun). */
         const val POINTER_DOWN = 1
 
-        /** Lado do shell. null se o sistema recusar criar a região. */
+        /** Shell side. null if the system refuses to create the region. */
         fun create(): InputChannel? = InputNative.create().takeIf { it != 0L }?.let(::InputChannel)
 
-        /** Lado do core. null se o descritor não for um canal válido. Não fecha [pfd]. */
+        /** Core side. null if the descriptor is not a valid channel. Does not close [pfd]. */
         fun open(pfd: ParcelFileDescriptor): InputChannel? =
             InputNative.open(pfd.fd).takeIf { it != 0L }?.let(::InputChannel)
 
-        /** CLOCK_MONOTONIC em ns, o mesmo relógio de [timeNs]. */
+        /** CLOCK_MONOTONIC in ns, the same clock as [timeNs]. */
         fun nowNs(): Long = InputNative.nowNs()
     }
 }
 
-/** Funções nativas de `runtime/ipc/src/jni.rs`. */
+/** Native functions from `runtime/ipc/src/jni.rs`. */
 internal object InputNative {
     init {
         System.loadLibrary("anyconsole_ipc")
