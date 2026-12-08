@@ -28,16 +28,16 @@ import java.io.FileInputStream
 import java.io.InputStream
 
 /**
- * O "Adicionar" da biblioteca: arquivos soltos ou uma pasta inteira, e em
- * qualquer um dos dois:
- * - jogos entram na biblioteca (os arquivos continuam onde estão);
- * - BIOS ([Bios]) vão pra pasta `system` dos cores do console;
- * - .zip e .7z ([Archives]) têm os jogos extraídos pra pasta `games` do app
- *   (o core lê o jogo descompactado) e as BIOS instaladas. Um .zip de DOS
- *   entra inteiro, que o DOSBox abre compactado.
+ * The library's "Add": loose files or a whole folder, and in
+ * either case:
+ * - games go into the library (the files stay where they are);
+ * - BIOS files ([Bios]) go to the `system` folder of the console's cores;
+ * - .zip and .7z ([Archives]) get their games extracted to the app's `games` folder
+ *   (the core reads the uncompressed game) and their BIOS files installed. A DOS .zip
+ *   goes in whole, since DOSBox opens it compressed.
  *
- * Roda fora da interface e sobrevive à tela girar: um .7z de PS2 leva
- * minutos pra extrair. A interface ouve [events] e mostra [progress].
+ * Runs off the UI thread and survives screen rotation: a PS2 .7z takes
+ * minutes to extract. The UI listens to [events] and shows [progress].
  */
 class Importer private constructor(context: Context) {
 
@@ -49,25 +49,25 @@ class Importer private constructor(context: Context) {
     sealed interface Event {
         data class Message(val text: String) : Event
 
-        /** Jogo novo na biblioteca: a interface pode selecioná-lo. */
+        /** New game in the library: the UI can select it. */
         data class Added(val game: Game) : Event
 
-        /** Mais de um core abre o jogo: o usuário escolhe. */
+        /** More than one core opens the game: the user picks. */
         data class Choose(val uri: Uri, val fileName: String, val extras: List<Uri>, val candidates: List<CoreInfo>) : Event
     }
 
     private val _events = MutableSharedFlow<Event>(extraBufferCapacity = 64)
     val events: SharedFlow<Event> = _events.asSharedFlow()
 
-    /** Extração em andamento: nome do arquivo e bytes feitos/total. */
+    /** Extraction in progress: file name and bytes done/total. */
     data class Progress(val name: String, val done: Long, val total: Long)
 
     private val _progress = MutableStateFlow<Progress?>(null)
     val progress: StateFlow<Progress?> = _progress.asStateFlow()
 
-    /** O que um "Adicionar" juntou, pra avisar no fim de uma vez. */
+    /** What an "Add" collected, to report all at once at the end. */
     private class Batch(
-        /** Arquivos escolhidos um a um: pergunta o core quando há mais de um. */
+        /** Files picked one by one: asks for the core when there is more than one. */
         val ask: Boolean,
     ) {
         val added = ArrayList<Game>()
@@ -76,7 +76,7 @@ class Importer private constructor(context: Context) {
         val choose = ArrayList<Event.Choose>()
     }
 
-    // ---- Entradas ----
+    // ---- Entry points ----
 
     fun importFiles(uris: List<Uri>) {
         if (uris.isEmpty()) return
@@ -90,7 +90,7 @@ class Importer private constructor(context: Context) {
     }
 
     fun importFolder(tree: Uri) {
-        // A permissão da pasta vale pros arquivos dentro dela, também depois de reiniciar.
+        // The folder's permission covers the files inside it, also after a restart.
         runCatching { app.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         scope.launch {
             queue.withLock {
@@ -102,7 +102,7 @@ class Importer private constructor(context: Context) {
         }
     }
 
-    // ---- Arquivos soltos ----
+    // ---- Loose files ----
 
     private suspend fun addFiles(uris: List<Uri>, cores: List<CoreInfo>, batch: Batch) {
         val plain = ArrayList<Uri>()
@@ -126,7 +126,7 @@ class Importer private constructor(context: Context) {
         }
     }
 
-    // ---- Pasta ----
+    // ---- Folder ----
 
     private suspend fun addFolder(tree: Uri, cores: List<CoreInfo>, batch: Batch) {
         val resolver = app.contentResolver
@@ -150,15 +150,15 @@ class Importer private constructor(context: Context) {
         }
     }
 
-    // ---- .zip e .7z ----
+    // ---- .zip and .7z ----
 
     /**
-     * Compactados que entram inteiros, sem extrair, se algum core abre a
-     * extensão deles:
-     * - .zip de DOS (com .exe/.com/.bat dentro): o DOSBox monta o compactado
-     *   como disco;
-     * - romset de arcade (vários chips, sem folha de disco nem BIOS), se há
-     *   core de arcade: o MAME lê os chips de dentro do .zip.
+     * Archives that go in whole, without extracting, if some core opens
+     * their extension:
+     * - DOS .zip (with .exe/.com/.bat inside): DOSBox mounts the archive
+     *   as a disk;
+     * - arcade romset (several chips, no disc sheet or BIOS), if there is
+     *   an arcade core: MAME reads the chips from inside the .zip.
      */
     private fun keepsWhole(uri: Uri, name: String, cores: List<CoreInfo>): Boolean {
         val ext = CoreMatch.extensionOf(name)
@@ -236,7 +236,7 @@ class Importer private constructor(context: Context) {
                 }
             }
         } catch (e: Exception) {
-            // O que ficou pela metade não serve pra nada.
+            // What was left half-done is useless.
             written.lastOrNull()?.delete()
             throw e
         } finally {
@@ -251,7 +251,7 @@ class Importer private constructor(context: Context) {
         val groups = GameFiles.group(written, { it.name }, { f -> runCatching { f.readText() }.getOrNull() })
         for (g in groups) {
             if (g.missing.isNotEmpty()) batch.notes += app.getString(R.string.toast_missing_files, g.main.name, g.missing.joinToString(", "))
-            // Folha solta que não cita nada do compactado não é jogo.
+            // A loose sheet that lists nothing from the archive isn't a game.
             if (CoreMatch.extensionOf(g.main.name) in GameFiles.SHEETS && g.extras.isEmpty() && !opens(g.main.name, cores)) continue
             addGame(byFile.getValue(g.main), g.main.name, g.extras.map { byFile.getValue(it) }, cores, batch)
         }
@@ -260,17 +260,17 @@ class Importer private constructor(context: Context) {
     // ---- BIOS ----
 
     /**
-     * Se o arquivo for uma BIOS, instala nos cores do console e devolve true.
-     * [open] só é chamado se o nome e o tamanho deixam a dúvida.
+     * If the file is a BIOS, installs it into the console's cores and returns true.
+     * [open] is only called if the name and size leave it in doubt.
      */
     private fun installIfBios(name: String, size: Long, batch: Batch, open: () -> InputStream?): Boolean {
-        // Romsets de BIOS de arcade (naomi.zip...) passam dos 8 MB das de PS2.
+        // Arcade BIOS romsets (naomi.zip...) exceed the 8 MB of the PS2 ones.
         val limit = if (Archives.isArchive(name)) ARCHIVE_BIOS_MAX else Bios.PS2_SIZES.last + 1
         val bytes = runCatching { open()?.use { readUpTo(it, limit) } }.getOrNull() ?: return false
         val realSize = if (size >= 0) size else bytes.size.toLong()
         if (bytes.size.toLong() != realSize) return false
         val match = Bios.identify(name, realSize, bytes) ?: return false
-        // Fica guardada: um core do console instalado depois recebe sozinho.
+        // Kept stored: a core for the console installed later gets it automatically.
         val vault = BiosVault.get(app)
         runCatching { vault.keep(match, bytes) }.onFailure { Log.w(TAG, "Não guardou a BIOS ${match.path}", it) }
         val targets = CoreRegistry.query(app).filter { it.console in match.consoles }
@@ -287,7 +287,7 @@ class Importer private constructor(context: Context) {
         return true
     }
 
-    // ---- Jogos ----
+    // ---- Games ----
 
     private suspend fun addGame(uri: Uri, name: String, extras: List<Uri>, cores: List<CoreInfo>, batch: Batch) {
         val ext = CoreMatch.extensionOf(name)
@@ -305,7 +305,7 @@ class Importer private constructor(context: Context) {
         }
     }
 
-    // ---- Fim ----
+    // ---- End ----
 
     private fun finish(batch: Batch, folder: Boolean) {
         batch.notes.forEach { emit(Event.Message(it)) }
@@ -324,7 +324,7 @@ class Importer private constructor(context: Context) {
         batch.choose.forEach { emit(it) }
     }
 
-    /** Uma etapa que falhou vira aviso, sem parar as outras. */
+    /** A step that failed becomes a notice, without stopping the others. */
     private suspend fun runStep(block: suspend () -> Unit) {
         try {
             block()
@@ -338,7 +338,7 @@ class Importer private constructor(context: Context) {
         _events.tryEmit(e)
     }
 
-    // ---- Utilidades ----
+    // ---- Utilities ----
 
     private fun opens(name: String, cores: List<CoreInfo>): Boolean {
         val ext = CoreMatch.extensionOf(name)
@@ -351,7 +351,7 @@ class Importer private constructor(context: Context) {
         }
     }.getOrNull() ?: -1L
 
-    /** Endereço de um arquivo da pasta do app no provider dele (o mesmo que o app Arquivos usa). */
+    /** URI of a file in the app's folder through its provider (the same one the Files app uses). */
     private fun providerUri(f: File): Uri = DocumentsContract.buildDocumentUri(
         "${app.packageName}.documents",
         AppFilesProvider.docId(app.filesDir.canonicalFile, f.canonicalFile),
@@ -367,14 +367,14 @@ class Importer private constructor(context: Context) {
         private val DOS_PROGRAMS = setOf("exe", "com", "bat")
         private const val ARCHIVE_BIOS_MAX = 64L * 1024 * 1024
 
-        /** O que fica num compactado que entra inteiro (ver [keepsWhole]); [arcade]: há core de arcade que abre a extensão. */
+        /** What stays in an archive that goes in whole (see [keepsWhole]); [arcade]: there's an arcade core that opens the extension. */
         internal fun keepsWhole(items: List<Archives.Item>, arcade: Boolean): Boolean {
             if (items.any { CoreMatch.extensionOf(it.name) in DOS_PROGRAMS }) return true
             return arcade && items.size >= 2 &&
                 items.none { CoreMatch.extensionOf(it.name) in GameFiles.SHEETS || Bios.hasBiosName(it.name) }
         }
 
-        /** Lê até [limit] bytes (a BIOS inteira, nunca um jogo). */
+        /** Reads up to [limit] bytes (the whole BIOS, never a game). */
         fun readUpTo(input: InputStream, limit: Long): ByteArray {
             val out = java.io.ByteArrayOutputStream()
             val buf = ByteArray(64 * 1024)

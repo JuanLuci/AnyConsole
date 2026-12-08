@@ -5,35 +5,35 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
- * Onde fica cada controle na tela e o que ele aperta. Sem Android: dá pra
- * testar no PC.
+ * Where each control sits on the screen and what it presses. No Android: can be
+ * tested on the PC.
  *
- * Os bits são os do [ICore], que é posicional (layout Xbox): [ICore.BUTTON_A]
- * é o botão de baixo, [ICore.BUTTON_B] o da direita, [ICore.BUTTON_X] o da
- * esquerda e [ICore.BUTTON_Y] o de cima. Num core libretro isso vira B, A, Y e
- * X do RetroPad. Por isso o "A" de um NES (botão da direita) manda
- * [ICore.BUTTON_B]. O rótulo de cada botão segue o mapeamento do core do
- * console (ver os comentários em [spec]).
+ * The bits are [ICore]'s, which is positional (Xbox layout): [ICore.BUTTON_A]
+ * is the bottom button, [ICore.BUTTON_B] the right one, [ICore.BUTTON_X] the
+ * left one and [ICore.BUTTON_Y] the top one. In a libretro core these become the
+ * RetroPad's B, A, Y and X. That's why an NES "A" (the right button) sends
+ * [ICore.BUTTON_B]. Each button's label follows the mapping of the console's
+ * core (see the comments in [spec]).
  *
- * Ideias de outros emuladores livres: analógico flutuante (Dolphin, PPSSPP),
- * a área entre dois botões aperta os dois (o "ABXY diagonal" do RetroArch e
- * os botões compostos do Lemuroid), ombros nos cantos de cima em paisagem.
+ * Ideas from other open-source emulators: floating stick (Dolphin, PPSSPP),
+ * the area between two buttons presses both (RetroArch's "ABXY diagonal" and
+ * Lemuroid's composite buttons), shoulders in the top corners in landscape.
  */
 object TouchLayout {
 
     /**
-     * MENU: o botão que abre o menu do jogo (a View trata, não vira bit).
-     * ACTION: acelerar ou voltar no tempo ([Control.action]), não vai pro jogo.
+     * MENU: the button that opens the game menu (the View handles it, it isn't a bit).
+     * ACTION: fast-forward or rewind ([Control.action]), doesn't go to the game.
      */
     enum class Kind { DPAD, ROUND, PILL, STICK, MENU, ACTION }
 
     /**
-     * Um controle. `r`: raio (DPAD, ROUND, STICK) ou meia largura (PILL);
-     * `halfH`: meia altura da PILL. [group]: botões vizinhos do mesmo grupo
-     * apertam juntos quando o dedo cai entre eles. [stick]: qual analógico um
-     * STICK move (1 esquerdo, 2 direito). [pushX]/[pushY]: um botão que
-     * empurra o analógico direito (os botões C do N64). [action]: o que um
-     * ACTION faz ([ACTION_FAST], [ACTION_REWIND]).
+     * A control. `r`: radius (DPAD, ROUND, STICK) or half width (PILL);
+     * `halfH`: half height of the PILL. [group]: neighboring buttons of the same group
+     * press together when the finger lands between them. [stick]: which stick a
+     * STICK moves (1 left, 2 right). [pushX]/[pushY]: a button that
+     * pushes the right stick (the N64 C buttons). [action]: what an
+     * ACTION does ([ACTION_FAST], [ACTION_REWIND]).
      */
     data class Control(
         val kind: Kind,
@@ -50,10 +50,10 @@ object TouchLayout {
         val action: Int = 0,
     )
 
-    /** Acelerar enquanto segura. */
+    /** Fast-forward while held. */
     const val ACTION_FAST = 1
 
-    /** Voltar no tempo enquanto segura. */
+    /** Rewind while held. */
     const val ACTION_REWIND = 2
 
     private data class Btn(val label: String, val bits: Int)
@@ -61,11 +61,11 @@ object TouchLayout {
     private enum class Face { ONE, TWO, THREE, DIAMOND, SATURN, GAMECUBE, N64 }
 
     /**
-     * O controle de um console. [face]: na ordem que [Face] espera (DIAMOND:
-     * cima, esquerda, baixo, direita). [shoulders]: fileiras de ombros (esquerdo,
-     * direito; null deixa o lado vazio), a primeira em cima. [sticks]:
-     * quantos analógicos (0, 1 ou 2); com analógico o direcional fica menor,
-     * em cima dele.
+     * A console's controller. [face]: in the order [Face] expects (DIAMOND:
+     * top, left, bottom, right). [shoulders]: rows of shoulders (left,
+     * right; null leaves that side empty), the first one on top. [sticks]:
+     * how many sticks (0, 1 or 2); with a stick the D-pad gets smaller,
+     * above it.
      */
     private data class Spec(
         val style: Face,
@@ -74,7 +74,7 @@ object TouchLayout {
         val sticks: Int = 0,
         val select: Btn? = SELECT,
         val start: Btn = START,
-        /** Gatilho perto do analógico (o Z do N64, que fica atrás do controle). */
+        /** Trigger near the stick (the N64's Z, which sits on the back of the controller). */
         val nearStick: Btn? = null,
         val cButtons: Boolean = false,
         val rightStickLabel: String = "",
@@ -96,13 +96,13 @@ object TouchLayout {
     )
 
     private fun spec(console: String): Spec = when (console) {
-        // Stella: o botão do joystick é o B do RetroPad.
+        // Stella: the joystick button is the RetroPad's B.
         "a2600" -> Spec(Face.ONE, listOf(Btn("●", ICore.BUTTON_A)), select = null)
         "nes", "gb", "gbc" -> Spec(Face.TWO, listOf(Btn("B", ICore.BUTTON_A), Btn("A", ICore.BUTTON_B)))
         "gba" -> Spec(Face.TWO, listOf(Btn("B", ICore.BUTTON_A), Btn("A", ICore.BUTTON_B)), L_R)
         "sms", "gg" -> Spec(Face.TWO, listOf(Btn("1", ICore.BUTTON_A), Btn("2", ICore.BUTTON_B)), select = null)
         "pce" -> Spec(Face.TWO, listOf(Btn("II", ICore.BUTTON_A), Btn("I", ICore.BUTTON_B)), start = Btn("RUN", ICore.BUTTON_START))
-        // Beetle PC-FX: I e II são A e B do RetroPad, III e IV são X e Y, V e VI são L e R.
+        // Beetle PC-FX: I and II are the RetroPad's A and B, III and IV are X and Y, V and VI are L and R.
         "pcfx" -> Spec(
             Face.SATURN,
             listOf(
@@ -111,17 +111,17 @@ object TouchLayout {
             ),
             start = Btn("RUN", ICore.BUTTON_START),
         )
-        // Beetle NGP: A e B são B e A do RetroPad; o Option é o Start.
+        // Beetle NGP: A and B are the RetroPad's B and A; Option is Start.
         "ngp" -> Spec(
             Face.TWO,
             listOf(Btn("A", ICore.BUTTON_A), Btn("B", ICore.BUTTON_B)),
             select = null,
             start = Btn("OPTION", ICore.BUTTON_START),
         )
-        // Beetle Cygne e Beetle VB: B e A são B e A do RetroPad.
+        // Beetle Cygne and Beetle VB: B and A are the RetroPad's B and A.
         "ws" -> Spec(Face.TWO, listOf(Btn("B", ICore.BUTTON_A), Btn("A", ICore.BUTTON_B)), select = null)
         "vb" -> Spec(Face.TWO, listOf(Btn("B", ICore.BUTTON_A), Btn("A", ICore.BUTTON_B)), L_R)
-        // Handy: B e A são B e A do RetroPad, Option 1 e 2 são L e R, o Start pausa.
+        // Handy: B and A are the RetroPad's B and A, Option 1 and 2 are L and R, Start pauses.
         "lynx" -> Spec(
             Face.TWO,
             listOf(Btn("B", ICore.BUTTON_A), Btn("A", ICore.BUTTON_B)),
@@ -129,42 +129,42 @@ object TouchLayout {
             select = null,
             start = Btn("PAUSE", ICore.BUTTON_START),
         )
-        // ProSystem: 1 e 2 são B e A do RetroPad; Select e Pause do console.
+        // ProSystem: 1 and 2 are the RetroPad's B and A; the console's Select and Pause.
         "a7800" -> Spec(Face.TWO, listOf(Btn("1", ICore.BUTTON_A), Btn("2", ICore.BUTTON_B)), start = Btn("PAUSE", ICore.BUTTON_START))
-        // Virtual Jaguar: C, B e A são Y, B e A do RetroPad; Pause e Option são Select e Start.
+        // Virtual Jaguar: C, B and A are the RetroPad's Y, B and A; Pause and Option are Select and Start.
         "jaguar" -> Spec(
             Face.THREE,
             listOf(Btn("C", ICore.BUTTON_X), Btn("B", ICore.BUTTON_A), Btn("A", ICore.BUTTON_B)),
             select = Btn("PAUSE", ICore.BUTTON_SELECT),
             start = Btn("OPTION", ICore.BUTTON_START),
         )
-        // Gearcoleco: os botões amarelo (esquerdo) e vermelho (direito) são B e
-        // A do RetroPad; as teclas 1 e 2 do teclado numérico são Y e X.
+        // Gearcoleco: the yellow (left) and red (right) buttons are the RetroPad's
+        // B and A; keypad keys 1 and 2 are Y and X.
         "coleco" -> Spec(
             Face.DIAMOND,
             listOf(Btn("2", ICore.BUTTON_Y), Btn("1", ICore.BUTTON_X), Btn("L", ICore.BUTTON_A), Btn("R", ICore.BUTTON_B)),
             select = null,
         )
-        // PokeMini: B e A são B e A do RetroPad, C é o R, o L sacode o console.
+        // PokeMini: B and A are the RetroPad's B and A, C is R, L shakes the console.
         "pokemini" -> Spec(
             Face.TWO,
             listOf(Btn("B", ICore.BUTTON_A), Btn("A", ICore.BUTTON_B)),
             listOf(Btn("SHAKE", ICore.BUTTON_L1) to Btn("C", ICore.BUTTON_R1)),
             select = null,
         )
-        // NeoCD: A, B, C e D são B, A, Y e X do RetroPad.
+        // NeoCD: A, B, C and D are the RetroPad's B, A, Y and X.
         "neocd" -> Spec(
             Face.DIAMOND,
             listOf(Btn("D", ICore.BUTTON_Y), Btn("C", ICore.BUTTON_X), Btn("A", ICore.BUTTON_A), Btn("B", ICore.BUTTON_B)),
         )
-        // BlastEm: A, B e C do Mega Drive são B, A e R do RetroPad.
+        // BlastEm: the Mega Drive's A, B and C are the RetroPad's B, A and R.
         "md" -> Spec(
             Face.THREE,
             listOf(Btn("A", ICore.BUTTON_A), Btn("B", ICore.BUTTON_B), Btn("C", ICore.BUTTON_R1)),
             select = null,
         )
-        // ClownMDEmu (Mega CD): A, B e C são Y, B e A do RetroPad; X, Y e Z
-        // são L, X e R; o Mode é o Select.
+        // ClownMDEmu (Mega CD): A, B and C are the RetroPad's Y, B and A; X, Y and Z
+        // are L, X and R; Mode is Select.
         "segacd" -> Spec(
             Face.SATURN,
             listOf(
@@ -174,12 +174,12 @@ object TouchLayout {
             select = Btn("MODE", ICore.BUTTON_SELECT),
         )
         "snes", "nds", "dos" -> Spec(Face.DIAMOND, NINTENDO, L_R)
-        // PCSX ReARMed e SwanStation começam com o controle digital.
+        // PCSX ReARMed and SwanStation start with the digital controller.
         "ps1", "psx" -> Spec(Face.DIAMOND, PLAYSTATION, PS_SHOULDERS)
         "psp" -> Spec(Face.DIAMOND, PLAYSTATION, L_R, sticks = 1)
         "ps2" -> Spec(Face.DIAMOND, PLAYSTATION, PS_SHOULDERS, sticks = 2)
-        // Mupen64Plus-Next: A e B são B e Y do RetroPad, Z é o L2, L e R são
-        // L e R, os botões C são o analógico direito.
+        // Mupen64Plus-Next: A and B are the RetroPad's B and Y, Z is L2, L and R are
+        // L and R, the C buttons are the right stick.
         "n64" -> Spec(
             Face.N64,
             listOf(Btn("A", ICore.BUTTON_A), Btn("B", ICore.BUTTON_X)),
@@ -189,8 +189,8 @@ object TouchLayout {
             nearStick = Btn("Z", ICore.BUTTON_L2),
             cButtons = true,
         )
-        // Dolphin: A, B, X e Y do GameCube são os mesmos nomes do RetroPad; L
-        // e R (analógicos) são L2 e R2, o Z é o R, o C-stick é o analógico direito.
+        // Dolphin: the GameCube's A, B, X and Y are the same names on the RetroPad; L
+        // and R (analog) are L2 and R2, Z is R, the C-stick is the right stick.
         "gc" -> Spec(
             Face.GAMECUBE,
             listOf(Btn("A", ICore.BUTTON_B), Btn("B", ICore.BUTTON_A), Btn("X", ICore.BUTTON_Y), Btn("Y", ICore.BUTTON_X)),
@@ -199,7 +199,7 @@ object TouchLayout {
             select = null,
             rightStickLabel = "C",
         )
-        // Dolphin, Classic Controller: L e R são L2 e R2, ZL e ZR são L e R.
+        // Dolphin, Classic Controller: L and R are L2 and R2, ZL and ZR are L and R.
         "wii" -> Spec(
             Face.DIAMOND,
             NINTENDO,
@@ -222,8 +222,8 @@ object TouchLayout {
             select = Btn("−", ICore.BUTTON_SELECT),
             start = Btn("+", ICore.BUTTON_START),
         )
-        // Beetle Saturn: A, B e C são B, A e R do RetroPad; X, Y e Z são Y,
-        // X e L; L e R são L2 e R2.
+        // Beetle Saturn: A, B and C are the RetroPad's B, A and R; X, Y and Z are Y,
+        // X and L; L and R are L2 and R2.
         "saturn" -> Spec(
             Face.SATURN,
             listOf(
@@ -233,8 +233,8 @@ object TouchLayout {
             listOf(Btn("L", ICore.BUTTON_L2) to Btn("R", ICore.BUTTON_R2)),
             select = null,
         )
-        // Flycast: posição do Xbox (A embaixo, B direita, X esquerda, Y em
-        // cima); os gatilhos L e R são L2 e R2.
+        // Flycast: Xbox positions (A bottom, B right, X left, Y
+        // top); the L and R triggers are L2 and R2.
         "dc" -> Spec(
             Face.DIAMOND,
             listOf(Btn("Y", ICore.BUTTON_Y), Btn("X", ICore.BUTTON_X), Btn("A", ICore.BUTTON_A), Btn("B", ICore.BUTTON_B)),
@@ -249,21 +249,21 @@ object TouchLayout {
     private const val C_BUTTONS = 2
 
     /**
-     * Controles pra uma tela de [w] x [h] pixels, com [dp] pixels por dp.
-     * Em retrato o controle fica embaixo do jogo; em paisagem, nos cantos,
-     * com os ombros em cima.
+     * Controls for a [w] x [h] pixel screen, with [dp] pixels per dp.
+     * In portrait the controller sits below the game; in landscape, in the corners,
+     * with the shoulders on top.
      */
     fun layout(console: String, w: Float, h: Float, dp: Float, size: Float = 1f): List<Control> {
         val s = spec(console)
         val out = ArrayList<Control>()
         val portrait = h > w
-        // Tamanho base limitado pelo lado menor, pra caber em tela pequena; [size] é o do jogador.
+        // Base size limited by the shorter side, to fit small screens; [size] is the player's.
         val u = minOf(dp, minOf(w, h) / 360f) * size
         val m = 20 * u
         val pillW = 34 * u
         val pillH = 16 * u
 
-        // Esquerda: o controle principal (direcional ou analógico) embaixo.
+        // Left: the main control (D-pad or stick) at the bottom.
         val mainR = if (s.sticks > 0) 58 * u else 64 * u
         val mainCx = m + 64 * u
         val mainCy = h - m - 64 * u - 8 * u
@@ -274,8 +274,8 @@ object TouchLayout {
             val cy = mainCy - mainR - 22 * u - r
             out += Control(Kind.DPAD, mainCx, cy, r)
             leftTop = cy - r
-            // Z do N64: ao lado do analógico; em retrato não cabe ali (encosta nos
-            // botões) e vai pra direita do direcional.
+            // N64 Z: next to the stick; in portrait it doesn't fit there (it touches the
+            // buttons) and goes to the right of the D-pad.
             s.nearStick?.let { b ->
                 if (portrait) {
                     out += round(b, mainCx + r + 38 * u, cy, 26 * u, group = 0)
@@ -288,15 +288,15 @@ object TouchLayout {
             leftTop = mainCy - mainR
         }
 
-        // Direita: botões de ação embaixo, espelhando o controle principal.
-        // Com poucos botões, maiores (Celeste no NES é pulo e dash o tempo todo).
+        // Right: action buttons at the bottom, mirroring the main control.
+        // With few buttons, bigger ones (Celeste on the NES is jump and dash all the time).
         val btnR = when (s.style) {
             Face.ONE, Face.TWO -> 34 * u
             Face.THREE -> 31 * u
             else -> 28 * u
         }
         val gap = btnR * 1.9f
-        // Centro dos botões: os grandes encostam na borda com a mesma folga.
+        // Center of the buttons: the big ones sit against the edge with the same margin.
         val fx = when (s.style) {
             Face.ONE -> w - m - 1.3f * btnR - 12 * u
             Face.TWO -> w - 8 * u - (0.75f * gap + btnR)
@@ -324,7 +324,7 @@ object TouchLayout {
                 out += round(f[3], fx + gap, fy, btnR)
             }
             Face.SATURN -> {
-                // Duas fileiras de três, a de cima um pouco deslocada, como no controle.
+                // Two rows of three, the top one slightly offset, as on the controller.
                 val r = 24 * u
                 val sx = fx - 18 * u
                 val dx = 2.3f * r
@@ -335,7 +335,7 @@ object TouchLayout {
                 rightTop = fy - 2.6f * r
             }
             Face.GAMECUBE -> {
-                // A grande no meio, B embaixo à esquerda, X à direita, Y em cima.
+                // Big A in the middle, B bottom left, X to the right, Y on top.
                 out += round(f[0], fx, fy, 34 * u)
                 out += round(f[1], fx - 54 * u, fy + 32 * u, 22 * u)
                 out += round(f[2], fx + 54 * u, fy - 26 * u, 24 * u)
@@ -343,14 +343,14 @@ object TouchLayout {
                 rightTop = fy - 84 * u
             }
             Face.N64 -> {
-                // B em cima à esquerda do A, como no controle.
+                // B above and to the left of A, as on the controller.
                 out += round(f[0], fx + 8 * u, fy + 20 * u, 34 * u)
                 out += round(f[1], fx - 60 * u, fy - 20 * u, 30 * u)
                 rightTop = fy - 50 * u
             }
         }
 
-        // Botões C (N64): losango pequeno em cima dos botões de ação.
+        // C buttons (N64): small diamond above the action buttons.
         if (s.cButtons) {
             val r = 20 * u
             val g = r * 1.9f
@@ -363,8 +363,8 @@ object TouchLayout {
             rightTop = cy - g - r
         }
 
-        // Analógico direito: em paisagem, embaixo entre o meio e os botões; em
-        // retrato não cabe ali e sobe pra cima dos botões.
+        // Right stick: in landscape, at the bottom between the middle and the buttons; in
+        // portrait it doesn't fit there and moves up above the buttons.
         var rightStickLeft = Float.MAX_VALUE
         if (s.sticks >= 2) {
             val r = 46 * u
@@ -378,7 +378,7 @@ object TouchLayout {
             }
         }
 
-        // Ombros: em paisagem nos cantos de cima; em retrato em cima de cada lado do controle.
+        // Shoulders: in landscape in the top corners; in portrait above each side of the controller.
         val rows = s.shoulders.size
         val rowGap = 2.6f * pillH
         val firstRowY = if (portrait) minOf(leftTop, rightTop) - 26 * u - pillH - (rows - 1).coerceAtLeast(0) * rowGap else m + pillH
@@ -388,20 +388,20 @@ object TouchLayout {
             if (r != null) out += pill(r, w - m - pillW, y, pillW, pillH)
         }
 
-        // Select e Start no meio: embaixo em paisagem; em retrato, na linha de cima
-        // do controle. Em paisagem estreita, se o analógico direito chega no meio,
-        // sobem pro alto, entre os ombros.
+        // Select and Start in the middle: at the bottom in landscape; in portrait, on the top
+        // row of the controller. In narrow landscape, if the right stick reaches the middle,
+        // they move up to the top, between the shoulders.
         val startW = 30 * u
         val pairRight = w / 2 + (if (s.select != null) startW * 2.25f else startW)
         val midY = when {
             portrait -> if (rows > 0) firstRowY else minOf(leftTop, rightTop) - 26 * u - pillH
-            // (abaixo do botão de menu, que fica no alto do meio)
+            // (below the menu button, which sits at the top middle)
             pairRight + 8 * u > rightStickLeft -> m + 2 * MENU_R * u + 8 * u + pillH * 0.8f
             else -> h - m - pillH
         }
-        // Menu do jogo: pequeno, no alto do meio (em cima do jogo, mas fora dos botões).
+        // Game menu: small, at the top middle (over the game, but away from the buttons).
         out += Control(Kind.MENU, w / 2, m + MENU_R * u, MENU_R * u)
-        // Voltar no tempo e acelerar dos lados do menu.
+        // Rewind and fast-forward on either side of the menu.
         out += Control(Kind.ACTION, w / 2 - 2.6f * MENU_R * u, m + MENU_R * u, MENU_R * u, label = "⏪", action = ACTION_REWIND)
         out += Control(Kind.ACTION, w / 2 + 2.6f * MENU_R * u, m + MENU_R * u, MENU_R * u, label = "⏩", action = ACTION_FAST)
 
@@ -416,8 +416,8 @@ object TouchLayout {
     }
 
     /**
-     * Botões combinados do jogador ([bits] cada um, vários botões de uma vez),
-     * numa fileira no meio da altura, do lado direito; ele arrasta pra onde quiser.
+     * The player's combo buttons ([bits] each, several buttons at once),
+     * in a row at mid-height, on the right side; the player drags them wherever they like.
      */
     fun extras(console: String, bits: List<Int>, w: Float, h: Float, dp: Float, size: Float = 1f): List<Control> {
         val u = minOf(dp, minOf(w, h) / 360f) * size
@@ -427,7 +427,7 @@ object TouchLayout {
         }
     }
 
-    /** Os botões do console, com o nome que têm nele, pra montar um combinado. */
+    /** The console's buttons, with the names they have on it, to build a combo. */
     fun buttons(console: String): List<Pair<String, Int>> {
         val s = spec(console)
         val out = LinkedHashMap<Int, String>()
@@ -448,7 +448,7 @@ object TouchLayout {
         return out.map { (bit, label) -> label to bit }
     }
 
-    /** "A+B": os nomes dos botões de [bits] no console, na ordem de [buttons]. */
+    /** "A+B": the console's names for the buttons in [bits], in the order of [buttons]. */
     fun comboLabel(console: String, bits: Int): String =
         buttons(console).filter { bits and it.second != 0 }.joinToString("+") { it.first }
 
@@ -462,9 +462,9 @@ object TouchLayout {
         Control(Kind.PILL, cx, cy, halfW, halfH, b.bits, b.label)
 
     /**
-     * Bits do direcional pra um toque em ([x], [y]): 8 direções, com uma
-     * folga no centro. [anywhere]: o dedo começou no direcional, então vale
-     * mesmo se escorregou pra fora dele.
+     * D-pad bits for a touch at ([x], [y]): 8 directions, with a
+     * margin at the center. [anywhere]: the finger started on the D-pad, so it counts
+     * even if it slid off.
      */
     fun dpadBits(c: Control, x: Float, y: Float, anywhere: Boolean): Int {
         val dx = x - c.cx
@@ -472,8 +472,8 @@ object TouchLayout {
         val dist = hypot(dx, dy)
         if (dist < c.r * 0.15f) return 0
         if (!anywhere && dist > DPAD_REACH * c.r) return 0
-        // Diagonal mais larga que as retas (54° contra 36°): no dedo a diagonal
-        // é o que mais escapa, e jogo de plataforma vive dela. sen(18°) = 0,31.
+        // Diagonals wider than the straight directions (54° vs 36°): with a finger the diagonal
+        // is what slips most, and platformers live on it. sin(18°) = 0.31.
         val t = 0.31f * dist
         var bits = 0
         if (dx > t) bits = bits or ICore.BUTTON_RIGHT
@@ -483,7 +483,7 @@ object TouchLayout {
         return bits
     }
 
-    /** Distância normalizada (1 = na borda) de ([x], [y]) a um botão; infinito pros que não são botão. */
+    /** Normalized distance (1 = at the edge) from ([x], [y]) to a button; infinity for non-buttons. */
     private fun reach(c: Control, x: Float, y: Float): Float = when (c.kind) {
         Kind.ROUND -> hypot(x - c.cx, y - c.cy) / c.r
         Kind.PILL -> maxOf(abs(x - c.cx) / c.r, abs(y - c.cy) / (c.halfH * 1.4f))
@@ -491,11 +491,11 @@ object TouchLayout {
     }
 
     /**
-     * Os botões apertados por um dedo em ([x], [y]). Entre dois botões
-     * vizinhos do mesmo grupo (fora dos dois círculos, perto da linha que liga
-     * os centros) aperta os dois; senão o mais perto, com uma margem pra dedo
-     * gordo (70% do raio nos botões de ação, 20% nos outros, 15% na largura
-     * das pílulas).
+     * The buttons pressed by a finger at ([x], [y]). Between two neighboring
+     * buttons of the same group (outside both circles, near the line joining
+     * the centers) it presses both; otherwise the closest, with a margin for fat
+     * fingers (70% of the radius on action buttons, 20% on the others, 15% of the
+     * pills' width).
      */
     fun buttonsAt(controls: List<Control>, x: Float, y: Float): List<Control> {
         val rounds = controls.filter { it.kind == Kind.ROUND && it.group != 0 }
@@ -506,20 +506,20 @@ object TouchLayout {
                 if (a.group != b.group) continue
                 val r = minOf(a.r, b.r)
                 val d = hypot(a.cx - b.cx, a.cy - b.cy)
-                // Vizinhos: perto o bastante pra um dedo cobrir os dois.
+                // Neighbors: close enough for one finger to cover both.
                 if (d > a.r + b.r + 1.4f * r) continue
                 val da = hypot(x - a.cx, y - a.cy)
                 val db = hypot(x - b.cx, y - b.cy)
-                // Lente em volta do ponto entre as bordas: até 0,3 raio além
-                // da metade do caminho de cada centro, fora dos dois círculos.
+                // Lens around the point between the edges: up to 0.3 radius beyond
+                // the halfway point from each center, outside both circles.
                 val gapA = a.r + (d - a.r - b.r) / 2
                 val gapB = b.r + (d - a.r - b.r) / 2
                 if (da > a.r && db > b.r && da <= gapA + 0.3f * r && db <= gapB + 0.3f * r) return listOf(a, b)
             }
         }
         val best = controls.minByOrNull { reach(it, x, y) } ?: return emptyList()
-        // Os botões de ação pegam bem além do desenho (o dedo não vê onde
-        // encosta); os pequenos (C, Z, pílulas) só um pouco.
+        // Action buttons register well beyond their drawing (the finger can't see where
+        // it touches); the small ones (C, Z, pills) only a little.
         val limit = when {
             best.kind == Kind.PILL -> 1.15f
             best.group == FACE -> 1.7f
@@ -530,36 +530,36 @@ object TouchLayout {
 
     fun dpadOf(controls: List<Control>): Control? = controls.firstOrNull { it.kind == Kind.DPAD }
 
-    /** O botão de menu, se o dedo em ([x], [y]) pegou ele (com folga pro dedo). */
+    /** The menu button, if the finger at ([x], [y]) hit it (with a finger margin). */
     fun menuAt(controls: List<Control>, x: Float, y: Float): Control? =
         controls.firstOrNull { it.kind == Kind.MENU && hypot(x - it.cx, y - it.cy) <= it.r * 1.4f }
 
-    /** Acelerar ou voltar no tempo, se o dedo em ([x], [y]) pegou (com folga pro dedo). */
+    /** Fast-forward or rewind, if the finger at ([x], [y]) hit it (with a finger margin). */
     fun actionAt(controls: List<Control>, x: Float, y: Float): Control? = controls
         .filter { it.kind == Kind.ACTION && hypot(x - it.cx, y - it.cy) <= it.r * 1.4f }
         .minByOrNull { hypot(x - it.cx, y - it.cy) }
 
-    /** Raio do botão de menu, em dp. */
+    /** Radius of the menu button, in dp. */
     private const val MENU_R = 18f
 
     fun isOnDpad(c: Control, x: Float, y: Float) = hypot(x - c.cx, y - c.cy) <= c.r * DPAD_REACH
 
-    /** Até onde (em raios) um dedo que encosta pega o direcional. */
+    /** How far (in radii) a finger touching down grabs the D-pad. */
     private const val DPAD_REACH = 1.6f
 
     /**
-     * O analógico que pega um dedo que encostou em ([x], [y]): a área dele vai
-     * além do desenho (1,5 raio), porque o analógico é flutuante e o centro
-     * passa a ser onde o dedo encostou.
+     * The stick grabbed by a finger that touched down at ([x], [y]): its area goes
+     * beyond the drawing (1.5 radii), because the stick is floating and the center
+     * becomes where the finger touched down.
      */
     fun stickAt(controls: List<Control>, x: Float, y: Float): Control? = controls
         .filter { it.kind == Kind.STICK && hypot(x - it.cx, y - it.cy) <= it.r * 1.5f }
         .minByOrNull { hypot(x - it.cx, y - it.cy) / it.r }
 
     /**
-     * Posição do analógico pra um dedo que encostou em ([ax], [ay]) e está em
-     * ([x], [y]): -1 a 1 em cada eixo (Y pra baixo, como o Android), dentro do
-     * círculo de raio 1. O curso todo é 80% do raio do desenho.
+     * Stick position for a finger that touched down at ([ax], [ay]) and is now at
+     * ([x], [y]): -1 to 1 on each axis (Y down, like Android), within the
+     * unit circle. Full travel is 80% of the drawing's radius.
      */
     fun stickValue(c: Control, ax: Float, ay: Float, x: Float, y: Float): Pair<Float, Float> {
         val travel = c.r * 0.8f

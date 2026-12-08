@@ -34,8 +34,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * As BIOS guardadas no app ([BiosVault]): de que console, em quantos cores
- * estão, e quais consoles instalados ainda não rodam por falta de uma.
+ * The BIOS files stored in the app ([BiosVault]): which console, how many cores
+ * they're in, and which installed consoles still don't run for lack of one.
  */
 @Composable
 fun BiosCard(cores: List<CoreInfo>) {

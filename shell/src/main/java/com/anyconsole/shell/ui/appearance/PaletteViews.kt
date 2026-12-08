@@ -41,7 +41,7 @@ import com.anyconsole.shell.ui.theme.Palette
 import com.anyconsole.shell.ui.theme.Presets
 import com.anyconsole.shell.ui.theme.WithPalette
 
-/** Nome pra mostrar: as prontas vêm traduzidas, as do usuário têm o nome que ele deu. */
+/** Name to show: built-in ones come translated, the user's have the name they gave. */
 @Composable
 fun paletteName(p: Palette): String = when (p.id) {
     Presets.Graphite.id -> stringResource(R.string.preset_graphite)
@@ -54,8 +54,8 @@ fun paletteName(p: Palette): String = when (p.id) {
 }
 
 /**
- * Miniatura da biblioteca pintada com a [palette]: trilho, destaque com botões,
- * fileira de tiles (o primeiro em foco) e um cartão em `surface` à direita.
+ * Library thumbnail painted with the [palette]: rail, hero with buttons,
+ * a row of tiles (the first one focused) and a `surface` card on the right.
  */
 @Composable
 fun PaletteThumb(palette: Palette, modifier: Modifier = Modifier) {
@@ -67,7 +67,7 @@ fun PaletteThumb(palette: Palette, modifier: Modifier = Modifier) {
             val r = CornerRadius(2.dp.toPx())
             drawRect(c.background)
 
-            // Trilho: dois ícones e a barra do item ativo.
+            // Rail: two icons and the active item's bar.
             drawRoundRect(c.accent, Offset(w * 0.02f, h * 0.17f), Size(2.dp.toPx(), h * 0.12f), r)
             drawCircle(c.text, radius = h * 0.035f, center = Offset(w * 0.07f, h * 0.23f))
             drawCircle(c.textMuted, radius = h * 0.035f, center = Offset(w * 0.07f, h * 0.38f))
@@ -75,13 +75,13 @@ fun PaletteThumb(palette: Palette, modifier: Modifier = Modifier) {
             val x0 = w * 0.15f
             drawRoundRect(c.textSecondary, Offset(x0, h * 0.15f), Size(w * 0.2f, h * 0.045f), r)
             drawRoundRect(c.text, Offset(x0, h * 0.24f), Size(w * 0.36f, h * 0.085f), r)
-            // Botão principal e secundário.
+            // Primary and secondary buttons.
             val pill = CornerRadius(3.dp.toPx())
             drawRoundRect(c.accent, Offset(x0, h * 0.40f), Size(w * 0.17f, h * 0.13f), pill)
             drawRoundRect(c.onAccent, Offset(x0 + w * 0.045f, h * 0.45f), Size(w * 0.08f, h * 0.035f), r)
             drawRoundRect(c.ghost, Offset(x0 + w * 0.2f, h * 0.40f), Size(w * 0.14f, h * 0.13f), pill)
 
-            // Cartão (diálogo/cores) em surface, com a linha de 1 dp.
+            // Card (dialog/cores) in surface, with the 1 dp line.
             val card = Offset(w * 0.64f, h * 0.13f)
             val cardSize = Size(w * 0.3f, h * 0.42f)
             drawRoundRect(c.surface, card, cardSize, CornerRadius(4.dp.toPx()))
@@ -91,7 +91,7 @@ fun PaletteThumb(palette: Palette, modifier: Modifier = Modifier) {
             drawRoundRect(c.textMuted, card + Offset(w * 0.03f, h * 0.24f), Size(w * 0.18f, h * 0.035f), r)
             drawCircle(c.success, radius = h * 0.025f, center = card + Offset(w * 0.04f, h * 0.34f))
 
-            // Fileira de tiles, o primeiro em foco.
+            // Row of tiles, the first one focused.
             val tileW = w * 0.2f
             val tileH = h * 0.22f
             val y = h * 0.68f
@@ -116,8 +116,8 @@ private fun DrawScope.focusRing(color: Color, topLeft: Offset, size: Size) {
 }
 
 /**
- * Prévia do editor, com texto de verdade: a biblioteca em miniatura e um
- * cartão de detalhes. Não é interativa.
+ * Editor preview, with real text: the library in miniature and a
+ * details card. Not interactive.
  */
 @Composable
 fun PalettePreview(palette: Palette, modifier: Modifier = Modifier) {
@@ -132,7 +132,7 @@ fun PalettePreview(palette: Palette, modifier: Modifier = Modifier) {
                 .border(1.dp, c.line, shape),
         ) {
             Row(Modifier.fillMaxHeight()) {
-                // Trilho
+                // Rail
                 Column(
                     Modifier.width(44.dp).fillMaxHeight().padding(vertical = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -218,7 +218,7 @@ private fun MiniButton(label: String, bg: Color, fg: Color) {
     )
 }
 
-/** Um pedaço de diálogo/cartão, pra mostrar `surface`, `line` e os textos de apoio. */
+/** A piece of dialog/card, to show `surface`, `line` and the secondary text. */
 @Composable
 private fun DetailsCard(modifier: Modifier = Modifier) {
     val c = AcTheme.colors

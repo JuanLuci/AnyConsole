@@ -5,17 +5,17 @@ import java.net.URL
 import java.net.URLEncoder
 
 /**
- * Capas automáticas do acervo do libretro (thumbnails.libretro.com): a capa
- * de um jogo fica em `<sistema>/Named_Boxarts/<nome No-Intro>.png`, e o nome
- * do arquivo da ROM costuma ser esse nome ("Super Mario World (USA).sfc").
+ * Automatic covers from the libretro collection (thumbnails.libretro.com): a
+ * game's cover lives at `<system>/Named_Boxarts/<No-Intro name>.png`, and the ROM's
+ * file name is usually that name ("Super Mario World (USA).sfc").
  *
- * Só o que precisa de rede é [download]; o resto dá pra testar no PC.
+ * Only [download] needs the network; the rest can be tested on the PC.
  */
 object Covers {
 
     private const val BASE = "https://thumbnails.libretro.com/"
 
-    /** Pasta do sistema no acervo, por console nosso. */
+    /** The system's folder in the collection, per console of ours. */
     private val SYSTEMS = mapOf(
         "nes" to "Nintendo - Nintendo Entertainment System",
         "snes" to "Nintendo - Super Nintendo Entertainment System",
@@ -52,7 +52,7 @@ object Covers {
         "dos" to "DOS",
     )
 
-    /** O sistema do acervo pro jogo; a extensão separa os portáteis coloridos. */
+    /** The collection's system for the game; the extension tells the color handhelds apart. */
     fun system(console: String, fileName: String): String? {
         val ext = fileName.substringAfterLast('.', "").lowercase()
         return when {
@@ -64,12 +64,12 @@ object Covers {
         }
     }
 
-    /** O acervo troca & * / : ` < > ? \ | e aspas por _ nos nomes. */
+    /** The collection replaces & * / : ` < > ? \ | and quotes with _ in names. */
     fun libretroName(name: String): String = name.replace(Regex("""[&*/:`<>?\\|"]"""), "_")
 
     /**
-     * Nomes a tentar, do mais provável pro menos: o do arquivo; sem região no
-     * nome, com as regiões mais comuns; e o título que o usuário deu.
+     * Names to try, from most to least likely: the file's; with no region in the
+     * name, with the most common regions; and the title the user gave.
      */
     fun candidates(fileName: String, title: String): List<String> {
         val base = fileName.substringBeforeLast('.').trim()
@@ -85,7 +85,7 @@ object Covers {
 
     private val REGIONS = listOf("USA", "World", "Europe", "USA, Europe", "Japan")
 
-    /** Endereços a tentar, em ordem; vazio se o console não tem pasta no acervo. */
+    /** URLs to try, in order; empty if the console has no folder in the collection. */
     fun urls(console: String, fileName: String, title: String): List<String> {
         val system = system(console, fileName) ?: return emptyList()
         return candidates(fileName, title).map { BASE + encode(system) + "/Named_Boxarts/" + encode("$it.png") }
@@ -93,7 +93,7 @@ object Covers {
 
     private fun encode(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
-    /** A primeira capa que existir; null se nenhuma (ou sem internet). Bloqueia: chamar fora da interface. */
+    /** The first cover that exists; null if none (or no internet). Blocking: call off the UI thread. */
     fun fetch(console: String, fileName: String, title: String): ByteArray? {
         for (url in urls(console, fileName, title)) download(url)?.let { return it }
         return null

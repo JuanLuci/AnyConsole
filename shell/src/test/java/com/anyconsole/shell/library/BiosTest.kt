@@ -8,7 +8,7 @@ import org.junit.Test
 
 class BiosTest {
 
-    /** Começo de uma BIOS de PS2 de mentira: o romdir com RESET e ROMDIR em 0x2700. */
+    /** Start of a fake PS2 BIOS: the romdir with RESET and ROMDIR at 0x2700. */
     private fun ps2Head(): ByteArray {
         val b = ByteArray(Bios.HEAD)
         fun put(at: Int, s: String) = s.toByteArray().copyInto(b, at)
@@ -33,7 +33,7 @@ class BiosTest {
     @Test
     fun ps2NeedsTheRomdir() {
         assertNull(Bios.identify("SCPH-70012.bin", 4L shl 20, ByteArray(Bios.HEAD)))
-        // RESET sem os zeros depois do nome não é o romdir.
+        // RESET without the zeros after the name isn't the romdir.
         val b = ps2Head().also { it[0x2705] = 'X'.code.toByte() }
         assertFalse(Bios.isPs2(b))
     }
@@ -43,7 +43,7 @@ class BiosTest {
         val m = Bios.identify("scph5501.bin", Bios.PS1_SIZE, ps1Head())
         assertTrue("ps1" in m!!.consoles)
         assertEquals("scph5501.bin", m.path)
-        // Uma trilha de jogo de PS1 do mesmo tamanho não tem o texto da Sony.
+        // A PS1 game track of the same size doesn't have Sony's text.
         assertNull(Bios.identify("Track 02.bin", Bios.PS1_SIZE, ByteArray(Bios.HEAD)))
     }
 
@@ -60,7 +60,7 @@ class BiosTest {
         assertTrue(Bios.isCandidate("SCPH-70012.bin", 4L shl 20))
         assertTrue(Bios.isCandidate("scph1001.bin", Bios.PS1_SIZE))
         assertTrue(Bios.isCandidate("bios7.bin", -1))
-        // Jogos não são lidos à toa.
+        // Games aren't read for nothing.
         assertFalse(Bios.isCandidate("Black.iso", 3_919_609_856))
         assertFalse(Bios.isCandidate("Track 01.bin", 700_000_000))
         assertFalse(Bios.isCandidate("jogo.gba", 4L shl 20))

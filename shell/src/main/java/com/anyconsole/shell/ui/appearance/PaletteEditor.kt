@@ -42,11 +42,11 @@ import kotlin.math.roundToInt
 private const val NAME_MAX = 32
 
 /**
- * Editor de paleta. Os controles ficam com o tema em uso (pra continuarem
- * legíveis mesmo com uma paleta ruim); só a prévia usa o rascunho.
+ * Palette editor. The controls keep the theme in use (so they stay
+ * readable even with a bad palette); only the preview uses the draft.
  *
- * @param initial ponto de partida. Com id vazio, é uma paleta nova.
- * @param defaultName nome usado se o campo ficar vazio.
+ * @param initial starting point. With an empty id, it's a new palette.
+ * @param defaultName name used if the field is left empty.
  */
 @Composable
 fun PaletteEditor(
@@ -59,10 +59,10 @@ fun PaletteEditor(
     val c = AcTheme.colors
     var draft by remember { mutableStateOf(initial) }
     var name by remember { mutableStateOf(initial.name) }
-    // Começa no destaque: é a cor que quase todo mundo quer trocar primeiro.
+    // Starts on the accent: it's the color almost everyone wants to change first.
     var slot by remember { mutableStateOf(PaletteSlot.Accent) }
-    // Matiz/saturação guardados à parte: num cinza a cor sozinha não diz qual
-    // era o matiz, e ele pularia pro vermelho ao mexer no brilho.
+    // Hue/saturation kept separately: in a gray, the color alone doesn't tell
+    // what the hue was, and it would jump to red when changing brightness.
     var hsv by remember(slot) { mutableStateOf(PaletteMath.toHsv(draft[slot]).toList()) }
     var hex by remember(slot) { mutableStateOf(PaletteMath.toHex(draft[slot]).drop(1)) }
 
@@ -191,7 +191,7 @@ private fun slotLabel(s: PaletteSlot): String = stringResource(
     },
 )
 
-/** O que está ruim na paleta, ou "boa leitura" quando nada está. */
+/** What's wrong with the palette, or "good readability" when nothing is. */
 @Composable
 private fun IssuesText(issues: List<PaletteIssue>, modifier: Modifier = Modifier) {
     val c = AcTheme.colors

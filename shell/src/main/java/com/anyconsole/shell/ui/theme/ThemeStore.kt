@@ -8,8 +8,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Paleta em uso e paletas criadas pelo usuário, em SharedPreferences.
- * As prontas ficam no código ([Presets]); aqui só vai o id delas.
+ * Palette in use and palettes created by the user, in SharedPreferences.
+ * The built-in ones live in the code ([Presets]); only their id goes here.
  */
 class ThemeStore private constructor(context: Context) {
 
@@ -25,7 +25,7 @@ class ThemeStore private constructor(context: Context) {
         commit(s.copy(active = palette))
     }
 
-    /** Cria (id vazio) ou atualiza uma paleta do usuário e passa a usá-la. */
+    /** Creates (empty id) or updates a user palette and switches to it. */
     fun save(palette: Palette): Palette {
         require(!palette.isPreset) { "paleta pronta não se edita: ${palette.id}" }
         val s = _state.value
@@ -39,14 +39,14 @@ class ThemeStore private constructor(context: Context) {
         return saved
     }
 
-    /** Apaga uma paleta do usuário. Se estava em uso, volta pra padrão. */
+    /** Deletes a user palette. If it was in use, falls back to the default. */
     fun delete(id: String) {
         val s = _state.value
         val active = if (s.active.id == id) Presets.default else s.active
         commit(State(active = active, custom = s.custom.filterNot { it.id == id }))
     }
 
-    /** Menor número livre pra "Minha paleta N". */
+    /** Smallest free number for "Minha paleta N". */
     fun nextNumber(nameFor: (Int) -> String): Int {
         val names = _state.value.custom.map { it.name }.toSet()
         return generateSequence(1) { it + 1 }.first { nameFor(it) !in names }

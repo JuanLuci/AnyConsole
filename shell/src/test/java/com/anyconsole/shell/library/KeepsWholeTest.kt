@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Quais compactados entram inteiros em vez de extraídos ([Importer.keepsWhole]). */
+/** Which archives go in whole instead of extracted ([Importer.keepsWhole]). */
 class KeepsWholeTest {
 
     private fun items(vararg names: Pair<String, Long>) = names.map { (n, s) -> Archives.Item(n, s) }

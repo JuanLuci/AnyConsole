@@ -81,12 +81,12 @@ import kotlinx.coroutines.withContext
 
 private enum class Destination { Library, Cores, Settings }
 
-/** Jogo escolhido que mais de um core abre: espera o usuário escolher. */
+/** Chosen game that more than one core opens: waits for the user to pick. */
 private data class PendingAdd(val uri: Uri, val fileName: String, val extras: List<Uri>, val candidates: List<CoreInfo>)
 
 /**
- * [launchGame]: id de um jogo pra abrir assim que os cores forem lidos (atalho
- * da tela inicial); [onLaunched] avisa que já foi.
+ * [launchGame]: id of a game to open as soon as the cores are loaded (home
+ * screen shortcut); [onLaunched] signals that it has been opened.
  */
 @Composable
 fun AppRoot(launchGame: String? = null, onLaunched: () -> Unit = {}) {
@@ -96,8 +96,8 @@ fun AppRoot(launchGame: String? = null, onLaunched: () -> Unit = {}) {
     val toast = rememberToastState()
 
     var cores by remember { mutableStateOf(emptyList<CoreInfo>()) }
-    // Cores podem ser instalados ou removidos com o app em segundo plano.
-    // Backup automático dos saves (opção): ao voltar pro app, no máximo de hora em hora.
+    // Cores can be installed or removed while the app is in the background.
+    // Automatic save backup (option): when returning to the app, at most once an hour.
     val backupScope = rememberCoroutineScope()
     LifecycleResumeEffect(Unit) {
         cores = CoreRegistry.query(context)
@@ -112,7 +112,7 @@ fun AppRoot(launchGame: String? = null, onLaunched: () -> Unit = {}) {
         onPauseOrDispose { }
     }
 
-    // BIOS guardadas vão pros cores instalados depois delas.
+    // Stored BIOS files go to the cores installed after them.
     val strBiosSynced = stringResource(R.string.bios_synced)
     LaunchedEffect(cores) {
         if (cores.isEmpty()) return@LaunchedEffect
@@ -123,12 +123,12 @@ fun AppRoot(launchGame: String? = null, onLaunched: () -> Unit = {}) {
     var destination by rememberSaveable { mutableStateOf(Destination.Library) }
     var selection by rememberSaveable { mutableStateOf<String?>(null) }
     var detailsFor by rememberSaveable { mutableStateOf<String?>(null) }
-    // Fila: o seletor aceita vários arquivos, e cada jogo ambíguo pergunta uma vez.
+    // Queue: the picker accepts several files, and each ambiguous game asks once.
     var pendingAdds by remember { mutableStateOf(emptyList<PendingAdd>()) }
-    // Ação principal da tela atual: recebe o foco na primeira tecla do controle,
-    // em vez de o foco cair no primeiro item do trilho.
-    // A raiz fica com o foco até a primeira tecla: o Compose só entrega tecla
-    // a quem está no caminho do foco, então sem isto o interceptador não roda.
+    // The current screen's main action: gets focus on the first controller key
+    // press, instead of focus landing on the rail's first item.
+    // The root keeps focus until the first key press: Compose only delivers keys
+    // to whoever is on the focus path, so without this the interceptor doesn't run.
     val primaryFocus = remember { FocusRequester() }
     val rootFocus = remember { FocusRequester() }
     var rootHasOwnFocus by remember { mutableStateOf(false) }
@@ -145,8 +145,8 @@ fun AppRoot(launchGame: String? = null, onLaunched: () -> Unit = {}) {
         toast.show(strAdded.format(game.title))
     }
 
-    // O "Adicionar": jogos, BIOS, .zip e .7z, de arquivos soltos ou de uma
-    // pasta. Quem decide o que é cada coisa é o Importer, fora da interface.
+    // "Add": games, BIOS, .zip and .7z, from loose files or from a folder.
+    // The Importer, outside the UI, decides what each thing is.
     val importer = remember { Importer.get(context) }
     val importProgress by importer.progress.collectAsState()
     var choosingAdd by remember { mutableStateOf(false) }
@@ -170,7 +170,7 @@ fun AppRoot(launchGame: String? = null, onLaunched: () -> Unit = {}) {
         if (tree != null) importer.importFolder(tree)
     }
 
-    /** Abre o jogo; [resume]: do ponto salvo ao sair, se houver. */
+    /** Opens the game; [resume]: from the point saved on exit, if any. */
     fun launch(game: Game, resume: Boolean) {
         val core = CoreMatch.resolve(game, cores)
         if (core == null) {
@@ -193,7 +193,7 @@ fun AppRoot(launchGame: String? = null, onLaunched: () -> Unit = {}) {
 
     fun launch(game: Game) = launch(game, resume = true)
 
-    // Atalho da tela inicial: abre o jogo quando os cores estiverem lidos.
+    // Home screen shortcut: opens the game once the cores are loaded.
     val strShortcutGone = stringResource(R.string.shortcut_gone)
     LaunchedEffect(launchGame, cores) {
         val id = launchGame ?: return@LaunchedEffect
@@ -208,10 +208,10 @@ fun AppRoot(launchGame: String? = null, onLaunched: () -> Unit = {}) {
     val strCoverNone = stringResource(R.string.cover_none)
     val strCoverBad = stringResource(R.string.cover_bad)
     val strShortcutNo = stringResource(R.string.shortcut_unsupported)
-    // Avisos de dentro dos detalhes: o aviso do app fica por baixo do Dialog
-    // (outra janela), então vai o do sistema, que aparece por cima.
+    // Notices from inside the details: the app's notice would sit under the Dialog
+    // (another window), so the system one is used, which shows on top.
     fun dialogToast(text: String) = android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
-    // Capa escolhida pelo usuário pro jogo dos detalhes.
+    // Cover picked by the user for the game in the details.
     var coverFor by rememberSaveable { mutableStateOf<String?>(null) }
     val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val game = games.firstOrNull { it.id == coverFor }
@@ -228,7 +228,7 @@ fun AppRoot(launchGame: String? = null, onLaunched: () -> Unit = {}) {
             if (found == 0) dialogToast(strCoverNone)
         }
     }
-    // Capas automáticas (opção): uma tentativa por jogo, sem travar a tela.
+    // Automatic covers (option): one attempt per game, without blocking the screen.
     val autoCovers = remember { com.anyconsole.shell.settings.AppSettings(context) }.autoCovers
     LaunchedEffect(games.size, autoCovers) {
         if (!autoCovers) return@LaunchedEffect
@@ -373,8 +373,8 @@ private const val BACKUP_EVERY_MS = 60 * 60 * 1000L
 private val DPAD_KEYS = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight, Key.DirectionCenter)
 
 private fun extensionsSummary(context: Context, cores: List<CoreInfo>): String {
-    // Extensões declaradas de verdade; "qualquer arquivo" só quando não há
-    // nenhuma (cores genéricos, como o de teste).
+    // Actually declared extensions; "any file" only when there are none
+    // (generic cores, like the test one).
     val specific = cores.flatMap { it.extensions }.filter { it != "*" }.distinct()
     if (specific.isEmpty()) return context.getString(R.string.empty_any_file)
     return specific.sorted().joinToString(", ") { ".$it" }

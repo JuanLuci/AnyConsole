@@ -44,7 +44,7 @@ fun NoCoresState(
     onRescan: () -> Unit,
     modifier: Modifier = Modifier,
     primaryFocus: FocusRequester? = null,
-    /** Versão GitHub: leva pra loja de cores, no lugar de procurar de novo. */
+    /** GitHub build: goes to the core store, instead of searching again. */
     onDownload: (() -> Unit)? = null,
 ) {
     EmptyLayout(
@@ -105,7 +105,7 @@ private fun EmptyLayout(
     action: @Composable (FocusRequester) -> Unit,
 ) {
     val focus = primaryFocus ?: remember { FocusRequester() }
-    // Entrada única: a ilustração e o texto sobem juntos, uma vez.
+    // Single entrance: the illustration and the text slide up together, once.
     val enter = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         enter.animateTo(1f, tween(420))
@@ -133,8 +133,8 @@ private fun EmptyLayout(
 }
 
 /**
- * Três formas em contorno, sobrepostas: cartucho, disco e portátil. Só traço,
- * na cor das linhas, com o portátil (o "aparelho" do usuário) em destaque.
+ * Three outlined shapes, overlapping: cartridge, disc and handheld. Stroke only,
+ * in the line color, with the handheld (the user's "device") highlighted.
  */
 @Composable
 fun ConsolesIllustration(modifier: Modifier = Modifier) {
@@ -145,19 +145,19 @@ fun ConsolesIllustration(modifier: Modifier = Modifier) {
         val u = size.minDimension / 170f
         val stroke = Stroke(width = 2f * u, cap = StrokeCap.Round)
 
-        // Disco, atrás à direita.
+        // Disc, behind on the right.
         val discC = Offset(150f * u, 70f * u)
         drawCircle(bg, 58f * u, discC)
         drawCircle(muted, 58f * u, discC, style = stroke)
         drawCircle(muted, 14f * u, discC, style = stroke)
         drawArc(muted, -60f, 50f, false, Offset(discC.x - 40f * u, discC.y - 40f * u), Size(80f * u, 80f * u), style = stroke)
 
-        // Cartucho, inclinado à esquerda.
+        // Cartridge, tilted to the left.
         rotate(-10f, pivot = Offset(55f * u, 80f * u)) {
             translate(14f * u, 22f * u) { cartridge(muted, bg, u, stroke) }
         }
 
-        // Portátil, na frente.
+        // Handheld, in front.
         translate(62f * u, 88f * u) { handheld(accent, bg, u, stroke) }
     }
 }
@@ -188,7 +188,7 @@ private fun DrawScope.handheld(line: Color, fill: Color, u: Float, stroke: Strok
     val d = Offset(16f * u, h / 2)
     drawLine(line, Offset(d.x - 7f * u, d.y), Offset(d.x + 7f * u, d.y), stroke.width, StrokeCap.Round)
     drawLine(line, Offset(d.x, d.y - 7f * u), Offset(d.x, d.y + 7f * u), stroke.width, StrokeCap.Round)
-    // Botões
+    // Buttons
     drawCircle(line, 3.5f * u, Offset(w - 20f * u, h / 2 - 6f * u), style = stroke)
     drawCircle(line, 3.5f * u, Offset(w - 11f * u, h / 2 + 4f * u), style = stroke)
 }

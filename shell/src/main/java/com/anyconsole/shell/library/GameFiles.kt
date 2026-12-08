@@ -1,27 +1,27 @@
 package com.anyconsole.shell.library
 
 /**
- * Junta os arquivos que o usuário escolheu de uma vez em jogos.
+ * Groups the files the user picked at once into games.
  *
- * Um .m3u (lista de discos) ou um .cue/.gdi/.ccd (folha de trilhas) aponta
- * pra outros arquivos pelo nome; o jogo é ele, e os arquivos que ele cita
- * vão junto como extras (ICore.addFile). Um .m3u leva também os .cue que
- * cita e as trilhas desses .cue. Arquivo que nenhuma folha cita vira um jogo
- * sozinho, como antes.
+ * A .m3u (disc list) or a .cue/.gdi/.ccd (track sheet) points
+ * to other files by name; the game is the sheet, and the files it lists
+ * go along as extras (ICore.addFile). A .m3u also takes the .cue files it
+ * lists and those .cue files' tracks. A file no sheet lists becomes a game
+ * on its own, as before.
  *
- * Só nomes: quem lê o conteúdo das folhas é quem chama ([read]).
+ * Names only: the caller reads the sheets' content ([read]).
  */
 object GameFiles {
 
-    /** Extensões que apontam pra outros arquivos, da mais "de fora" pra dentro. */
+    /** Extensions that point to other files, from the outermost inward. */
     val SHEETS = listOf("m3u", "cue", "gdi", "ccd", "toc")
 
-    /** Um jogo: o arquivo principal e os outros que ele usa. */
+    /** A game: the main file and the others it uses. */
     data class Group<T>(val main: T, val extras: List<T>, val missing: List<String>)
 
     /**
-     * [files]: os escolhidos; [name] dá o nome de cada um; [read] o texto de
-     * uma folha (null se não der pra ler).
+     * [files]: the picked ones; [name] gives each one's name; [read] the text of
+     * a sheet (null if it can't be read).
      */
     fun <T> group(files: List<T>, name: (T) -> String, read: (T) -> String?): List<Group<T>> {
         val byName = files.associateBy { name(it).lowercase() }
@@ -29,7 +29,7 @@ object GameFiles {
         for (f in files) {
             if (CoreMatch.extensionOf(name(f)) in SHEETS) refs[f] = read(f)?.let { references(name(f), it) } ?: emptyList()
         }
-        // Tudo que alguma folha cita, direta ou indiretamente (m3u -> cue -> bin).
+        // Everything some sheet lists, directly or indirectly (m3u -> cue -> bin).
         fun closure(sheet: T): Pair<List<T>, List<String>> {
             val found = LinkedHashSet<T>()
             val missing = ArrayList<String>()
@@ -38,7 +38,7 @@ object GameFiles {
                 val ref = queue.removeFirst()
                 val f = byName[ref.lowercase()]
                 if (f == null) {
-                    // O .sub do CloneCD é opcional.
+                    // The CloneCD .sub is optional.
                     if (ref !in missing && !ref.endsWith(".sub", ignoreCase = true)) missing += ref
                 } else if (f != sheet && found.add(f)) {
                     queue.addAll(refs[f].orEmpty())
@@ -49,7 +49,7 @@ object GameFiles {
 
         val cited = HashSet<T>()
         val groups = ArrayList<Group<T>>()
-        // Folhas de fora primeiro: um .m3u engole os .cue dele.
+        // Outer sheets first: a .m3u swallows its .cue files.
         val sheets = files.filter { it in refs }.sortedBy { SHEETS.indexOf(CoreMatch.extensionOf(name(it))) }
         for (s in sheets) {
             if (s in cited) continue
@@ -63,17 +63,17 @@ object GameFiles {
         return groups
     }
 
-    /** Nomes de arquivo citados por uma folha (sem pastas, sem repetir). */
+    /** File names listed by a sheet (no folders, no duplicates). */
     fun references(sheetName: String, text: String): List<String> {
         val ext = CoreMatch.extensionOf(sheetName)
         val names = when (ext) {
             "m3u" -> text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.toList()
             "cue" -> CUE_FILE.findAll(text).map { m -> m.groupValues[1].ifEmpty { m.groupValues[2] } }.toList()
-            // GDI: "1 0 4 2352 track01.bin 0" ou com o nome entre aspas.
+            // GDI: "1 0 4 2352 track01.bin 0" or with the name in quotes.
             "gdi" -> text.lineSequence().drop(1).mapNotNull { line ->
                 GDI_QUOTED.find(line)?.groupValues?.get(1) ?: line.trim().split(Regex("\\s+")).getOrNull(4)
             }.toList()
-            // CloneCD: o .ccd usa o .img e o .sub de mesmo nome.
+            // CloneCD: the .ccd uses the .img and the .sub with the same name.
             "ccd" -> sheetName.substringBeforeLast('.').let { listOf("$it.img", "$it.sub") }
             else -> emptyList()
         }

@@ -28,12 +28,12 @@ import com.anyconsole.shell.ui.theme.AcMotion
 import com.anyconsole.shell.ui.theme.AcTheme
 
 /**
- * Superfície clicável com o foco do AnyConsole: contorno em `accent` afastado
- * 3 dp, leve aumento e afundar ao pressionar. Serve igual pra controle e toque.
+ * Clickable surface with AnyConsole's focus: an `accent` outline offset by
+ * 3 dp, a slight scale-up and a press-down effect. Works the same for controller and touch.
  *
- * @param selected mostra o contorno mais fraco mesmo sem foco (o tile cujo
- *   jogo está no destaque, por exemplo).
- * @param onSecondary botão Y do controle (ex.: abrir detalhes).
+ * @param selected shows the fainter outline even without focus (the tile whose
+ *   game is in the hero, for example).
+ * @param onSecondary controller Y button (e.g. open details).
  */
 @Composable
 fun FocusSurface(

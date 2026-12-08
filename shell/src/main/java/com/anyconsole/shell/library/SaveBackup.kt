@@ -13,18 +13,18 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
- * Backup dos saves num .zip: os save states do app (`states/`), os saves dos
- * cores baixados (`saves/`) e os de cada plugin (`plugins/<pacote>/saves/`).
- * Restaurar põe tudo de volta no lugar, por cima do que houver.
+ * Backup of the saves in a .zip: the app's save states (`states/`), the saves of
+ * downloaded cores (`saves/`) and those of each plugin (`plugins/<package>/saves/`).
+ * Restoring puts everything back in place, over whatever is there.
  */
 object SaveBackup {
 
     private const val TAG = "SaveBackup"
 
-    /** Nome do arquivo do backup automático na pasta escolhida. */
+    /** File name of the automatic backup in the chosen folder. */
     const val AUTO_NAME = "AnyConsole-saves.zip"
 
-    /** Escreve o backup em [out]. Devolve quantos arquivos foram. Bloqueia. */
+    /** Writes the backup to [out]. Returns how many files went in. Blocking. */
     fun write(context: Context, out: OutputStream): Int {
         var count = 0
         ZipOutputStream(out).use { zip ->
@@ -51,7 +51,7 @@ object SaveBackup {
         return count
     }
 
-    /** Põe de volta um backup lido de [input]. Devolve quantos arquivos voltaram. Bloqueia. */
+    /** Restores a backup read from [input]. Returns how many files were restored. Blocking. */
     fun restore(context: Context, input: InputStream): Int {
         val base = context.filesDir.canonicalFile
         val installed = plugins(context).toSet()
@@ -68,7 +68,7 @@ object SaveBackup {
                     when {
                         parts[0] == "states" || parts[0] == "saves" -> {
                             val f = File(base, name).canonicalFile
-                            // Nada fora da pasta do app.
+                            // Nothing outside the app's folder.
                             if (!f.path.startsWith(base.path + File.separator)) return@runCatching false
                             f.parentFile?.mkdirs()
                             f.writeBytes(bytes)
@@ -87,7 +87,7 @@ object SaveBackup {
         return count
     }
 
-    /** Grava (ou troca) [AUTO_NAME] na pasta [tree] escolhida pelo usuário. false se não deu. */
+    /** Writes (or replaces) [AUTO_NAME] in the [tree] folder chosen by the user. false if it failed. */
     fun toFolder(context: Context, tree: Uri): Boolean = runCatching {
         val resolver = context.contentResolver
         val dirId = DocumentsContract.getTreeDocumentId(tree)
@@ -113,8 +113,8 @@ object SaveBackup {
     }.onFailure { Log.w(TAG, "Backup automático falhou", it) }.getOrDefault(false)
 
     /**
-     * Os plugins de core instalados (os cores baixados ficam em `saves/` do
-     * app). Apps externos não: os saves deles são deles.
+     * The installed core plugins (downloaded cores live in the app's
+     * `saves/`). Not external apps: their saves are their own.
      */
     private fun plugins(context: Context): List<String> =
         CoreRegistry.query(context)

@@ -22,9 +22,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.anyconsole.shell.R
 
-// Tokens do design "Destaque". Ver docs/design.md.
-// Nenhuma tela usa cor, fonte ou raio fora daqui. As cores vêm da paleta em
-// uso (Palette.kt); os valores padrão abaixo são os da Grafite.
+// Tokens of the "Destaque" design. See docs/design.md.
+// No screen uses a color, font or radius from outside here. The colors come
+// from the palette in use (Palette.kt); the defaults below are Grafite's.
 
 @Immutable
 data class AcColors(
@@ -39,10 +39,10 @@ data class AcColors(
     val onAccent: Color = Color(0xFF101216),
     val danger: Color = Color(0xFFFF6B6B),
     val success: Color = Color(0xFF4FD18B),
-    /** Botão secundário e fundo de pílula sobre a arte. */
+    /** Secondary button and pill background over the art. */
     val ghost: Color = Color(0x1FFFFFFF),
     val ghostPressed: Color = Color(0x33FFFFFF),
-    /** Fundos das capas geradas: escuros e dessaturados, pra não brigar com o texto. */
+    /** Backgrounds of generated covers: dark and desaturated, so they don't clash with the text. */
     val covers: List<Color> = listOf(
         Color(0xFF33466B), Color(0xFF3A2C22), Color(0xFF21392F), Color(0xFF3B2338),
         Color(0xFF2E3B44), Color(0xFF443A1E), Color(0xFF2B2A45), Color(0xFF402626),
@@ -50,7 +50,7 @@ data class AcColors(
     val isDark: Boolean = true,
 ) {
     companion object {
-        /** Tokens da [palette]. As capas geradas não mudam com o tema. */
+        /** Tokens of the [palette]. Generated covers don't change with the theme. */
         fun of(palette: Palette): AcColors {
             val d = PaletteMath.derive(palette)
             return AcColors(
@@ -73,8 +73,8 @@ data class AcColors(
     }
 }
 
-// Instâncias estáticas da Manrope variável (500, 700, 800), geradas com
-// fontTools: a variação de peso em fonte de recurso não era aplicada.
+// Static instances of the variable Manrope (500, 700, 800), generated with
+// fontTools: the weight variation in a resource font wasn't being applied.
 val Manrope = FontFamily(
     Font(R.font.manrope_medium, FontWeight(500)),
     Font(R.font.manrope_bold, FontWeight(700)),
@@ -100,7 +100,7 @@ data class AcShapes(
 )
 
 object AcMotion {
-    /** Escala do tile em foco: mola sem quique. */
+    /** Scale of the focused tile: spring with no bounce. */
     val focusSpring = spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
     val focusRing = tween<Float>(durationMillis = 120)
     const val HERO_FADE_MS = 220
@@ -123,8 +123,8 @@ object AcTheme {
 @Composable
 fun AnyConsoleTheme(palette: Palette = Presets.default, content: @Composable () -> Unit) {
     val colors = remember(palette) { AcColors.of(palette) }
-    // O Material3 só é usado por baixo (diálogos, seleção de texto); as cores
-    // dele apontam pros nossos tokens pra nada vazar com o roxo padrão.
+    // Material3 is only used underneath (dialogs, text selection); its colors
+    // point to our tokens so nothing leaks through with the default purple.
     val material = if (colors.isDark) {
         darkColorScheme(
             primary = colors.accent, onPrimary = colors.onAccent,
@@ -151,7 +151,7 @@ fun AnyConsoleTheme(palette: Palette = Presets.default, content: @Composable () 
     }
 }
 
-/** Só as cores de outra paleta, pra prévias (miniaturas e editor). */
+/** Just the colors of another palette, for previews (thumbnails and editor). */
 @Composable
 fun WithPalette(palette: Palette, content: @Composable () -> Unit) {
     val colors = remember(palette) { AcColors.of(palette) }

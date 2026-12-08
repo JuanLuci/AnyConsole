@@ -16,7 +16,7 @@ class CoversTest {
             "https://thumbnails.libretro.com/Nintendo%20-%20Super%20Nintendo%20Entertainment%20System/Named_Boxarts/Super%20Mario%20World%20%28USA%29.png",
             urls.first(),
         )
-        // Nome com região: tenta ele e o título, sem inventar regiões pro arquivo.
+        // Name with a region: tries it and the title, without inventing regions for the file.
         assertEquals(listOf("Super Mario World (USA)", "Super Mario World", "Super Mario World (USA)", "Super Mario World (World)").distinct(), Covers.candidates("Super Mario World (USA).sfc", "Super Mario World"))
     }
 

@@ -5,7 +5,7 @@ import org.junit.Test
 
 class FolderScanTest {
 
-    // Árvore em memória: caminho -> conteúdo (null = pasta).
+    // In-memory tree: path -> content (null = folder).
     private val tree = mapOf(
         "" to null,
         "GBA" to null,
@@ -69,7 +69,7 @@ class FolderScanTest {
             listOfNotNull(sub?.let { FolderScan.Entry(it, it.substringAfterLast('/'), true) }) +
                 files.filter { it.substringBeforeLast('/', "") == dir }.map { FolderScan.Entry(it, "x.gba", false) }
         }
-        // Raiz (nível 0) até o nível MAX_DEPTH: MAX_DEPTH + 1 pastas com jogo.
+        // Root (level 0) down to level MAX_DEPTH: MAX_DEPTH + 1 folders with a game.
         assertEquals(FolderScan.MAX_DEPTH + 1, FolderScan.folders("", list).size)
     }
 }

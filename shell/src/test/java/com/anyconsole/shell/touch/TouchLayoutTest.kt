@@ -7,7 +7,7 @@ import org.junit.Test
 
 class TouchLayoutTest {
 
-    // Celular deitado: 2400 x 1080, 2,75 px por dp.
+    // Phone in landscape: 2400 x 1080, 2.75 px per dp.
     private val w = 2400f
     private val h = 1080f
     private val dp = 2.75f
@@ -22,7 +22,7 @@ class TouchLayoutTest {
         assertEquals(listOf("B", "A", "SELECT", "START"), labels("nes"))
         assertEquals(listOf("B", "A", "L", "R", "SELECT", "START"), labels("gba"))
         assertEquals(listOf("A", "B", "C", "START"), labels("md"))
-        // Em paisagem a fileira de cima é a de trás (L2/R2).
+        // In landscape the top row is the back one (L2/R2).
         assertEquals(listOf("△", "□", "✕", "○", "L2", "R2", "L1", "R1", "SELECT", "START"), labels("ps1"))
         assertEquals(listOf("●", "START"), labels("a2600"))
         assertEquals(listOf("Z", "A", "B", "C▲", "C◀", "C▼", "C▶", "L", "R", "START"), labels("n64"))
@@ -41,25 +41,25 @@ class TouchLayoutTest {
         assertEquals(listOf(1), sticks("dc"))
         assertEquals(listOf(1, 2), sticks("ps2"))
         assertEquals(listOf(1, 2), sticks("gc"))
-        // Com analógico o direcional continua, menor.
+        // With a stick the D-pad stays, smaller.
         assertTrue(TouchLayout.dpadOf(TouchLayout.layout("psp", w, h, dp))!!.r < TouchLayout.dpadOf(TouchLayout.layout("snes", w, h, dp))!!.r)
     }
 
     @Test
     fun buttonsFollowEachCoreMapping() {
         fun bit(console: String, label: String) = TouchLayout.layout(console, w, h, dp).first { it.label == label }.bits
-        // Mupen64Plus-Next: A = B do RetroPad (ICore A), B = Y (ICore X), Z = L2.
+        // Mupen64Plus-Next: A = RetroPad B (ICore A), B = Y (ICore X), Z = L2.
         assertEquals(ICore.BUTTON_A, bit("n64", "A"))
         assertEquals(ICore.BUTTON_X, bit("n64", "B"))
         assertEquals(ICore.BUTTON_L2, bit("n64", "Z"))
-        // Dolphin: A do GameCube = A do RetroPad (ICore B); L/R = L2/R2; Z = R.
+        // Dolphin: GameCube A = RetroPad A (ICore B); L/R = L2/R2; Z = R.
         assertEquals(ICore.BUTTON_B, bit("gc", "A"))
         assertEquals(ICore.BUTTON_L2, bit("gc", "L"))
         assertEquals(ICore.BUTTON_R1, bit("gc", "Z"))
         // Beetle Saturn: C = R, Z = L.
         assertEquals(ICore.BUTTON_R1, bit("saturn", "C"))
         assertEquals(ICore.BUTTON_L1, bit("saturn", "Z"))
-        // Flycast: gatilhos L2/R2.
+        // Flycast: L2/R2 triggers.
         assertEquals(ICore.BUTTON_R2, bit("dc", "R"))
     }
 
@@ -98,15 +98,15 @@ class TouchLayoutTest {
         val a = cs.first { it.label == "A" }
         val b = cs.first { it.label == "B" }
         assertTrue(a.cx > b.cx)
-        // Posicional: o botão da direita é o BUTTON_B do ICore (o A do RetroPad).
+        // Positional: the right button is ICore's BUTTON_B (the RetroPad's A).
         assertEquals(ICore.BUTTON_B, bitsAt(cs, a.cx, a.cy))
         assertEquals(ICore.BUTTON_A, bitsAt(cs, b.cx, b.cy))
-        // Entre os dois: B+A (correr e pular).
+        // Between the two: B+A (run and jump).
         assertEquals(ICore.BUTTON_A or ICore.BUTTON_B, bitsAt(cs, (a.cx + b.cx) / 2, (a.cy + b.cy) / 2))
-        // Na borda de um, fora do meio: só ele.
+        // On the edge of one, away from the middle: only that one.
         assertEquals(ICore.BUTTON_B, bitsAt(cs, a.cx + a.r * 1.1f, a.cy))
         assertEquals(0, bitsAt(cs, w / 2, h / 3))
-        // Errou o botão por meio raio pra fora: ainda é ele.
+        // Missed the button by half a radius outward: still that one.
         assertEquals(ICore.BUTTON_B, bitsAt(cs, a.cx, a.cy - a.r * 1.5f))
         assertEquals(ICore.BUTTON_A, bitsAt(cs, b.cx - b.r * 1.5f, b.cy))
     }
@@ -118,7 +118,7 @@ class TouchLayoutTest {
         val right = cs.first { it.label == "A" }
         val left = cs.first { it.label == "Y" }
         assertEquals(ICore.BUTTON_Y or ICore.BUTTON_B, bitsAt(cs, (top.cx + right.cx) / 2, (top.cy + right.cy) / 2))
-        // Bem no meio do losango (entre os opostos) não aperta nada.
+        // Right in the middle of the diamond (between opposites) presses nothing.
         assertEquals(0, bitsAt(cs, (left.cx + right.cx) / 2, (left.cy + right.cy) / 2))
     }
 
@@ -140,7 +140,7 @@ class TouchLayoutTest {
         assertEquals(ICore.BUTTON_RIGHT, TouchLayout.dpadBits(d, d.cx + r * 0.8f, d.cy + r * 0.1f, anywhere = false))
         assertEquals(ICore.BUTTON_UP, TouchLayout.dpadBits(d, d.cx, d.cy - r * 0.8f, anywhere = false))
         assertEquals(ICore.BUTTON_DOWN or ICore.BUTTON_LEFT, TouchLayout.dpadBits(d, d.cx - r * 0.6f, d.cy + r * 0.6f, anywhere = false))
-        // A diagonal é mais larga que as retas: 30° do eixo já é diagonal, 15° ainda é reta.
+        // Diagonals are wider than straight directions: 30° off the axis is already diagonal, 15° is still straight.
         fun at(deg: Double) = TouchLayout.dpadBits(
             d,
             d.cx + r * 0.7f * kotlin.math.cos(Math.toRadians(deg)).toFloat(),
@@ -151,9 +151,9 @@ class TouchLayoutTest {
         assertEquals(ICore.BUTTON_RIGHT or ICore.BUTTON_UP, at(60.0))
         assertEquals(ICore.BUTTON_RIGHT, at(15.0))
         assertEquals(ICore.BUTTON_UP, at(75.0))
-        // O dedo pega o direcional um pouco fora do desenho.
+        // The finger grabs the D-pad slightly outside its drawing.
         assertTrue(TouchLayout.isOnDpad(d, d.cx + r * 1.5f, d.cy))
-        // Longe do direcional: só conta se o dedo começou nele.
+        // Far from the D-pad: only counts if the finger started on it.
         assertEquals(0, TouchLayout.dpadBits(d, d.cx + r * 3, d.cy, anywhere = false))
         assertEquals(ICore.BUTTON_RIGHT, TouchLayout.dpadBits(d, d.cx + r * 3, d.cy, anywhere = true))
     }

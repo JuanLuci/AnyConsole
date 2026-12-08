@@ -7,13 +7,13 @@ import java.io.InputStream
 import java.nio.channels.SeekableByteChannel
 
 /**
- * Arquivos compactados (.zip, .7z) que o usuário adiciona: lista o que tem
- * dentro e entrega cada arquivo em sequência, sem extrair tudo pro disco.
+ * Compressed archives (.zip, .7z) the user adds: lists what's inside
+ * and hands over each file in sequence, without extracting everything to disk.
  *
- * O .7z sólido só se lê em ordem, então a leitura é uma passada só: [read]
- * mostra cada item e quem chama decide se consome o conteúdo ou pula.
+ * A solid .7z can only be read in order, so reading is a single pass: [read]
+ * shows each item and the caller decides whether to consume the content or skip.
  *
- * Não usa Android: dá pra testar no PC.
+ * Doesn't use Android: can be tested on the PC.
  */
 object Archives {
 
@@ -21,23 +21,23 @@ object Archives {
 
     fun isArchive(name: String) = CoreMatch.extensionOf(name) in EXTENSIONS
 
-    /** Um arquivo dentro do compactado. [path] com "/" entre as pastas. */
+    /** A file inside the archive. [path] with "/" between folders. */
     data class Item(val path: String, val size: Long) {
         val name: String get() = path.substringAfterLast('/')
     }
 
     interface Reader : Closeable {
-        /** Os arquivos (sem as pastas), na ordem em que estão gravados. */
+        /** The files (without the folders), in the order they are stored. */
         val items: List<Item>
 
         /**
-         * Passa pelos itens em ordem; [visit] pode ler o stream (só durante
-         * a chamada) ou ignorá-lo.
+         * Goes through the items in order; [visit] can read the stream (only
+         * during the call) or ignore it.
          */
         fun read(visit: (Item, InputStream) -> Unit)
     }
 
-    /** Abre [channel] como .zip ou .7z, pela extensão de [name]. */
+    /** Opens [channel] as .zip or .7z, by the extension of [name]. */
     fun open(name: String, channel: SeekableByteChannel): Reader = when (CoreMatch.extensionOf(name)) {
         "zip" -> ZipReader(ZipFile.builder().setSeekableByteChannel(channel).get())
         "7z" -> SevenZReader(SevenZFile.builder().setSeekableByteChannel(channel).get())
@@ -72,6 +72,6 @@ object Archives {
         override fun close() = file.close()
     }
 
-    /** Barras do Windows viram "/", sem "/" no começo. */
+    /** Windows backslashes become "/", with no leading "/". */
     private fun clean(path: String) = path.replace('\\', '/').trimStart('/')
 }

@@ -11,16 +11,16 @@ class PaletteTest {
 
     private fun hex(c: Int) = PaletteMath.toHex(c)
 
-    /** Diferença máxima por canal entre duas cores. */
+    /** Maximum per-channel difference between two colors. */
     private fun distance(a: Int, b: Int): Int =
         listOf(16, 8, 0).maxOf { abs(((a shr it) and 0xFF) - ((b shr it) and 0xFF)) }
 
     @Test
     fun graphiteStaysCloseToTheOriginalTokens() {
         val d = PaletteMath.derive(Presets.Graphite)
-        // Valores do design.md antes das paletas. Os cinzas originais eram
-        // levemente azulados à mão; a mistura dá cinzas neutros, então o azul
-        // fica até 16 tons abaixo.
+        // Values from design.md before palettes. The original grays were
+        // hand-tinted slightly blue; the mix gives neutral grays, so the blue
+        // ends up as much as 16 steps lower.
         assertTrue(hex(d.surfaceRaised), distance(d.surfaceRaised, 0xFF1E222A.toInt()) <= 3)
         assertTrue(hex(d.line), distance(d.line, 0xFF2A2F39.toInt()) <= 6)
         assertTrue(hex(d.textSecondary), distance(d.textSecondary, 0xFFA4AAB7.toInt()) <= 16)
@@ -57,14 +57,14 @@ class PaletteTest {
     fun accentLikeBackgroundWarnsAboutFocus() {
         val p = Presets.Graphite.with(PaletteSlot.Accent, 0xFF1A1D24.toInt())
         assertTrue(PaletteIssue.FocusHardToSee in PaletteMath.issues(p))
-        // Mesmo assim o texto do botão continua legível.
+        // Even so, the button text stays readable.
         val d = PaletteMath.derive(p)
         assertTrue(PaletteMath.contrast(d.onAccent, d.accent) >= 4.5)
     }
 
     @Test
     fun onAccentFallsBackToBlackOrWhite() {
-        // Destaque médio, fundo e texto também médios: nenhum dos dois serve.
+        // Mid accent, with mid background and text too: neither one works.
         val on = PaletteMath.onColor(0xFF3366FF.toInt(), 0xFF4466EE.toInt(), 0xFF5577DD.toInt())
         assertTrue(on == -1 || on == 0xFF000000.toInt())
     }

@@ -48,7 +48,7 @@ import com.anyconsole.shell.ui.theme.AcTheme
 
 @Composable
 fun CoresScreen(cores: List<CoreInfo>, onRescan: () -> Unit, modifier: Modifier = Modifier) {
-    // Versão GitHub: loja de cores na mesma tela (ver CoreStoreSection).
+    // GitHub build: core store on the same screen (see CoreStoreSection).
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { if (CoreStore.enabled) StoreState(context, scope, onRescan) else null }
@@ -137,7 +137,7 @@ private fun CoreCard(core: CoreInfo, onRemove: (String) -> Unit) {
         }
         Spacer(Modifier.height(14.dp))
         if (core.runtimeId != null) {
-            // Core baixado: roda dentro do app, não tem tela de app pra abrir.
+            // Downloaded core: runs inside the app, has no app screen to open.
             AcButton(stringResource(R.string.store_remove), onClick = { onRemove(core.runtimeId) }, style = AcButtonStyle.Danger)
         } else {
             AcButton(

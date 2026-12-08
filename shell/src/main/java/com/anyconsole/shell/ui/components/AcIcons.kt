@@ -10,8 +10,8 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
 /**
- * Ícones próprios, em traço de 1.8 numa grade de 24. Desenhados aqui pra não
- * puxar a biblioteca inteira de ícones do Material e pra manter um traço só.
+ * Custom icons, 1.8 stroke on a 24 grid. Drawn here so as not to pull in the
+ * whole Material icon library and to keep a single stroke style.
  */
 object AcIcons {
 
@@ -57,7 +57,7 @@ object AcIcons {
 
     val Refresh: ImageVector by lazy {
         icon("refresh") {
-            // Volta quase inteira no sentido anti-horário, com a seta no alto à esquerda.
+            // Almost a full counterclockwise turn, with the arrow at the top left.
             moveTo(4.5f, 12f)
             arcTo(7.5f, 7.5f, 0f, isMoreThanHalf = true, isPositiveArc = false, 12f, 4.5f)
             arcTo(8.1f, 8.1f, 0f, isMoreThanHalf = false, isPositiveArc = false, 6.4f, 6.8f)
@@ -97,7 +97,7 @@ object AcIcons {
         }
     }
 
-    /** Paleta de pintor: o destino "Tema". */
+    /** Painter's palette: the "Theme" destination. */
     val Palette: ImageVector by lazy {
         icon("palette") {
             moveTo(12f, 3.5f)
@@ -114,7 +114,7 @@ object AcIcons {
         }
     }
 
-    /** Três controles deslizantes: o destino "Opções". */
+    /** Three sliders: the "Options" destination. */
     val Sliders: ImageVector by lazy {
         icon("sliders") {
             line(4f, 7f, 7f, 7f); circle(9f, 7f, 2f); line(11f, 7f, 20f, 7f)

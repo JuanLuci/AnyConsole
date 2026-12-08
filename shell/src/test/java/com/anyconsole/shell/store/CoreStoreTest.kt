@@ -66,7 +66,7 @@ class CoreStoreTest {
                 CoreManifest.parse(bad.toJson().toString())
                 fail("aceitou $bad")
             } catch (e: IllegalArgumentException) {
-                // esperado
+                // expected
             }
         }
     }
@@ -79,7 +79,7 @@ class CoreStoreTest {
         assertTrue(File(cores, "dolphin/system/dolphin-emu/Sys/x.txt").isFile)
         assertEquals(listOf(dolphin), CorePackage.installed(cores))
 
-        // Versão nova troca a pasta inteira e não deixa lixo.
+        // A new version replaces the whole folder and leaves no leftovers.
         CorePackage.install(pkg(dolphin.copy(version = "2.0"), lib = "elf2", name = "v2.zip"), cores)
         assertEquals("2.0", CorePackage.installed(cores).single().version)
         assertEquals("elf2", File(cores, "dolphin/lib/libdolphin_libretro.so").readText())
@@ -101,7 +101,7 @@ class CoreStoreTest {
                 CorePackage.install(bad, cores)
                 fail("aceitou ${bad.name}")
             } catch (e: IOException) {
-                // esperado
+                // expected
             }
         }
         assertEquals("1.0", CorePackage.installed(cores).single().version)
@@ -125,7 +125,7 @@ class CoreStoreTest {
         val cores = tmp.newFolder("cores")
         File(cores, "x").mkdirs()
         File(cores, "x/core.json").writeText(dolphin.copy(id = "x").toJson().toString())
-        // Sem a lib: não aparece.
+        // Without the lib: doesn't show up.
         assertNull(CorePackage.read(File(cores, "x")))
         assertEquals(emptyList<CoreManifest>(), CorePackage.installed(cores))
     }

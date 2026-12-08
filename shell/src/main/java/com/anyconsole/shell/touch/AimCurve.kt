@@ -4,17 +4,17 @@ import kotlin.math.hypot
 import kotlin.math.pow
 
 /**
- * Da velocidade da mira (dedo ou giroscópio) pro analógico direito.
+ * From the aim speed (finger or gyroscope) to the right stick.
  *
- * Jogo de tiro ignora o analógico perto do centro (a zona morta dele, uns 15
- * a 25%), então um movimento lento do dedo não viraria nada. A curva pula a
- * zona morta: qualquer movimento começa em [antiDeadzone] e o resto do curso
- * vai até 1. Com [shape]'s `curve` > 1 o meio do curso cresce mais devagar:
- * movimento lento fica mais preciso e o rápido ainda chega no fim.
+ * Shooters ignore the stick near the center (their dead zone, around 15
+ * to 25%), so a slow finger movement would turn into nothing. The curve skips
+ * the dead zone: any movement starts at [antiDeadzone] and the rest of the travel
+ * goes up to 1. With [shape]'s `curve` > 1 the middle of the travel grows more slowly:
+ * slow movement gets more precise and fast movement still reaches the end.
  */
 object AimCurve {
 
-    /** Abaixo disso é tremor do dedo ou ruído do sensor: centro. */
+    /** Below this it's finger tremor or sensor noise: center. */
     private const val NOISE = 0.01f
 
     fun shape(x: Float, y: Float, antiDeadzone: Float, curve: Float = 1f): Pair<Float, Float> {

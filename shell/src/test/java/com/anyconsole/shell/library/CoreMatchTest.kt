@@ -15,7 +15,7 @@ class CoreMatchTest {
     private val ppsspp = core("ppsspp", "psp", "iso", "cso", "pbp")
     private val cores = listOf(pcsx, dosbox, ppsspp)
 
-    /** Arquivo de mentira: só os trechos dados existem, completados com zeros. */
+    /** Fake file: only the given chunks exist, padded with zeros. */
     private fun file(vararg parts: Pair<Long, ByteArray>): (Long, Int) -> ByteArray? = { offset, n ->
         parts.firstOrNull { it.first == offset }?.second?.copyOf(n)
     }
@@ -43,7 +43,7 @@ class CoreMatchTest {
     fun pbpGoesByPsar() {
         val head = ByteArray(0x28).also {
             "\u0000PBP".toByteArray().copyInto(it)
-            it[0x25] = 0x10 // DATA.PSAR em 0x1000
+            it[0x25] = 0x10 // DATA.PSAR at 0x1000
         }
         assertEquals("ps1", sniff("EBOOT.PBP", 0L to head, 0x1000L to "PSISOIMG0000".toByteArray()))
         assertEquals("ps1", sniff("EBOOT.PBP", 0L to head, 0x1000L to "PSTITLEIMG".toByteArray()))
@@ -51,7 +51,7 @@ class CoreMatchTest {
         assertNull(sniff("EBOOT.PBP", 0L to "nada".toByteArray()))
     }
 
-    /** Arquivo inteiro em memória. */
+    /** Whole file in memory. */
     private fun mem(data: ByteArray): (Long, Int) -> ByteArray? = { offset, n ->
         if (offset + n <= data.size) data.copyOfRange(offset.toInt(), offset.toInt() + n) else null
     }
@@ -60,7 +60,7 @@ class CoreMatchTest {
         for (k in 0 until 4) this[at + k] = (v ushr (8 * k)).toByte()
     }
 
-    /** ISO 9660 mínimo: "PLAYSTATION" e um SYSTEM.CNF na raiz. */
+    /** Minimal ISO 9660: "PLAYSTATION" and a SYSTEM.CNF at the root. */
     private fun psIso(cnf: String): ByteArray {
         val d = ByteArray(22 * 2048)
         "PLAYSTATION".toByteArray().copyInto(d, 0x8008)
@@ -110,7 +110,7 @@ class CoreMatchTest {
         elf[0x12] = 8
         elf[0x13] = 0
         assertEquals("psp", CoreMatch.sniff("x.elf", mem(elf)))
-        elf[0x26] = 0x92.toByte() // e_flags do EE (R5900)
+        elf[0x26] = 0x92.toByte() // e_flags of the EE (R5900)
         assertEquals("ps2", CoreMatch.sniff("x.elf", mem(elf)))
 
         assertEquals("dos", CoreMatch.sniff("keen.zip", mem(zip("KEEN/", "KEEN/KEEN4E.EXE"))))
@@ -124,7 +124,7 @@ class CoreMatchTest {
         assertEquals("ps1", cue("FILE \"Jogo (Track 1).bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n"))
         assertEquals("saturn", cue("FILE \"Jogo (Track 1).bin\" BINARY\r\n  TRACK 01 MODE1/2352\r\n  TRACK 02 AUDIO\r\n"))
         assertEquals("pce", cue("FILE \"a.bin\" BINARY\n  TRACK 01 AUDIO\nFILE \"b.bin\" BINARY\n  TRACK 02 MODE1/2352\n"))
-        // Folha grande (várias faixas antes de acabar o primeiro pedaço) e minúsculas.
+        // Large sheet (several tracks before the first chunk ends) and lowercase.
         assertEquals("ps1", cue("rem " + "x".repeat(700) + "\nfile a.bin binary\n track 1 mode2/2352\n"))
         assertNull(cue("nada aqui"))
         assertEquals(listOf(pcsx), CoreMatch.candidates("Jogo.cue", cores, "ps1"))

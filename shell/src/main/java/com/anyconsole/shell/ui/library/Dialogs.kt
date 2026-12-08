@@ -45,7 +45,7 @@ import java.util.Date
 fun GameDetailsDialog(
     game: Game,
     core: CoreInfo?,
-    /** Há um ponto salvo ao sair: o botão principal continua dele. */
+    /** There is a point saved on exit: the main button resumes from it. */
     canContinue: Boolean,
     onPlay: () -> Unit,
     onFromStart: () -> Unit,
@@ -159,7 +159,7 @@ private fun CoreRow(core: CoreInfo) {
     }
 }
 
-/** Sigla do console num quadrado: usado nos cores e na escolha de core. */
+/** Console abbreviation in a square: used in the cores and in the core picker. */
 @Composable
 fun ConsoleBadge(text: String, size: Int = 44) {
     Box(
@@ -173,8 +173,8 @@ fun ConsoleBadge(text: String, size: Int = 44) {
 }
 
 /**
- * O "Adicionar": o seletor do Android escolhe arquivos ou uma pasta, nunca
- * os dois juntos, então o botão é um só e a escolha fica aqui.
+ * "Add": the Android picker chooses files or a folder, never both
+ * together, so there is a single button and the choice is made here.
  */
 @Composable
 fun AddChoiceDialog(onFiles: () -> Unit, onFolder: () -> Unit, onDismiss: () -> Unit) {
@@ -207,7 +207,7 @@ private fun AddChoiceRow(icon: ImageVector, title: String, hint: String, onClick
     }
 }
 
-/** Extração de um .zip/.7z em andamento. */
+/** Extraction of a .zip/.7z in progress. */
 @Composable
 fun ImportProgressBar(progress: Importer.Progress, modifier: Modifier = Modifier) {
     val c = AcTheme.colors

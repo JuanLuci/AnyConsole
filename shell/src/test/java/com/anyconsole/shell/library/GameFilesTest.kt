@@ -64,7 +64,7 @@ class GameFilesTest {
             GameFiles.references("j.gdi", "2\n1 0 4 2352 track01.bin 0\n2 600 0 2352 \"track 02.raw\" 0\n"),
         )
         assertEquals(listOf("Jogo.img", "Jogo.sub"), GameFiles.references("Jogo.ccd", "[CloneCD]"))
-        // .sub ausente não é erro.
+        // A missing .sub isn't an error.
         assertEquals(emptyList<String>(), group(mapOf("Jogo.ccd" to "", "Jogo.img" to null)).single().missing)
     }
 }

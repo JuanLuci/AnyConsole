@@ -63,7 +63,7 @@ class TouchEditsTest {
             "ROUND:R1:512:0" to ControlMode(),
         )
         val back = TouchEdits.decodeModes(TouchEdits.encodeModes(modes))
-        // O modo padrão não é guardado.
+        // The default mode isn't stored.
         assertEquals(modes - "ROUND:R1:512:0", back)
         assertEquals(emptyMap<String, ControlMode>(), TouchEdits.decodeModes("lixo"))
     }

@@ -30,8 +30,8 @@ import com.anyconsole.shell.ui.library.ConsoleBadge
 import com.anyconsole.shell.ui.theme.AcTheme
 
 /**
- * "Baixar cores" (versão GitHub): o catálogo da release, com instalar,
- * atualizar e remover. O core baixado roda dentro do app, sem APK extra.
+ * "Download cores" (GitHub build): the release's catalog, with install,
+ * update and remove. The downloaded core runs inside the app, no extra APK.
  */
 fun LazyGridScope.coreStoreItems(store: StoreState) {
     item(span = { GridItemSpan(maxLineSpan) }) {
