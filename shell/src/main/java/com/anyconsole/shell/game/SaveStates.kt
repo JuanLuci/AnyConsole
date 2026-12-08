@@ -8,11 +8,11 @@ import java.io.IOException
 import java.security.MessageDigest
 
 /**
- * Save states de um jogo: [SLOTS] posições, cada uma um arquivo com o que o
- * core devolveu em `saveState()`, mais o automático (salvo ao sair, pra
- * continuar de onde parou) e as cópias pra desfazer. Ficam em
- * `states/<chave>/`, a chave tirada do jogo e do core (estado de um core
- * não abre em outro). Cada estado pode ter uma miniatura (`.png`) da tela.
+ * A game's save states: [SLOTS] positions, each a file with what the
+ * core returned from `saveState()`, plus the auto one (saved on exit, to
+ * continue where you left off) and the copies for undo. They live in
+ * `states/<key>/`, the key taken from the game and the core (one core's state
+ * doesn't open in another). Each state can have a screen thumbnail (`.png`).
  */
 class SaveStates(root: File, game: String, core: String) {
 
@@ -20,7 +20,7 @@ class SaveStates(root: File, game: String, core: String) {
         val empty: Boolean get() = savedAt == null
     }
 
-    /** O que dá pra desfazer: o último carregar (volta pro antes) ou o último salvar (volta o slot). */
+    /** What can be undone: the last load (goes back to before) or the last save (restores the slot). */
     sealed interface Undo {
         data object Load : Undo
         data class Save(val slot: Int) : Undo
@@ -34,7 +34,7 @@ class SaveStates(root: File, game: String, core: String) {
         Slot(i, if (f.isFile) f.lastModified() else null, thumb)
     }
 
-    /** Grava de forma atômica: um estado pela metade nunca substitui o anterior. */
+    /** Writes atomically: a half-written state never replaces the previous one. */
     fun save(slot: Int, state: ByteArray) {
         write(slotName(slot)) { it.writeBytes(state); true }
     }
@@ -42,8 +42,8 @@ class SaveStates(root: File, game: String, core: String) {
     fun load(slot: Int): ByteArray? = file(slotName(slot)).takeIf { it.isFile }?.readBytes()
 
     /**
-     * Salva o estado do core no slot. False se o core não salva estado.
-     * Guarda o que havia no slot pra [undo]. Chamada binder: rodar fora da
+     * Saves the core's state to the slot. False if the core doesn't save states.
+     * Keeps what was in the slot for [undo]. Binder call: run it off the
      * main thread.
      */
     fun saveFrom(core: ICore, apiVersion: Int, slot: Int): Boolean {
@@ -53,8 +53,8 @@ class SaveStates(root: File, game: String, core: String) {
     }
 
     /**
-     * Carrega o slot no core. False se o slot está vazio ou o core recusou.
-     * Antes guarda o estado de agora pra [undo].
+     * Loads the slot into the core. False if the slot is empty or the core refused.
+     * First keeps the current state for [undo].
      */
     fun loadInto(core: ICore, apiVersion: Int, slot: Int): Boolean {
         val f = file(slotName(slot)).takeIf { it.isFile } ?: return false
@@ -62,7 +62,7 @@ class SaveStates(root: File, game: String, core: String) {
         return readState(core, apiVersion, f)
     }
 
-    /** Desfaz o último salvar ou carregar. False se não havia cópia ou o core recusou. */
+    /** Undoes the last save or load. False if there was no copy or the core refused. */
     fun undo(core: ICore, apiVersion: Int, what: Undo): Boolean = when (what) {
         Undo.Load -> file(UNDO_LOAD).takeIf { it.isFile }?.let { readState(core, apiVersion, it) } ?: false
         is Undo.Save -> {
@@ -71,17 +71,17 @@ class SaveStates(root: File, game: String, core: String) {
         }
     }
 
-    /** Copia o estado e a miniatura de [from] pra [to]; sem [from], apaga [to]. */
+    /** Copies the state and thumbnail from [from] to [to]; without [from], deletes [to]. */
     private fun backup(from: String, to: String) {
         for ((src, dst) in listOf(file(from) to file(to), thumbFile(from) to thumbFile(to))) {
             if (src.isFile) src.copyTo(dst, overwrite = true) else dst.delete()
         }
     }
 
-    /** Volta a cópia [from] pro lugar [to] (o slot estava vazio: apaga). */
+    /** Puts the copy [from] back in place of [to] (the slot was empty: deletes it). */
     private fun restore(from: String, to: String) = backup(from, to)
 
-    // ---- Automático: salvo ao sair, carregado ao continuar ----
+    // ---- Auto: saved on exit, loaded on continue ----
 
     fun hasAuto(): Boolean = file(AUTO).isFile
 
@@ -90,9 +90,9 @@ class SaveStates(root: File, game: String, core: String) {
     fun loadAuto(core: ICore, apiVersion: Int): Boolean =
         file(AUTO).takeIf { it.isFile }?.let { readState(core, apiVersion, it) } ?: false
 
-    // ---- Miniaturas ----
+    // ---- Thumbnails ----
 
-    /** Miniatura do slot (ou do automático com `slot` null), largura até [THUMB_WIDTH]. */
+    /** Thumbnail of the slot (or of the auto state with `slot` null), width up to [THUMB_WIDTH]. */
     fun saveThumb(slot: Int?, frame: Bitmap) {
         val name = slot?.let(::slotName) ?: AUTO
         dir.mkdirs()
@@ -108,7 +108,7 @@ class SaveStates(root: File, game: String, core: String) {
         tmp.renameTo(thumbFile(name))
     }
 
-    /** [fill] escreve o arquivo temporário; só vira o estado se der certo. */
+    /** [fill] writes the temporary file; it only becomes the state if that succeeds. */
     private fun write(name: String, fill: (File) -> Boolean): Boolean {
         dir.mkdirs()
         val tmp = File(dir, "$name.tmp")
@@ -141,8 +141,8 @@ class SaveStates(root: File, game: String, core: String) {
         const val THUMB_WIDTH = 320
 
         /**
-         * O estado do core em [file]. Da API 6 em diante o core escreve direto
-         * no arquivo; antes vinha tudo numa chamada binder (limite de ~1 MB).
+         * The core's state into [file]. From API 6 on the core writes straight
+         * to the file; before, it all came in one binder call (~1 MB limit).
          */
         fun writeState(core: ICore, apiVersion: Int, file: File): Boolean {
             if (apiVersion >= 6) {
@@ -157,7 +157,7 @@ class SaveStates(root: File, game: String, core: String) {
             return true
         }
 
-        /** Carrega [file] no core. */
+        /** Loads [file] into the core. */
         fun readState(core: ICore, apiVersion: Int, file: File): Boolean {
             if (apiVersion >= 6) {
                 return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { core.loadStateFrom(it) }
@@ -170,7 +170,7 @@ class SaveStates(root: File, game: String, core: String) {
             MessageDigest.getInstance("SHA-256").digest("$core\n$game".toByteArray())
                 .take(10).joinToString("") { "%02x".format(it) }
 
-        /** A chave do core como o jogo a usa: o baixado ou pacote/serviço do plugin. */
+        /** The core key as the game uses it: the downloaded one or the plugin's package/service. */
         fun coreKey(runtimeId: String?, packageName: String?, serviceName: String?): String =
             runtimeId ?: "$packageName/$serviceName"
     }

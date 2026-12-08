@@ -21,7 +21,7 @@ import com.anyconsole.shell.ui.theme.ThemeStore
 
 class MainActivity : ComponentActivity() {
 
-    /** Jogo de um atalho da tela inicial, esperando os cores pra abrir. */
+    /** Game from a home screen shortcut, waiting for the cores to open. */
     private var launchGame by mutableStateOf<String?>(null)
 
     override fun onNewIntent(intent: Intent) {
@@ -33,7 +33,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) launchGame = intent.getStringExtra(Shortcuts.EXTRA_GAME)
         enableEdgeToEdge()
-        // Tela cheia, como a de jogo: as barras do sistema voltam com um deslize.
+        // Full screen, like the game screen: the system bars come back with a swipe.
         WindowCompat.getInsetsController(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -42,8 +42,8 @@ class MainActivity : ComponentActivity() {
         window.setBackgroundDrawable(ColorDrawable(themes.state.value.active.background))
         setContent {
             val theme by themes.state.collectAsState()
-            // Fundo da janela na cor da paleta: é o que aparece antes do
-            // primeiro quadro e atrás do recorte da câmera.
+            // Window background in the palette color: it's what shows before the
+            // first frame and behind the camera cutout.
             LaunchedEffect(theme.active.background) {
                 window.setBackgroundDrawable(ColorDrawable(theme.active.background))
             }

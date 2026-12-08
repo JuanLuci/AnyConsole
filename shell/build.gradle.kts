@@ -18,13 +18,13 @@ android {
         versionName = "0.1.0"
     }
 
-    // play: distribuído pela Play Store (driver Turnip importado pelo usuário).
-    // github: baixa cores e drivers sozinho das releases.
+    // play: distributed through the Play Store (Turnip driver imported by the user).
+    // github: downloads cores and drivers from the releases on its own.
     flavorDimensions += "distribution"
     productFlavors {
         create("play") {
             dimension = "distribution"
-            // A Play não deixa baixar código: cores só pelos plugins APK.
+            // Play doesn't allow downloading code: cores only through the APK plugins.
             buildConfigField("boolean", "RUNTIME_CORES", "false")
             buildConfigField("String", "CORE_CATALOG_URL", "\"\"")
         }
@@ -32,7 +32,7 @@ android {
             dimension = "distribution"
             applicationIdSuffix = ".github"
             versionNameSuffix = "-github"
-            // Cores baixados das releases, rodando no processo :core do app.
+            // Cores downloaded from the releases, running in the app's :core process.
             buildConfigField("boolean", "RUNTIME_CORES", "true")
             buildConfigField(
                 "String",
@@ -67,10 +67,10 @@ kotlin {
 
 dependencies {
     implementation(project(":core-api"))
-    // .zip e .7z no "Adicionar"; o xz decodifica o LZMA/LZMA2 do .7z.
+    // .zip and .7z in "Add"; xz decodes the LZMA/LZMA2 inside .7z.
     implementation(libs.commons.compress)
     implementation(libs.xz)
-    // O adaptador libretro (MIT) pro serviço de core da versão GitHub.
+    // The libretro adapter (MIT) for the GitHub build's core service.
     "githubImplementation"(project(":libretro-host"))
 
     implementation(libs.androidx.core.ktx)
@@ -84,6 +84,6 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)
-    // O org.json do Android é só esqueleto nos testes da JVM.
+    // Android's org.json is only a stub in JVM tests.
     testImplementation(libs.json)
 }

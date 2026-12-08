@@ -30,7 +30,7 @@ class CheevosTest {
         assertEquals(Cheevos.Kind.UNLOCKED, p.events.single().kind)
         assertEquals("Primeira", p.events.single().title)
         assertEquals(5, p.events.single().points)
-        // Core sem conquistas, ou core antigo.
+        // Core without achievements, or an old core.
         assertNull(Cheevos.parsePoll("{}"))
         assertNull(Cheevos.parsePoll(null))
     }

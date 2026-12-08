@@ -33,7 +33,7 @@ class CoreOptionTest {
         val o = CoreOption("k", "K", "2", listOf("1", "2", "3"))
         assertEquals("3", o.next())
         assertEquals("1", o.copy(value = "3").next())
-        // Valor fora da lista: começa do primeiro.
+        // Value not in the list: starts from the first.
         assertEquals("1", o.copy(value = "?").next())
     }
 }

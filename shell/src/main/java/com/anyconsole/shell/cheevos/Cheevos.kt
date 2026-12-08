@@ -9,23 +9,23 @@ import java.net.URL
 import java.net.URLEncoder
 
 /**
- * RetroAchievements. O core identifica o jogo e acompanha a memória (rcheevos
- * no runtime); o shell guarda a conta, faz os pedidos HTTP no lugar do core
- * (que não tem rede) e mostra os avisos. Ver ICore.pollCheevos.
+ * RetroAchievements. The core identifies the game and tracks the memory (rcheevos
+ * in the runtime); the shell keeps the account, makes the HTTP requests on the core's
+ * behalf (it has no network) and shows the notices. See ICore.pollCheevos.
  */
 object Cheevos {
 
     private const val TAG = "Cheevos"
     const val SITE = "https://retroachievements.org"
     private const val LOGIN_URL = "$SITE/dorequest.php"
-    /** Nome do cliente pro servidor (sem nada do usuário). */
+    /** Client name for the server (nothing about the user). */
     const val USER_AGENT = "AnyConsole/1.0 rcheevos/12.5.0"
     private const val TIMEOUT_MS = 30_000
 
     /**
-     * Id do console no RetroAchievements (rc_consoles.h) pelo console do
-     * shell e a extensão do jogo; 0 se não há conquistas pra ele (o core
-     * tenta pela extensão).
+     * RetroAchievements console id (rc_consoles.h) from the shell's console
+     * and the game's extension; 0 if there are no achievements for it (the core
+     * tries by extension).
      */
     fun consoleId(console: String?, ext: String?): Int {
         val e = ext.orEmpty().lowercase()
@@ -68,10 +68,10 @@ object Cheevos {
 
     private val DISC_EXTENSIONS = setOf("cue", "chd", "ccd", "iso", "m3u", "pbp", "cdi", "gdi")
 
-    /** Um pedido HTTP do core. */
+    /** An HTTP request from the core. */
     data class Request(val id: Int, val url: String, val post: String, val type: String)
 
-    /** Um aviso do core (ICore.pollCheevos, "kind" em [Kind]). */
+    /** A notice from the core (ICore.pollCheevos, "kind" in [Kind]). */
     data class Event(
         val kind: Int,
         val id: Long,
@@ -100,7 +100,7 @@ object Cheevos {
 
     data class Poll(val active: Boolean, val requests: List<Request>, val events: List<Event>)
 
-    /** Lê a resposta do pollCheevos; null se o core não tem conquistas. */
+    /** Reads the pollCheevos response; null if the core has no achievements. */
     fun parsePoll(json: String?): Poll? = runCatching {
         val o = JSONObject(json ?: return null)
         if (!o.has("requests")) return null
@@ -127,7 +127,7 @@ object Cheevos {
         Poll(o.optBoolean("active"), requests, events)
     }.getOrNull()
 
-    /** Uma conquista do jogo, pro menu. */
+    /** A game achievement, for the menu. */
     data class Item(
         val id: Long,
         val title: String,
@@ -144,7 +144,7 @@ object Cheevos {
         val total get() = items.sumOf { it.points }
     }
 
-    /** Lê o getCheevos; null sem jogo identificado. */
+    /** Reads getCheevos; null with no identified game. */
     fun parseList(json: String?): Achievements? = runCatching {
         val o = JSONObject(json ?: return null)
         val a = o.optJSONArray("items") ?: return null
@@ -160,23 +160,23 @@ object Cheevos {
                 e.optString("progress"),
             )
         }
-        // Os que faltam primeiro, como no site.
+        // The missing ones first, as on the site.
         Achievements(o.optBoolean("hardcore"), items.sortedBy { it.unlocked })
     }.getOrNull()
 
-    /** "feitas/total pontos/total" do evento de jogo identificado. */
+    /** "unlocked/total points/total" from the game-identified event. */
     fun parseSummary(extra: String): IntArray? {
         val n = Regex("""(\d+)/(\d+) (\d+)/(\d+)""").matchEntire(extra.trim()) ?: return null
         return n.groupValues.drop(1).map { it.toInt() }.toIntArray()
     }
 
-    /** Resultado do login: o token, ou a mensagem do servidor. */
+    /** Login result: the token, or the server's message. */
     sealed interface Login {
         data class Ok(val user: String, val token: String) : Login
         data class Failed(val message: String?) : Login
     }
 
-    /** Lê a resposta do login2 do servidor. */
+    /** Reads the server's login2 response. */
     fun parseLogin(body: String?): Login {
         val o = runCatching { JSONObject(body ?: "") }.getOrNull() ?: return Login.Failed(null)
         val token = o.optString("Token")
@@ -188,8 +188,8 @@ object Cheevos {
     }
 
     /**
-     * Entra com usuário e senha (digitados pelo usuário) e devolve o token,
-     * que é o que fica guardado: a senha não. Bloqueia.
+     * Signs in with username and password (typed by the user) and returns the token,
+     * which is what gets stored: the password doesn't. Blocks.
      */
     fun login(user: String, password: String): Login {
         val post = "r=login2&u=" + enc(user) + "&p=" + enc(password)
@@ -201,13 +201,13 @@ object Cheevos {
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     /**
-     * Faz um pedido no lugar do core. Devolve o status HTTP (0 se não houve
-     * resposta) e o corpo. Bloqueia.
+     * Makes a request on the core's behalf. Returns the HTTP status (0 if there was no
+     * response) and the body. Blocks.
      */
     fun http(url: String, post: String, type: String): Pair<Int, ByteArray> {
         return try {
             val u = URL(url)
-            // Só o servidor do RetroAchievements e as imagens dele.
+            // Only the RetroAchievements server and its images.
             if (u.protocol != "https" || !(u.host == "retroachievements.org" || u.host.endsWith(".retroachievements.org"))) {
                 return 0 to ByteArray(0)
             }
@@ -234,7 +234,7 @@ object Cheevos {
         }
     }
 
-    /** A conta guardada (usuário e token; nunca a senha). */
+    /** The stored account (username and token; never the password). */
     class Account(context: Context) {
         private val prefs = context.getSharedPreferences("cheevos", Context.MODE_PRIVATE)
 
@@ -242,7 +242,7 @@ object Cheevos {
         val token: String? get() = prefs.getString("token", null)
         val loggedIn: Boolean get() = !user.isNullOrEmpty() && !token.isNullOrEmpty()
 
-        /** Modo hardcore: sem carregar estado, trapaça, voltar no tempo nem câmera lenta; vale pro placar. */
+        /** Hardcore mode: no state loading, cheats, rewind or slow motion; counts for the leaderboard. */
         var hardcore: Boolean
             get() = prefs.getBoolean("hardcore", false)
             set(v) = prefs.edit().putBoolean("hardcore", v).apply()

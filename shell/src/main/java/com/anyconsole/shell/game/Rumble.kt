@@ -15,12 +15,12 @@ import com.anyconsole.core.InputChannel
 import kotlin.math.roundToInt
 
 /**
- * Vibração do jogo (API 7, [ICore.getRumble]): pergunta ao core umas 25 vezes
- * por segundo, numa thread própria (o [ICore] aceita chamadas de qualquer
- * thread, e a do core fica ocupada em save state), e liga o motor do controle
- * físico de cada jogador; o jogador 1 sem controle vibra o celular.
+ * Game vibration (API 7, [ICore.getRumble]): asks the core about 25 times
+ * per second, on its own thread (the [ICore] accepts calls from any
+ * thread, and the core thread gets busy with save states), and drives the motor
+ * of each player's physical controller; player 1 without a controller vibrates the phone.
  *
- * O core que responde -1 não vibra: para de perguntar até [start] de novo.
+ * A core that answers -1 doesn't vibrate: stops asking until [start] again.
  */
 class Rumble(context: Context, private val core: () -> ICore?) {
 
@@ -31,13 +31,13 @@ class Rumble(context: Context, private val core: () -> ICore?) {
         context.getSystemService(Vibrator::class.java)
     }
 
-    /** Controle físico de cada jogador (-1: nenhum). */
+    /** Each player's physical controller (-1: none). */
     @Volatile var pads: IntArray = IntArray(InputChannel.PORTS) { -1 }
 
     private var thread: HandlerThread? = null
     private var handler: Handler? = null
 
-    /** O que está tocando agora (0 a 255) e em qual motor, por jogador. */
+    /** What is playing now (0 to 255) and on which motor, per player. */
     private class Motor {
         var playing = 0
         var on: Vibrator? = null
@@ -51,7 +51,7 @@ class Rumble(context: Context, private val core: () -> ICore?) {
             val c = core() ?: return stopAll()
             val pads = pads
             for (port in motors.indices) {
-                // Jogador 2 em diante só com controle: o celular é do jogador 1.
+                // Player 2 onward only with a controller: the phone belongs to player 1.
                 if (port > 0 && pads.getOrElse(port) { -1 } < 0) {
                     stopMotor(motors[port])
                     continue
@@ -71,8 +71,8 @@ class Rumble(context: Context, private val core: () -> ICore?) {
     }
 
     /**
-     * Começa a perguntar (jogo rodando, menu fechado). Chamar de novo pergunta
-     * outra vez: depois do load o core já sabe se vibra.
+     * Starts asking (game running, menu closed). Calling it again asks
+     * once more: after the load the core knows whether it vibrates.
      */
     @Synchronized
     fun start() {
@@ -85,7 +85,7 @@ class Rumble(context: Context, private val core: () -> ICore?) {
         h.post(tick)
     }
 
-    /** Para e desliga o motor (menu, pausa, fim). */
+    /** Stops and turns off the motor (menu, pause, end). */
     @Synchronized
     fun stop() {
         val h = handler ?: return
@@ -111,8 +111,8 @@ class Rumble(context: Context, private val core: () -> ICore?) {
         val now = SystemClock.uptimeMillis()
         if (amp == m.playing && to === m.on && now < m.renewAt) return
         if (m.on != null && m.on !== to) m.on?.cancel()
-        // Um pulso longo renovado antes do fim: mudar a força a cada leitura
-        // reinicia o motor e ele "engasga".
+        // A long pulse renewed before it ends: changing the strength on every reading
+        // restarts the motor and it "stutters".
         to.vibrate(VibrationEffect.createOneShot(PULSE_MS, if (to.hasAmplitudeControl()) amp else VibrationEffect.DEFAULT_AMPLITUDE))
         m.playing = amp
         m.on = to
@@ -132,8 +132,8 @@ class Rumble(context: Context, private val core: () -> ICore?) {
         private const val PULSE_MS = 1000L
 
         /**
-         * Do valor do core ((forte << 8) | fraca, 0 a 255 cada) pra força de
-         * um motor só (0 a 255). O fraco sozinho vibra menos.
+         * From the core's value ((strong << 8) | weak, 0 to 255 each) to the strength of
+         * a single motor (0 to 255). The weak one alone vibrates less.
          */
         fun amplitude(value: Int): Int {
             if (value <= 0) return 0

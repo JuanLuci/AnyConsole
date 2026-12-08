@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.anyconsole.core.ICore
 
-/** Como a imagem ocupa a tela; [value] é o de `anyconsole.scale`. */
+/** How the image fills the screen; [value] is the `anyconsole.scale` one. */
 enum class ImageScale(val value: String) {
     FIT("fit"),
     INTEGER("integer"),
@@ -18,7 +18,7 @@ enum class ImageScale(val value: String) {
     }
 }
 
-/** Proporção da imagem; [value] é o de `anyconsole.aspect`. */
+/** Image aspect ratio; [value] is the `anyconsole.aspect` one. */
 enum class ImageAspect(val value: String) {
     CORE("core"),
     R4_3("4:3"),
@@ -33,7 +33,7 @@ enum class ImageAspect(val value: String) {
     }
 }
 
-/** Onde a imagem fica quando sobra tela na vertical; [value] é o de `anyconsole.align`. */
+/** Where the image sits when there's spare vertical screen; [value] is the `anyconsole.align` one. */
 enum class ImageAlign(val value: String) {
     CENTER("center"),
     TOP("top"),
@@ -47,7 +47,7 @@ enum class ImageAlign(val value: String) {
     }
 }
 
-/** Efeito de tela; [value] é o de `anyconsole.effect`. */
+/** Screen effect; [value] is the `anyconsole.effect` one. */
 enum class ImageEffect(val value: String) {
     NONE("none"),
     SCANLINES("scanlines"),
@@ -61,15 +61,15 @@ enum class ImageEffect(val value: String) {
     }
 }
 
-/** Run-ahead máximo, em frames. */
+/** Maximum run-ahead, in frames. */
 const val MAX_RUNAHEAD = 4
 
-/** Zooms oferecidos, em % (`anyconsole.zoom`). */
+/** Zoom levels offered, in % (`anyconsole.zoom`). */
 val ZOOMS = listOf(100, 110, 125, 150, 200)
 
 fun nextZoom(zoom: Int): Int = ZOOMS[(ZOOMS.indexOf(zoom).coerceAtLeast(0) + 1) % ZOOMS.size]
 
-/** Imagem e som de um jogo: o que vai pro core antes do loadGame. */
+/** A game's video and audio: what goes to the core before loadGame. */
 data class GameView(
     val scale: ImageScale = ImageScale.FIT,
     val sharp: Boolean = false,
@@ -79,7 +79,7 @@ data class GameView(
     val align: ImageAlign = ImageAlign.CENTER,
     val effect: ImageEffect = ImageEffect.NONE,
 ) {
-    /** As opções do contrato que isto vira. */
+    /** The contract options this turns into. */
     fun options(): Map<String, String> = mapOf(
         ICore.OPTION_SCALE to scale.value,
         ICore.OPTION_FILTER to if (sharp) "sharp" else "smooth",
@@ -91,7 +91,7 @@ data class GameView(
     )
 }
 
-/** O que um jogo muda em relação ao padrão; null é "como no padrão". */
+/** What a game changes relative to the default; null means "same as the default". */
 data class GameOverrides(
     val scale: ImageScale? = null,
     val sharp: Boolean? = null,
@@ -115,16 +115,16 @@ data class GameOverrides(
 }
 
 /**
- * Opções do app: imagem e som pra todos os jogos, o que cada jogo muda por
- * cima ([GameOverrides], chave = id do jogo, o endereço da ROM), e o
- * comportamento do controle na tela. Valores das opções de core ficam no
+ * App settings: video and audio for all games, what each game changes on
+ * top ([GameOverrides], key = game id, the ROM's address), and the
+ * on-screen controller's behavior. Core option values live in
  * [com.anyconsole.shell.game.CoreOptionStore].
  */
 class AppSettings(private val prefs: SharedPreferences) {
 
     constructor(context: Context) : this(context.getSharedPreferences("settings", Context.MODE_PRIVATE))
 
-    /** Imagem e som de todos os jogos. */
+    /** Video and audio for all games. */
     var view: GameView
         get() = GameView(
             ImageScale.of(prefs.getString("scale", null)) ?: ImageScale.FIT,
@@ -145,57 +145,57 @@ class AppSettings(private val prefs: SharedPreferences) {
             .putString("effect", v.effect.value)
             .apply()
 
-    /** Esconder o controle na tela quando um controle físico é usado. */
+    /** Hide the on-screen controller when a physical controller is used. */
     var autoHideTouch: Boolean
         get() = prefs.getBoolean("autohide_touch", true)
         set(v) = prefs.edit().putBoolean("autohide_touch", v).apply()
 
-    /** Select + outro botão do controle físico faz uma ação (ver [com.anyconsole.shell.game.Hotkey]). */
+    /** Select + another physical controller button performs an action (see [com.anyconsole.shell.game.Hotkey]). */
     var hotkeys: Boolean
         get() = prefs.getBoolean("hotkeys", true)
         set(v) = prefs.edit().putBoolean("hotkeys", v).apply()
 
-    /** Baixar capas que faltam do acervo do libretro ([com.anyconsole.shell.library.Covers]). */
+    /** Download missing covers from the libretro collection ([com.anyconsole.shell.library.Covers]). */
     var autoCovers: Boolean
         get() = prefs.getBoolean("auto_covers", false)
         set(v) = prefs.edit().putBoolean("auto_covers", v).apply()
 
-    /** Pasta (árvore do SAF) do backup automático dos saves; null: desligado. */
+    /** Folder (SAF tree) for the automatic save backup; null: off. */
     var backupFolder: String?
         get() = prefs.getString("backup_folder", null)
         set(v) = prefs.edit().apply { if (v == null) remove("backup_folder") else putString("backup_folder", v) }.apply()
 
-    /** Quando foi o último backup automático (ms). */
+    /** When the last automatic backup happened (ms). */
     var lastBackup: Long
         get() = prefs.getLong("last_backup", 0L)
         set(v) = prefs.edit().putLong("last_backup", v).apply()
 
-    /** Salvar ao sair e continuar de onde parou ao abrir o jogo. */
+    /** Save on exit and continue where you left off when opening the game. */
     var autoSave: Boolean
         get() = prefs.getBoolean("auto_save", true)
         set(v) = prefs.edit().putBoolean("auto_save", v).apply()
 
-    /** Fita de voltar no tempo (usa memória e um pouco de processamento). */
+    /** Rewind buffer (uses memory and a bit of processing). */
     var rewind: Boolean
         get() = prefs.getBoolean("rewind", false)
         set(v) = prefs.edit().putBoolean("rewind", v).apply()
 
-    /** Frames de run-ahead (0 desliga). */
+    /** Run-ahead frames (0 turns it off). */
     var runahead: Int
         get() = prefs.getInt("runahead", 0).coerceIn(0, MAX_RUNAHEAD)
         set(v) = prefs.edit().putInt("runahead", v.coerceIn(0, MAX_RUNAHEAD)).apply()
 
-    /** Vibração que o jogo pede (no controle físico em uso ou no celular). */
+    /** Vibration the game asks for (on the physical controller in use or on the phone). */
     var rumble: Boolean
         get() = prefs.getBoolean("rumble", true)
         set(v) = prefs.edit().putBoolean("rumble", v).apply()
 
-    /** Contador de FPS e velocidade no canto da tela de jogo. */
+    /** FPS and speed counter in the corner of the game screen. */
     var showFps: Boolean
         get() = prefs.getBoolean("show_fps", false)
         set(v) = prefs.edit().putBoolean("show_fps", v).apply()
 
-    /** O contador também mostra tempo de frame, temperatura e carga da bateria. */
+    /** The counter also shows frame time, temperature and battery charge. */
     var fpsDetail: Boolean
         get() = prefs.getBoolean("fps_detail", false)
         set(v) = prefs.edit().putBoolean("fps_detail", v).apply()
@@ -222,12 +222,12 @@ class AppSettings(private val prefs: SharedPreferences) {
         }.apply()
     }
 
-    /** O que vale pro jogo: o padrão com o que ele muda por cima. */
+    /** What applies to the game: the default with what it changes on top. */
     fun viewFor(game: String): GameView = overrides(game).over(view)
 
     fun clearOverrides(game: String) = setOverrides(game, GameOverrides())
 
-    /** Jogos que mudam alguma coisa de imagem ou som. */
+    /** Games that change something in video or audio. */
     fun gamesWithOverrides(): Set<String> =
         prefs.all.keys.filter { it.startsWith(GAME_PREFIX) }.map { it.removePrefix(GAME_PREFIX).substringBeforeLast('\n') }.toSet()
 

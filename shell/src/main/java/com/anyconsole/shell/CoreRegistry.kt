@@ -10,9 +10,9 @@ import com.anyconsole.core.ICore
 import com.anyconsole.shell.store.CoreStore
 
 /**
- * Um core no aparelho: um plugin APK (descoberto pela action [ICore.ACTION])
- * ou, na versão GitHub, um core baixado ([runtimeId]), que roda no serviço de
- * core do próprio app.
+ * A core on the device: an APK plugin (discovered through the [ICore.ACTION] action)
+ * or, in the GitHub build, a downloaded core ([runtimeId]), which runs in the app's
+ * own core service.
  */
 data class CoreInfo(
     val packageName: String,
@@ -21,16 +21,16 @@ data class CoreInfo(
     val console: String,
     val extensions: List<String>,
     val versionName: String?,
-    /** Id do core baixado (ver [com.anyconsole.shell.store.CoreStore]); null nos plugins APK. */
+    /** Id of the downloaded core (see [com.anyconsole.shell.store.CoreStore]); null for APK plugins. */
     val runtimeId: String? = null,
     /**
-     * App de fora que abre o jogo na tela dele ([ExternalApps]): sem serviço
-     * de core, sem menu do jogo nem save state nosso. [serviceName] é a
-     * activity que recebe o jogo.
+     * Outside app that opens the game on its own screen ([ExternalApps]): no core
+     * service, no game menu and none of our save states. [serviceName] is the
+     * activity that receives the game.
      */
     val external: Boolean = false,
 ) {
-    /** Fica salvo na biblioteca como o core de cada jogo. */
+    /** Saved in the library as each game's core. */
     val id: String get() = if (runtimeId != null) "runtime/$runtimeId/$console" else "$packageName/$serviceName"
     val component: ComponentName get() = ComponentName(packageName, serviceName)
 }

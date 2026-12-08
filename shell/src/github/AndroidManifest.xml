@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Versão GitHub: baixa cores das releases e roda no processo :core. -->
+<!-- GitHub build: downloads cores from the releases and runs them in the :core process. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application>
-        <!-- Core baixado: processo próprio (:core), separado da interface, e
-             encerrado no fim de cada sessão, como os plugins APK. -->
+        <!-- Downloaded core: its own process (:core), separate from the UI, and
+             shut down at the end of each session, like the APK plugins. -->
         <service
             android:name=".runtime.RuntimeCoreService"
             android:exported="false"

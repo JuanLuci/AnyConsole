@@ -18,29 +18,29 @@ import java.io.File
 import java.io.FileNotFoundException
 
 /**
- * O armazenamento do AnyConsole no app Arquivos do Android (como o Termux):
- * uma pasta `games` pra copiar jogos pra dentro do app, que depois entram
- * pelo "Adicionar" > Pasta da biblioteca, e a pasta "Apps de core" com os arquivos
- * de cada plugin (BIOS em `system`, `saves`), lidos pelo [CoreFilesBridge]
- * dele. Assim o seletor mostra um local só, e não um por core.
+ * AnyConsole's storage in Android's Files app (like Termux): a `games`
+ * folder for copying games into the app, which then come in through
+ * "Add" > library Folder, and the "Core apps" folder with each plugin's
+ * files (BIOS in `system`, `saves`), read through its [CoreFilesBridge].
+ * That way the picker shows a single location, not one per core.
  *
- * Ids: os do [AppFilesProvider] pros arquivos do shell ("app/..."), e
- * "plugins", "plugins/<pacote>", "plugins/<pacote>/<caminho>" pros plugins.
+ * Ids: the [AppFilesProvider] ones for the shell's files ("app/..."), and
+ * "plugins", "plugins/<package>", "plugins/<package>/<path>" for the plugins.
  */
 class ShellFilesProvider : AppFilesProvider() {
     override val folders = listOf("games")
 
     override fun summary(context: Context): String = context.getString(R.string.files_summary)
 
-    // Com as duas versões instaladas, o seletor mostraria dois "AnyConsole".
+    // With both builds installed, the picker would show two "AnyConsole".
     override fun title(context: Context): String =
         super.title(context) + if (BuildConfig.FLAVOR == "github") " (GitHub)" else ""
 
-    // ---- Árvore virtual dos plugins ----
+    // ---- Virtual tree of the plugins ----
 
     private data class PluginRef(val pkg: String, val bridgeId: String)
 
-    /** "plugins/<pacote>/x" -> pacote e o id do lado do plugin ("app/x"); null se não é dos plugins. */
+    /** "plugins/<package>/x" -> package and the plugin-side id ("app/x"); null if not a plugin's. */
     private fun pluginRef(id: String): PluginRef? {
         if (!id.startsWith("$PLUGINS/")) return null
         val rest = id.removePrefix("$PLUGINS/")
@@ -57,7 +57,7 @@ class ShellFilesProvider : AppFilesProvider() {
         Uri.Builder().scheme("content").authority(CoreFilesBridge.authority(pkg)).path(bridgeId)
             .apply { if (children) appendQueryParameter("children", "1") }.build()
 
-    /** Pacote -> nome, dos plugins de core instalados que têm a ponte de arquivos. */
+    /** Package -> name, of the installed core plugins that have the file bridge. */
     private fun plugins(): Map<String, String> {
         val pm = requireContext().packageManager
         @Suppress("DEPRECATION")
@@ -86,7 +86,7 @@ class ShellFilesProvider : AppFilesProvider() {
         }
     }
 
-    /** Linhas do [CoreFilesBridge] de [pkg] viram linhas deste provider. */
+    /** Rows from [pkg]'s [CoreFilesBridge] become rows of this provider. */
     private fun copyRows(pkg: String, from: Cursor, to: MatrixCursor) {
         val names = plugins()
         from.use {
@@ -142,7 +142,7 @@ class ShellFilesProvider : AppFilesProvider() {
         val c = MatrixCursor(projection ?: DOC_COLUMNS)
         when {
             parentDocumentId == ROOT_ID -> {
-                // Os arquivos do shell e a pasta dos plugins.
+                // The shell's files and the plugins folder.
                 super.queryChildDocuments(parentDocumentId, projection, sortOrder).use { local ->
                     while (local.moveToNext()) c.addRow(Array(local.columnCount) { i -> cell(local, i) })
                 }
@@ -220,7 +220,7 @@ class ShellFilesProvider : AppFilesProvider() {
     }
 
     companion object {
-        /** Id da pasta virtual com os plugins. */
+        /** Id of the virtual folder with the plugins. */
         const val PLUGINS = "plugins"
     }
 }

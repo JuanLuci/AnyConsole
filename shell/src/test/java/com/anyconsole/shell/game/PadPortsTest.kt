@@ -15,7 +15,7 @@ class PadPortsTest {
         assertEquals(0, p.portOf(7))
         assertEquals(2, p.portOf(9))
         assertEquals(3, p.portOf(11))
-        // Cinco controles: o quinto fica de fora.
+        // Five controllers: the fifth is left out.
         assertNull(p.portOf(12))
         assertEquals(listOf(7 to 0, 3 to 1, 9 to 2, 11 to 3), p.players())
     }
@@ -29,7 +29,7 @@ class PadPortsTest {
         p.forget(1)
         assertEquals(0, p.pad(0).buttons)
         assertNull(p.deviceAt(0))
-        // O próximo controle novo pega a vaga livre, e o jogador 2 continua o 2.
+        // The next new controller takes the free slot, and player 2 stays player 2.
         assertEquals(0, p.portOf(5))
         assertEquals(1, p.assigned(2))
         p.reset()

@@ -4,13 +4,13 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Uma trapaça do jogo: nome, código no formato do core e se está ligada. */
+/** A game cheat: name, code in the core's format and whether it's enabled. */
 data class Cheat(val name: String, val code: String, val enabled: Boolean = true)
 
 /**
- * Trapaças por jogo. O código vai como o core entende (Game Genie, Action
- * Replay, GameShark, endereço+valor...); o app não interpreta, só guarda e
- * manda as ligadas pelo [com.anyconsole.core.ICore.setCheats].
+ * Cheats per game. The code goes as the core understands it (Game Genie, Action
+ * Replay, GameShark, address+value...); the app doesn't interpret it, it only stores
+ * it and sends the enabled ones through [com.anyconsole.core.ICore.setCheats].
  */
 object Cheats {
 
@@ -27,19 +27,19 @@ object Cheats {
         }
     }
 
-    /** Os códigos ligados, um por trapaça (quebra de linha vira "+", como nos .cht). */
+    /** The enabled codes, one per cheat (line break becomes "+", as in .cht files). */
     fun codes(list: List<Cheat>): List<String> =
         list.filter { it.enabled && it.code.isNotBlank() }.map { it.code.trim().lines().joinToString("+") { l -> l.trim() } }
 
     /**
-     * Arquivo .cht do libretro:
+     * libretro .cht file:
      * ```
      * cheats = 2
-     * cheat0_desc = "Vidas infinitas"
+     * cheat0_desc = "Infinite lives"
      * cheat0_code = "SXIOPO"
      * cheat0_enable = false
      * ```
-     * Entra desligada a não ser que o arquivo diga `true`.
+     * Comes in disabled unless the file says `true`.
      */
     fun parseCht(text: String): List<Cheat> {
         val values = HashMap<String, String>()
@@ -62,7 +62,7 @@ object Cheats {
     private val CHT_KEY = Regex("cheat(\\d+)_code")
 }
 
-/** As trapaças guardadas de cada jogo. */
+/** The stored cheats of each game. */
 class CheatStore(context: Context, private val game: String) {
     private val prefs = context.getSharedPreferences("cheats", Context.MODE_PRIVATE)
 
@@ -73,12 +73,12 @@ class CheatStore(context: Context, private val game: String) {
     }
 }
 
-/** Os discos do jogo (troca de disco), do [com.anyconsole.core.ICore.getDiscs]. */
+/** The game's discs (disc swapping), from [com.anyconsole.core.ICore.getDiscs]. */
 data class Discs(val index: Int, val labels: List<String?>) {
     val count: Int get() = labels.size
 
     companion object {
-        /** null se o core não troca disco. */
+        /** null if the core doesn't swap discs. */
         fun parse(json: String?): Discs? {
             val o = json?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
             val count = o.optInt("count", -1)
