@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: MIT
+# The Rust side on its own: the runtime (libretro adapter, winhost) and the
+# Windows shell, built and tested on Windows, and the adapter checked for
+# Android. Quick next to the Android workflow, and on wip/** branches too,
+# which that one leaves alone, so a change can be checked without restarting
+# the core builds of a feat/ branch.
+name: Rust
+
+on:
+  push:
+    branches: [main, "feat/**", "wip/**"]
+    paths: ["runtime/**", "windows/**", ".github/workflows/rust.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: runtime and shell (windows)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            runtime/target
+            windows/shell/target
+          key: rust-windows-${{ hashFiles('runtime/Cargo.lock', 'windows/shell/Cargo.lock') }}
+          restore-keys: rust-windows-
+
+      - name: Runtime
+        working-directory: runtime
+        run: cargo test --workspace
+
+      - name: Windows shell
+        working-directory: windows/shell
+        run: cargo test
+
+  android:
+    name: adapter (android)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-ndk
+            runtime/target
+          key: rust-android-${{ hashFiles('runtime/Cargo.lock') }}
+          restore-keys: rust-android-
+
+      - name: Check
+        working-directory: runtime
+        run: |
+          rustup target add aarch64-linux-android
+          command -v cargo-ndk || cargo install cargo-ndk --version 4.1.2 --locked
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          cargo ndk -t arm64-v8a clippy -p anyconsole-retro

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Hardware rendering (OpenGL) in the corehost.
+//! Hardware rendering (OpenGL and Vulkan) in the corehost.
 //!
 //! When the core asks for SET_HW_RENDER with OpenGL (compatibility or core
 //! profile), the corehost creates, after retro_load_game:
@@ -19,20 +19,27 @@
 //! runs on the `retro-emu` thread (resume) or on the command thread (step, save
 //! state), and a WGL context can only be current on one thread at a time. Switching
 //! every frame costs little next to glReadPixels, which already waits for the GPU.
+//!
+//! Vulkan (Vita3K, Xenia...) needs no window at all: the device comes from the
+//! core's negotiation and each frame's image is copied into memory
+//! (`anyconsole_retro::vkread`), then into the frame region the same way.
 
 use core::ffi::{CStr, c_char, c_void};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, mpsc};
 
-use anyconsole_retro::env::HwHook;
+use anyconsole_retro::env::{HwHook, VulkanHook};
 use anyconsole_retro::gl::{self, Fbo, Gl};
 use anyconsole_retro::retro::*;
+use anyconsole_retro::vkread::{self, VkRead};
 
 use crate::win::*;
 
 /// Request accepted in SET_HW_RENDER, waiting for retro_load_game to finish.
 static PENDING: Mutex<Option<HwRenderCallback>> = Mutex::new(None);
 static HW: Mutex<Option<Hw>> = Mutex::new(None);
+/// The Vulkan session, when the core asked for Vulkan instead.
+static VK: Mutex<Option<VkRead>> = Mutex::new(None);
 /// The core's FBO, read without a lock: the core calls get_current_framebuffer
 /// from inside context_reset and retro_run.
 static FBO: AtomicU32 = AtomicU32::new(0);
@@ -59,17 +66,31 @@ fn log(msg: &str) {
 }
 
 /// What the corehost registers in `env`: prefers the OpenGL core profile (what
-/// modern cores ask for when they hear that) and accepts compatibility OpenGL.
+/// modern cores ask for when they hear that), accepts compatibility OpenGL and
+/// Vulkan.
 pub fn hook() -> HwHook {
-    HwHook { preferred: HW_CONTEXT_OPENGL_CORE, request, vulkan: None }
+    HwHook {
+        preferred: HW_CONTEXT_OPENGL_CORE,
+        request,
+        vulkan: Some(VulkanHook {
+            interface: vkread::interface,
+            negotiation: vkread::set_negotiation,
+            negotiation_support: vkread::negotiation_support,
+        }),
+    }
 }
 
 fn request(cb: &mut HwRenderCallback) -> bool {
+    if cb.context_type == HW_CONTEXT_VULKAN {
+        log("SET_HW_RENDER: Vulkan");
+        *lock(&PENDING) = Some(*cb);
+        return true;
+    }
     let name = match cb.context_type {
         HW_CONTEXT_OPENGL => "OpenGL",
         HW_CONTEXT_OPENGL_CORE => "OpenGL core",
         other => {
-            log(&format!("SET_HW_RENDER: contexto tipo {other} não suportado no Windows (só OpenGL)"));
+            log(&format!("SET_HW_RENDER: contexto tipo {other} não suportado no Windows (só OpenGL e Vulkan)"));
             return false;
         }
     };
@@ -119,6 +140,13 @@ fn gl_proc(name: &CStr) -> *const c_void {
 /// Creates the window, the context and the FBO (`max_w`x`max_h`) and calls the
 /// core's context_reset. Returns the context description for the log.
 pub fn start(cb: HwRenderCallback, max_w: u32, max_h: u32) -> Result<String, String> {
+    if cb.context_type == HW_CONTEXT_VULKAN {
+        // VkRead::new calls the core's context_reset: VK isn't locked meanwhile.
+        let vk = VkRead::new(cb)?;
+        let desc = vk.description();
+        *lock(&VK) = Some(vk);
+        return Ok(desc);
+    }
     let window = HiddenWindow::create()?;
     // SAFETY: live window (CS_OWNDC: the DC belongs to it until it's destroyed).
     let dc = unsafe { GetDC(window.hwnd) };
@@ -236,6 +264,14 @@ unsafe fn create_context(dc: HDC, cb: &HwRenderCallback) -> Result<HGLRC, String
     }
 }
 
+/// After retro_run: with Vulkan, submits what the core left if no frame was
+/// read this time (its sync index moves on every frame).
+pub fn end_frame() {
+    if let Some(vk) = lock(&VK).as_mut() {
+        vk.end_frame();
+    }
+}
+
 /// Context current on this thread while the guard exists (nothing, without
 /// hardware rendering). Don't nest: Drop releases the context.
 pub struct Bound(bool);
@@ -263,6 +299,10 @@ impl Drop for Bound {
 /// Frame size that fits in the FBO (the core shouldn't go past the maximum
 /// it declared; if it does, crop and warn once).
 pub fn clamp(width: u32, height: u32) -> (u32, u32) {
+    // Vulkan: the core's own image, whatever size it says.
+    if lock(&VK).is_some() {
+        return (width, height);
+    }
     let hw = lock(&HW);
     let Some(h) = hw.as_ref() else { return (0, 0) };
     let size = (width.min(h.fbo.width), height.min(h.fbo.height));
@@ -275,6 +315,13 @@ pub fn clamp(width: u32, height: u32) -> (u32, u32) {
 /// Reads the frame from the FBO into `dst` as XRGB8888. Called from inside
 /// video_refresh, with the context current (retro_run runs inside a [`bind`]).
 pub fn read_frame(width: u32, height: u32, dst: &mut [u8], dst_pitch: usize) {
+    if let Some(vk) = lock(&VK).as_mut() {
+        // Vulkan images have their first row on top.
+        if let Some(px) = vk.read(width, height) {
+            crate::pixels::copy_bgra(px, width as usize, height as usize, false, dst, dst_pitch);
+        }
+        return;
+    }
     let mut hw = lock(&HW);
     let Some(h) = hw.as_mut() else { return };
     let (w, ht) = (width as usize, height as usize);
@@ -305,6 +352,10 @@ pub fn read_frame(width: u32, height: u32, dst: &mut [u8], dst_pitch: usize) {
 /// Calls the core's context_destroy. Needs an active [`bind`]; comes
 /// after retro_unload_game and before retro_deinit, as in RetroArch.
 pub fn context_destroy() {
+    if let Some(vk) = lock(&VK).as_ref() {
+        vk.context_destroy();
+        return;
+    }
     let destroy = lock(&HW).as_ref().and_then(|h| h.cb.context_destroy);
     if let Some(destroy) = destroy {
         // SAFETY: core callback, with the context current (see above).
@@ -314,6 +365,9 @@ pub fn context_destroy() {
 
 /// Deletes the context and closes the window. After retro_deinit, with no active [`bind`].
 pub fn teardown() {
+    if let Some(vk) = lock(&VK).take() {
+        vk.destroy();
+    }
     let Some(h) = lock(&HW).take() else { return };
     FBO.store(0, Relaxed);
     // SAFETY: context created in start, not current on any thread now;

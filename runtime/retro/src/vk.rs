@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: MIT
 //! The slice of Vulkan (and of libretro_vulkan.h) that Vulkan hardware
-//! rendering uses (`hwvk.rs`).
+//! rendering uses (`vkctx.rs`, plus `hwvk.rs` on Android and `vkread.rs` on
+//! the desktop).
 //!
-//! Nothing is linked: libvulkan.so is opened with dlopen and the functions come
-//! from vkGetInstanceProcAddr / vkGetDeviceProcAddr, as in the cores.
+//! Nothing is linked: the loader (libvulkan.so, vulkan-1.dll) is opened at run
+//! time and the functions come from vkGetInstanceProcAddr / vkGetDeviceProcAddr,
+//! as in the cores. The tables are split by what must exist: the surface and
+//! swapchain ones only where the adapter presents (Android).
 
 #![allow(non_camel_case_types, non_snake_case, dead_code, clippy::upper_case_acronyms)]
 
 use core::ffi::{CStr, c_char, c_void};
 
+#[cfg(target_os = "android")]
 use crate::android::ANativeWindow;
 
 // ---- Handles ----
@@ -27,6 +31,8 @@ pub type VkImageView = u64;
 pub type VkSemaphore = u64;
 pub type VkFence = u64;
 pub type VkCommandPool = u64;
+pub type VkBuffer = u64;
+pub type VkDeviceMemory = u64;
 pub const NULL_HANDLE: u64 = 0;
 
 pub type VkResult = i32;
@@ -59,6 +65,17 @@ pub const STYPE_COMMAND_POOL_CREATE_INFO: u32 = 39;
 pub const STYPE_COMMAND_BUFFER_ALLOCATE_INFO: u32 = 40;
 pub const STYPE_COMMAND_BUFFER_BEGIN_INFO: u32 = 42;
 pub const STYPE_IMAGE_MEMORY_BARRIER: u32 = 45;
+pub const STYPE_MEMORY_BARRIER: u32 = 46;
+pub const STYPE_BUFFER_CREATE_INFO: u32 = 12;
+pub const STYPE_MEMORY_ALLOCATE_INFO: u32 = 5;
+
+pub const BUFFER_USAGE_TRANSFER_DST: VkFlags = 0x2;
+pub const MEMORY_PROPERTY_HOST_VISIBLE: VkFlags = 0x2;
+pub const MEMORY_PROPERTY_HOST_COHERENT: VkFlags = 0x4;
+pub const MEMORY_PROPERTY_HOST_CACHED: VkFlags = 0x8;
+pub const ACCESS_HOST_READ: VkFlags = 0x2000;
+pub const STAGE_HOST: VkFlags = 0x4000;
+pub const WHOLE_SIZE: u64 = !0;
 pub const STYPE_SWAPCHAIN_CREATE_INFO_KHR: u32 = 1000001000;
 pub const STYPE_PRESENT_INFO_KHR: u32 = 1000001001;
 pub const STYPE_ANDROID_SURFACE_CREATE_INFO_KHR: u32 = 1000008000;
@@ -163,6 +180,7 @@ pub struct VkQueueFamilyProperties {
     pub min_image_transfer_granularity: [u32; 3],
 }
 
+#[cfg(target_os = "android")]
 #[repr(C)]
 pub struct VkAndroidSurfaceCreateInfoKHR {
     pub s_type: u32,
@@ -359,6 +377,95 @@ pub struct VkImageViewCreateInfo {
     pub subresource_range: VkImageSubresourceRange,
 }
 
+#[repr(C)]
+pub struct VkMemoryBarrier {
+    pub s_type: u32,
+    pub p_next: *const c_void,
+    pub src_access_mask: VkFlags,
+    pub dst_access_mask: VkFlags,
+}
+
+#[repr(C)]
+pub struct VkBufferCreateInfo {
+    pub s_type: u32,
+    pub p_next: *const c_void,
+    pub flags: VkFlags,
+    pub size: u64,
+    pub usage: VkFlags,
+    pub sharing_mode: u32,
+    pub queue_family_index_count: u32,
+    pub queue_family_indices: *const u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug)]
+pub struct VkMemoryRequirements {
+    pub size: u64,
+    pub alignment: u64,
+    pub memory_type_bits: u32,
+}
+
+#[repr(C)]
+pub struct VkMemoryAllocateInfo {
+    pub s_type: u32,
+    pub p_next: *const c_void,
+    pub allocation_size: u64,
+    pub memory_type_index: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug)]
+pub struct VkMemoryType {
+    pub property_flags: VkFlags,
+    pub heap_index: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug)]
+pub struct VkMemoryHeap {
+    pub size: u64,
+    pub flags: VkFlags,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct VkPhysicalDeviceMemoryProperties {
+    pub memory_type_count: u32,
+    pub memory_types: [VkMemoryType; 32],
+    pub memory_heap_count: u32,
+    pub memory_heaps: [VkMemoryHeap; 16],
+}
+
+impl Default for VkPhysicalDeviceMemoryProperties {
+    fn default() -> Self {
+        VkPhysicalDeviceMemoryProperties {
+            memory_type_count: 0,
+            memory_types: [VkMemoryType::default(); 32],
+            memory_heap_count: 0,
+            memory_heaps: [VkMemoryHeap::default(); 16],
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug)]
+pub struct VkExtent3D {
+    pub width: u32,
+    pub height: u32,
+    pub depth: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct VkBufferImageCopy {
+    pub buffer_offset: u64,
+    pub buffer_row_length: u32,
+    pub buffer_image_height: u32,
+    pub image_subresource: VkImageSubresourceLayers,
+    pub image_offset: VkOffset3D,
+    pub image_extent: VkExtent3D,
+}
+
 // ---- libretro_vulkan.h ----
 
 pub const HW_RENDER_INTERFACE_VULKAN: u32 = 0;
@@ -519,6 +626,14 @@ vk_table! {
         get_queue_family_properties = c"vkGetPhysicalDeviceQueueFamilyProperties": fn(VkPhysicalDevice, *mut u32, *mut VkQueueFamilyProperties);
         create_device = c"vkCreateDevice": fn(VkPhysicalDevice, *const VkDeviceCreateInfo, *const c_void, *mut VkDevice) -> VkResult;
         get_device_proc_addr = c"vkGetDeviceProcAddr": fn(VkDevice, *const c_char) -> PFN_vkVoidFunction;
+        get_memory_properties = c"vkGetPhysicalDeviceMemoryProperties": fn(VkPhysicalDevice, *mut VkPhysicalDeviceMemoryProperties);
+    }
+}
+
+#[cfg(target_os = "android")]
+vk_table! {
+    /// Window surface functions (VK_KHR_surface, VK_KHR_android_surface).
+    SurfaceFns {
         create_android_surface = c"vkCreateAndroidSurfaceKHR": fn(VkInstance, *const VkAndroidSurfaceCreateInfoKHR, *const c_void, *mut VkSurfaceKHR) -> VkResult;
         destroy_surface = c"vkDestroySurfaceKHR": fn(VkInstance, VkSurfaceKHR, *const c_void);
         get_surface_support = c"vkGetPhysicalDeviceSurfaceSupportKHR": fn(VkPhysicalDevice, u32, VkSurfaceKHR, *mut VkBool32) -> VkResult;
@@ -534,11 +649,6 @@ vk_table! {
         destroy_device = c"vkDestroyDevice": fn(VkDevice, *const c_void);
         get_device_queue = c"vkGetDeviceQueue": fn(VkDevice, u32, u32, *mut VkQueue);
         device_wait_idle = c"vkDeviceWaitIdle": fn(VkDevice) -> VkResult;
-        create_swapchain = c"vkCreateSwapchainKHR": fn(VkDevice, *const VkSwapchainCreateInfoKHR, *const c_void, *mut VkSwapchainKHR) -> VkResult;
-        destroy_swapchain = c"vkDestroySwapchainKHR": fn(VkDevice, VkSwapchainKHR, *const c_void);
-        get_swapchain_images = c"vkGetSwapchainImagesKHR": fn(VkDevice, VkSwapchainKHR, *mut u32, *mut VkImage) -> VkResult;
-        acquire_next_image = c"vkAcquireNextImageKHR": fn(VkDevice, VkSwapchainKHR, u64, VkSemaphore, VkFence, *mut u32) -> VkResult;
-        queue_present = c"vkQueuePresentKHR": fn(VkQueue, *const VkPresentInfoKHR) -> VkResult;
         queue_submit = c"vkQueueSubmit": fn(VkQueue, u32, *const VkSubmitInfo, VkFence) -> VkResult;
         create_command_pool = c"vkCreateCommandPool": fn(VkDevice, *const VkCommandPoolCreateInfo, *const c_void, *mut VkCommandPool) -> VkResult;
         destroy_command_pool = c"vkDestroyCommandPool": fn(VkDevice, VkCommandPool, *const c_void);
@@ -555,6 +665,33 @@ vk_table! {
         reset_fences = c"vkResetFences": fn(VkDevice, u32, *const VkFence) -> VkResult;
         create_semaphore = c"vkCreateSemaphore": fn(VkDevice, *const VkSimpleCreateInfo, *const c_void, *mut VkSemaphore) -> VkResult;
         destroy_semaphore = c"vkDestroySemaphore": fn(VkDevice, VkSemaphore, *const c_void);
+    }
+}
+
+#[cfg(target_os = "android")]
+vk_table! {
+    /// Swapchain functions (VK_KHR_swapchain), where the adapter presents.
+    SwapchainFns {
+        create_swapchain = c"vkCreateSwapchainKHR": fn(VkDevice, *const VkSwapchainCreateInfoKHR, *const c_void, *mut VkSwapchainKHR) -> VkResult;
+        destroy_swapchain = c"vkDestroySwapchainKHR": fn(VkDevice, VkSwapchainKHR, *const c_void);
+        get_swapchain_images = c"vkGetSwapchainImagesKHR": fn(VkDevice, VkSwapchainKHR, *mut u32, *mut VkImage) -> VkResult;
+        acquire_next_image = c"vkAcquireNextImageKHR": fn(VkDevice, VkSwapchainKHR, u64, VkSemaphore, VkFence, *mut u32) -> VkResult;
+        queue_present = c"vkQueuePresentKHR": fn(VkQueue, *const VkPresentInfoKHR) -> VkResult;
+    }
+}
+
+vk_table! {
+    /// Reading the frame back into memory (the desktop, with no window of ours).
+    ReadbackFns {
+        create_buffer = c"vkCreateBuffer": fn(VkDevice, *const VkBufferCreateInfo, *const c_void, *mut VkBuffer) -> VkResult;
+        destroy_buffer = c"vkDestroyBuffer": fn(VkDevice, VkBuffer, *const c_void);
+        get_buffer_memory_requirements = c"vkGetBufferMemoryRequirements": fn(VkDevice, VkBuffer, *mut VkMemoryRequirements);
+        allocate_memory = c"vkAllocateMemory": fn(VkDevice, *const VkMemoryAllocateInfo, *const c_void, *mut VkDeviceMemory) -> VkResult;
+        free_memory = c"vkFreeMemory": fn(VkDevice, VkDeviceMemory, *const c_void);
+        bind_buffer_memory = c"vkBindBufferMemory": fn(VkDevice, VkBuffer, VkDeviceMemory, u64) -> VkResult;
+        map_memory = c"vkMapMemory": fn(VkDevice, VkDeviceMemory, u64, u64, VkFlags, *mut *mut c_void) -> VkResult;
+        unmap_memory = c"vkUnmapMemory": fn(VkDevice, VkDeviceMemory);
+        cmd_copy_image_to_buffer = c"vkCmdCopyImageToBuffer": fn(VkCommandBuffer, VkImage, u32, VkBuffer, u32, *const VkBufferImageCopy);
     }
 }
 

@@ -7,7 +7,8 @@
 //!
 //! - video: straight onto the shell's Surface (ANativeWindow), letterboxed to the
 //!   aspect ratio; GLES cores draw through EGL on the same Surface (`hw.rs`), and
-//!   Vulkan ones through a swapchain on it (`hwvk.rs`);
+//!   Vulkan ones through a swapchain on it (`hwvk.rs`; the desktop reads
+//!   the image back instead, `vkread.rs`);
 //! - audio: AAudio (callback) in the core process, setting the emulation pace;
 //! - input: `anyconsole-ipc` shared memory channel, read in retro_input_poll;
 //! - saves: save states through ICore and SRAM in a file in the saves folder.
@@ -27,6 +28,12 @@ pub mod retro;
 pub mod ring;
 pub mod vfs;
 pub mod video;
+/// Vulkan's core half (negotiation, device, sync), for every platform.
+pub mod vkctx;
+mod vk;
+/// Vulkan on the desktop: the frame read back into memory.
+#[cfg(not(target_os = "android"))]
+pub mod vkread;
 
 #[cfg(target_os = "android")]
 mod android;
@@ -42,5 +49,3 @@ mod hw;
 mod hwvk;
 #[cfg(target_os = "android")]
 mod jni;
-#[cfg(target_os = "android")]
-mod vk;
