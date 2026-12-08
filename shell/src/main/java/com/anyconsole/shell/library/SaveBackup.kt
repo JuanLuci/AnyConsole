@@ -118,7 +118,7 @@ object SaveBackup {
      */
     private fun plugins(context: Context): List<String> =
         CoreRegistry.query(context)
-            .filter { it.runtimeId == null && !it.external && it.packageName != context.packageName }
+            .filter { it.runtimeId == null && it.packageName != context.packageName }
             .map { it.packageName }
             .distinct()
 }

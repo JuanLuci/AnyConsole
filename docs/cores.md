@@ -15,19 +15,6 @@ That's why cores can be swapped, added and written without touching the app.
 | GitHub version | Yes | Yes (downloads from the catalog) |
 | Who can make one | Anyone, with any signature | Only the official catalog for now |
 
-### And a third one: external app (launcher)
-
-Some consoles we don't run, but another app does and accepts receiving the game
-from a frontend. For those, AnyConsole just launches the outside app, as
-ES-DE and Daijisho do
-([`ExternalApps`](../shell/src/main/java/com/anyconsole/shell/ExternalApps.kt)).
-The app shows up in Cores as "Opens in its own app", and its games go into the
-library as usual. When playing, the game runs on the other app's screen: no
-game menu, no save states and no AnyConsole on-screen controller. The
-saves also stay with it and don't go into the backup.
-
-
-
 
 
 

@@ -23,12 +23,6 @@ data class CoreInfo(
     val versionName: String?,
     /** Id of the downloaded core (see [com.anyconsole.shell.store.CoreStore]); null for APK plugins. */
     val runtimeId: String? = null,
-    /**
-     * Outside app that opens the game on its own screen ([ExternalApps]): no core
-     * service, no game menu and none of our save states. [serviceName] is the
-     * activity that receives the game.
-     */
-    val external: Boolean = false,
 ) {
     /** Saved in the library as each game's core. */
     val id: String get() = if (runtimeId != null) "runtime/$runtimeId/$console" else "$packageName/$serviceName"
@@ -36,6 +30,10 @@ data class CoreInfo(
 }
 
 object CoreRegistry {
+
+    const val SWITCH = "switch"
+
+    val switchAllowed: Boolean get() = BuildConfig.FLAVOR == "github"
 
     fun query(context: Context): List<CoreInfo> {
         val pm = context.packageManager
@@ -53,10 +51,8 @@ object CoreRegistry {
             .mapNotNull { it.serviceInfo }
             .filter { it.exported }
             .map { toCoreInfo(pm, it) }
-            // build, like the external Switch apps (docs/context.md).
-            .filter { it.console != ExternalApps.SWITCH || ExternalApps.enabled }
+            .filter { it.console != SWITCH || switchAllowed }
             .plus(CoreStore.coreInfos(context))
-            .plus(ExternalApps.query(context))
             .sortedWith(compareBy({ it.console }, { it.label }))
     }
 
