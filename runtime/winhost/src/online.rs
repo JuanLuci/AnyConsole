@@ -558,6 +558,32 @@ mod tests {
         }
     }
 
+    /// The tests listen on a port found free a moment before: one at a time, so two of them
+    /// never end up with the same port (a hung test took the CI for half an hour once).
+    static SERIAL: Mutex<()> = Mutex::new(());
+
+    fn free_port() -> u16 {
+        let l = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        l.local_addr().unwrap().port()
+    }
+
+    /// Connects to the hosting side, which takes a moment to start listening. Gives up after 10 s.
+    fn connect_to(port: u16) -> TcpStream {
+        let end = Instant::now() + Duration::from_secs(10);
+        loop {
+            match TcpStream::connect(("127.0.0.1", port)) {
+                Ok(s) => {
+                    s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+                    return s;
+                }
+                Err(e) => {
+                    assert!(Instant::now() < end, "não conectou na porta {port}: {e}");
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+        }
+    }
+
     fn wait(what: &str, mut ok: impl FnMut() -> bool) {
         let end = Instant::now() + Duration::from_secs(10);
         while !ok() {
@@ -569,10 +595,8 @@ mod tests {
     /// Hosting with a hand-made "phone" on the other end of the socket.
     #[test]
     fn hosts_a_phone() {
-        let port = {
-            let l = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-            l.local_addr().unwrap().port()
-        };
+        let _serial = lock(&SERIAL);
+        let port = free_port();
         let dir = std::env::temp_dir().join(format!("anyconsole-online-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let state_file = dir.join("state.bin");
@@ -580,12 +604,7 @@ mod tests {
         let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file, delay: Some(2), window: 8 };
         let online = Online::start(link, fake.clone());
 
-        let mut phone = loop {
-            match TcpStream::connect(("127.0.0.1", port)) {
-                Ok(s) => break s,
-                Err(_) => std::thread::sleep(Duration::from_millis(20)),
-            }
-        };
+        let mut phone = connect_to(port);
         phone.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
         netlink::write(&mut phone, &Message::Hello { protocol: netlink::PROTOCOL, core: "core@1".into(), game: "G".into(), name: "Phone".into() }).unwrap();
         let mut reader = BufReader::new(phone.try_clone().unwrap());
@@ -618,19 +637,12 @@ mod tests {
 
     #[test]
     fn refuses_another_game() {
-        let port = {
-            let l = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-            l.local_addr().unwrap().port()
-        };
+        let _serial = lock(&SERIAL);
+        let port = free_port();
         let fake = Arc::new(Fake::default());
         let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: Some(2), window: 8 };
         let online = Online::start(link, fake.clone());
-        let mut phone = loop {
-            match TcpStream::connect(("127.0.0.1", port)) {
-                Ok(s) => break s,
-                Err(_) => std::thread::sleep(Duration::from_millis(20)),
-            }
-        };
+        let mut phone = connect_to(port);
         netlink::write(&mut phone, &Message::Hello { protocol: netlink::PROTOCOL, core: "c".into(), game: "OTHER".into(), name: "Phone".into() }).unwrap();
         wait("recusa", || online.status().ended);
         assert!(online.status().text.contains("outro jogo"), "{:?}", online.status());

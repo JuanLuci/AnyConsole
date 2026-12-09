@@ -20,7 +20,8 @@ jobs:
   windows:
     name: runtime and shell (windows)
     runs-on: windows-latest
-    timeout-minutes: 45
+    # A hung test once held this for 34 minutes; the whole job takes about 7.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
