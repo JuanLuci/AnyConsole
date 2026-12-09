@@ -22,8 +22,18 @@ use crate::netlink::{self, Message};
 
 /// The port the phone's app uses (`LocalAddresses.DEFAULT_PORT`).
 pub const DEFAULT_PORT: u16 = 55435;
-/// Frames between pressing a button and it counting (both sides use the host's).
-pub const DEFAULT_DELAY: i32 = 2;
+/// Frames between pressing a button and it counting when the ping isn't known yet.
+pub const DEFAULT_DELAY: i32 = 1;
+/// The most the delay is raised to for a slow link (more than this is left to the rollback).
+const MAX_AUTO_DELAY: i32 = 3;
+
+/// Input delay for a link with this round trip: the frames one way takes (at 60 fps), rounded
+/// down. Every frame of delay is lag the player feels on every button; the rollback hides what
+/// the delay doesn't cover. On a home network (under ~33 ms) it is none.
+pub fn delay_for(rtt_ms: i64) -> i32 {
+    let one_way_frames = rtt_ms.max(0) * 60 / 2000;
+    i32::try_from(one_way_frames).unwrap_or(MAX_AUTO_DELAY).min(MAX_AUTO_DELAY)
+}
 /// Most frames the game may run on guesses before waiting for the other side.
 pub const DEFAULT_WINDOW: i32 = 8;
 
@@ -47,7 +57,9 @@ pub struct Link {
     pub name: String,
     /// Where the starting state is exchanged with the corehost (an absolute path).
     pub state_file: PathBuf,
-    pub delay: i32,
+    /// Input delay in frames; `None`: from the ping, measured before the game starts (see [`delay_for`]).
+    /// Only the host decides (the guest uses what it is told).
+    pub delay: Option<i32>,
     pub window: i32,
 }
 
@@ -286,14 +298,17 @@ fn play(
         }
 
         // The listening side starts the game for both once the other one has introduced itself.
-        if matches!(link.mode, Mode::Host { .. }) && !*playing && !started {
+        // With the delay left to the ping, it waits for the first answer (a second and a half at most).
+        let delay = link.delay.or_else(|| rtt.map(delay_for)).or_else(|| (start.elapsed() > Duration::from_millis(1500)).then_some(DEFAULT_DELAY));
+        if matches!(link.mode, Mode::Host { .. }) && !*playing && !started && delay.is_some() {
+            let delay = delay.unwrap_or(DEFAULT_DELAY);
             started = true;
             corehost
-                .cmd(&format!("net-start 2 0 {} {} host {}", link.delay, link.window, link.state_file.display()))
+                .cmd(&format!("net-start 2 0 {delay} {} host {}", link.window, link.state_file.display()))
                 .map_err(|e| format!("Não consegui começar: {e}"))?;
             let state = std::fs::read(&link.state_file).map_err(|e| format!("{}: {e}", link.state_file.display()))?;
             *playing = true;
-            send(writer, &Message::Begin { players: 2, input_delay: link.delay, window: link.window, state })?;
+            send(writer, &Message::Begin { players: 2, input_delay: delay, window: link.window, state })?;
         }
 
         // Pads the core produced, to the other side. `D <frame>`: the games stopped matching.
@@ -489,6 +504,16 @@ mod tests {
     }
 
     #[test]
+    fn delay_follows_the_ping() {
+        assert_eq!(delay_for(0), 0);
+        assert_eq!(delay_for(18), 0, "rede local: nenhum");
+        assert_eq!(delay_for(40), 1);
+        assert_eq!(delay_for(80), 2);
+        assert_eq!(delay_for(400), MAX_AUTO_DELAY, "enlace ruim: o rollback cobre o resto");
+        assert_eq!(delay_for(-5), 0);
+    }
+
+    #[test]
     fn sha256_in_pieces_equals_in_one() {
         let data: Vec<u8> = (0..1000u32).map(|i| (i * 31 % 251) as u8).collect();
         let mut s = Sha256::new();
@@ -552,7 +577,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let state_file = dir.join("state.bin");
         let fake = Arc::new(Fake { log: Mutex::default(), state_file: state_file.clone() });
-        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file, delay: 2, window: 8 };
+        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file, delay: Some(2), window: 8 };
         let online = Online::start(link, fake.clone());
 
         let mut phone = loop {
@@ -598,7 +623,7 @@ mod tests {
             l.local_addr().unwrap().port()
         };
         let fake = Arc::new(Fake::default());
-        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: 2, window: 8 };
+        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: Some(2), window: 8 };
         let online = Online::start(link, fake.clone());
         let mut phone = loop {
             match TcpStream::connect(("127.0.0.1", port)) {

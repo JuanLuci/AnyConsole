@@ -1078,7 +1078,7 @@ impl App {
             game,
             name: "PC".into(),
             state_file: std::env::temp_dir().join("anyconsole-net-state.bin"),
-            delay: online::DEFAULT_DELAY,
+            delay: None,
             window: online::DEFAULT_WINDOW,
         };
         r.online = Some(Online::start(link, pipe));
