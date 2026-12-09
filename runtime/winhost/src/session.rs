@@ -424,6 +424,12 @@ fn net_start(players: usize, local: usize, delay: u32, window: u32, host: bool, 
                 return Err("o core não consegue salvar o estado (sem rollback)".into());
             }
             write_atomic(file, &state)?;
+            // The host loads its own state back: a core rebases some counters when it loads one
+            // (mGBA's cycle counts), and the guest's fingerprints would never match the host's raw ones.
+            // SAFETY: same as above.
+            if !unsafe { (s.lib.unserialize)(state.as_ptr().cast(), state.len()) } {
+                return Err("o core recusou o próprio estado".into());
+            }
         } else {
             let state = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
             // SAFETY: same as above; the core validates the contents.

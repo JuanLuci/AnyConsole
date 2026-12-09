@@ -689,7 +689,11 @@ pub fn net_start(players: usize, local: usize, input_delay: u32, window: u32, fd
         if send_state {
             use std::io::Write;
             let mut state = Vec::new();
-            serialize_into(s, &mut state) && file.write_all(&state).and_then(|()| file.flush()).is_ok()
+            // The host loads its own state back: a core rebases some counters when it loads one
+            // (mGBA's cycle counts), and the guest's fingerprints would never match the host's raw ones.
+            serialize_into(s, &mut state)
+                && file.write_all(&state).and_then(|()| file.flush()).is_ok()
+                && (s.lib.unserialize)(state.as_ptr().cast(), state.len())
         } else {
             use std::io::Read;
             let mut state = Vec::new();
