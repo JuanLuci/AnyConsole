@@ -21,6 +21,7 @@
 
 pub mod env;
 pub mod gl;
+pub mod netplay;
 pub mod options;
 pub mod resample;
 pub mod rewind;
