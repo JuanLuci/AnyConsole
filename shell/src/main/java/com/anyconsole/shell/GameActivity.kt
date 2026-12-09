@@ -74,6 +74,7 @@ import com.anyconsole.shell.game.GameMenuActions
 import com.anyconsole.shell.game.ExtrasState
 import com.anyconsole.shell.touch.TouchLayout
 import com.anyconsole.shell.game.MenuPage
+import com.anyconsole.shell.game.NetplayState
 import com.anyconsole.shell.game.OptionsState
 import com.anyconsole.shell.game.Hotkey
 import com.anyconsole.shell.game.PadMapping
@@ -95,6 +96,11 @@ import com.anyconsole.shell.touch.TouchSettings
 import com.anyconsole.shell.ui.theme.AnyConsoleTheme
 import com.anyconsole.shell.ui.theme.ThemeStore
 import com.anyconsole.shell.touch.TouchTracker
+import com.anyconsole.shell.netplay.GameFingerprint
+import com.anyconsole.shell.netplay.LocalAddresses
+import com.anyconsole.shell.netplay.NetIdentity
+import com.anyconsole.shell.netplay.NetLink
+import com.anyconsole.shell.netplay.NetState
 import java.io.IOException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -183,6 +189,47 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     private var cheevosOn by mutableStateOf(false)
     /** The achievements page list; null while loading. */
     private var achievements by mutableStateOf<Cheevos.Achievements?>(null)
+
+    // ---- Online multiplayer: for now the connection check (see netplay/NetLink) ----
+    private var net: NetLink? = null
+    private var netState by mutableStateOf<NetState>(NetState.Idle)
+    private val netPrefs by lazy { getSharedPreferences("netplay", MODE_PRIVATE) }
+
+    /** Starts a new connection, dropping the one before; only the current one's states reach the menu. */
+    private fun startNet(go: (NetLink) -> Unit) {
+        net?.close()
+        lateinit var link: NetLink
+        link = NetLink(::netIdentity) { s -> runOnUiThread { if (net === link) netState = s } }
+        net = link
+        netState = NetState.Idle
+        go(link)
+    }
+
+    /** The core with its version and the game file's fingerprint. On the connection thread (reads the file). */
+    private fun netIdentity(): NetIdentity {
+        val pkg = intent.getStringExtra(EXTRA_PACKAGE)
+        val version = pkg?.let { p ->
+            runCatching {
+                val info = packageManager.getPackageInfo(p, 0)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
+            }.getOrNull()
+        }
+        val game = contentResolver.openFileDescriptor(intent.data!!, "r")?.use { pfd ->
+            java.io.FileInputStream(pfd.fileDescriptor).channel.use { ch ->
+                GameFingerprint.of(ch.size()) { at, n ->
+                    val buf = java.nio.ByteBuffer.allocate(n)
+                    var pos = at
+                    while (buf.hasRemaining()) {
+                        val r = ch.read(buf, pos)
+                        if (r <= 0) break
+                        pos += r
+                    }
+                    buf.array().copyOf(buf.position())
+                }
+            }
+        } ?: throw IOException("can't read the game")
+        return NetIdentity("$coreKey@${version ?: 0}", game, Build.MODEL)
+    }
     private lateinit var banner: TextView
     private val bannerQueue = ArrayDeque<String>()
     private var bannerShowing = false
@@ -394,6 +441,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                             extras = extras,
                             cheevosAvailable = cheevosOn,
                             achievements = achievements,
+                            netplay = NetplayState(netState, netPrefs.getString(NET_LAST, null).orEmpty()),
                         )
                     }
                 }
@@ -1176,6 +1224,24 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             onCore { it.setOption(ICore.OPTION_REWIND, on) }
         }
 
+        override fun openNetplay() {
+            menuPage = MenuPage.NETPLAY
+        }
+
+        override fun hostNetplay() = startNet { it.host() }
+
+        override fun joinNetplay(target: String) {
+            val (host, port) = LocalAddresses.parseTarget(target) ?: return
+            netPrefs.edit().putString(NET_LAST, target.trim()).apply()
+            startNet { it.join(host, port) }
+        }
+
+        override fun leaveNetplay() {
+            net?.close()
+            net = null
+            netState = NetState.Idle
+        }
+
         override fun toggleFastAudio() {
             appSettings.fastAudio = !appSettings.fastAudio
             options = options.copy(fastAudio = appSettings.fastAudio)
@@ -1428,6 +1494,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     }
 
     override fun onDestroy() {
+        net?.close()
         fpsHandler.removeCallbacks(fpsTick)
         rumble.stop()
         getSystemService(InputManager::class.java)?.unregisterInputDeviceListener(deviceListener)
@@ -1908,6 +1975,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         private const val TAG = "AnyConsole"
         /** Speed of the fast-forward hotkey (Select + R1). */
         private const val FAST_FORWARD_SPEED = 3f
+        /** The last address typed to join (netplay prefs). */
+        private const val NET_LAST = "last"
         /** The fast-forward key held this long works as hold, not as an on/off tap. */
         private const val FAST_KEY_HOLD_MS = 400L
         /** How long each achievement notice stays on screen. */
