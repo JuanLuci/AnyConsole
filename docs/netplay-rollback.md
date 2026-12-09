@@ -58,4 +58,18 @@ confirmed, or where this side could not repair a prediction. Interval: 60 frames
   big or slow here belongs to streaming mode.
 - Reacting to `D`: today the menu only says the games stopped agreeing; it could resend the host's state.
 - More than two devices (the engine handles 2 to 4 players; the link is one socket).
-- The Windows host (`winhost`) doesn't use it yet: `netplay.rs` and `netsession.rs` build everywhere.
+
+## On Windows
+
+The corehost (`winhost`) runs the same engine: `net-start`, `net-stop`, `net-push` and `net-pull` in its line
+protocol (`protocol.rs`) do what `netplayStart`, `netplayPush` and `netplayPull` do on Android, and the frame
+loop goes through `NetSession` while a session is on. There is no netplay screen in the Windows shell yet; the
+test harness plays with a phone, with `netlink.rs` speaking the same messages as `NetMessage.kt`:
+
+```text
+anyconsole-headless --core mgba_libretro.dll --rom game.gba --net-join 127.0.0.1:55435 --net-game <fingerprint>
+anyconsole-headless --core mgba_libretro.dll --rom game.gba --net-host 55435 --net-game <fingerprint>
+```
+
+The fingerprint is `GameFingerprint.of` (SHA-256 of the size as text, the first and the last MiB). The PC
+presses a different button every 0.3 s and writes the last frame to `<out>/net-final.png`.
