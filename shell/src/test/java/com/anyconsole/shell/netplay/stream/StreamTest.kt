@@ -179,10 +179,22 @@ class StreamTest {
     @Test
     fun aStaleKeyframeIsDroppedAndAnotherOneIsAskedFor() {
         val policy = JitterPolicy(maxFrameAgeUs = 100_000)
-        assertEquals(Decision.DROP, policy.video(1, key = true, ageUs = 250_000))
+        assertEquals(Decision.RENDER, policy.video(1, key = true))
+        assertEquals(Decision.DROP, policy.video(2, key = true, ageUs = 250_000))
         assertTrue(policy.needsKeyframe())
-        assertEquals(Decision.DROP, policy.video(2, key = false))
-        assertEquals(Decision.RENDER, policy.video(3, key = true))
+        assertEquals(Decision.DROP, policy.video(3, key = false))
+        assertEquals(Decision.RENDER, policy.video(4, key = true))
+    }
+
+    @Test
+    fun latenessIsMeasuredAgainstTheBestTheLinkShowedNotAgainstTheOtherDevicesClock() {
+        val policy = JitterPolicy(maxFrameAgeUs = 100_000)
+        // The host's timestamps are 5 s behind the guest's clock; that offset means nothing.
+        assertEquals(Decision.RENDER, policy.onVideo(1, ptsUs = 1_000, isKeyframe = true, clockUs = 5_001_000))
+        assertEquals(Decision.RENDER, policy.onVideo(2, ptsUs = 17_000, isKeyframe = false, clockUs = 5_017_000))
+        // Same offset plus 200 ms: that frame really is late.
+        assertEquals(Decision.DROP, policy.onVideo(3, ptsUs = 33_000, isKeyframe = false, clockUs = 5_233_000))
+        assertTrue(policy.needsKeyframe())
     }
 
     @Test
