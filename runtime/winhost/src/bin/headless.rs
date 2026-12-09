@@ -656,7 +656,13 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
         });
         let send = |writer: &mut TcpStream, m: &Message| netlink::write(writer, m).map_err(|e| format!("conexão: {e}"));
 
-        // Who is on the other side. Each one sends first and then reads, so there is no deadlock.
+        // Who is on the other side. A phone sends first and then reads; with `--net-core` this
+        // side can do the same (two harnesses on one PC: one of them has to speak first).
+        let mut sent_hello = false;
+        if let Some(core_id) = &cfg.net_core {
+            send(&mut writer, &Message::Hello { protocol: netlink::PROTOCOL, core: core_id.clone(), game: cfg.net_game.clone(), name: "PC".into() })?;
+            sent_hello = true;
+        }
         let hello = match rx.recv_timeout(Duration::from_secs(10)) {
             Ok(Ok(m @ Message::Hello { .. })) => m,
             Ok(Ok(other)) => return Err(format!("esperava o Hello, veio {other:?}")),
@@ -668,8 +674,9 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
         if peer_game != cfg.net_game {
             println!("aviso: o jogo do outro lado é outro; ele deve recusar");
         }
-        let core_id = cfg.net_core.clone().unwrap_or(peer_core);
-        send(&mut writer, &Message::Hello { protocol: netlink::PROTOCOL, core: core_id, game: cfg.net_game.clone(), name: "PC".into() })?;
+        if !sent_hello {
+            send(&mut writer, &Message::Hello { protocol: netlink::PROTOCOL, core: peer_core, game: cfg.net_game.clone(), name: "PC".into() })?;
+        }
 
         let state_file = std::path::absolute(cfg.out.join("net-state.bin")).map_err(|e| e.to_string())?;
         let buttons_cycle: Vec<u32> = ["RIGHT", "B", "LEFT", "A", "UP", "DOWN"].iter().map(|n| buttons::mask(n).unwrap_or(0)).collect();
