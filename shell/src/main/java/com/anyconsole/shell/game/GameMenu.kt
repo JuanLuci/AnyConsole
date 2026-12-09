@@ -109,6 +109,10 @@ interface GameMenuActions {
     /** "ip" or "ip:port". */
     fun joinNetplay(target: String)
     fun leaveNetplay()
+    /** Host, connected: starts the game together from this device's state. */
+    fun playNetplay()
+    /** Stops playing together; the connection stays. */
+    fun stopNetplayGame()
     fun cycleRunahead()
     /** Undoes the last save or load. */
     fun undo()
@@ -145,8 +149,16 @@ data class SlotConfirm(val slot: Int, val load: Boolean, val savedAt: Long)
 /** Menu page: main, options, physical controller, discs or cheats. */
 enum class MenuPage { MAIN, OPTIONS, PAD, DISCS, CHEATS, EXTRAS, CHEEVOS, NETPLAY }
 
-/** The online multiplayer page: the connection and the last address typed. */
-data class NetplayState(val state: NetState = NetState.Idle, val last: String = "")
+/**
+ * The online multiplayer page: the connection, the last address typed, whether this
+ * device is the host and whether its core can play online (an old one only checks the connection).
+ */
+data class NetplayState(
+    val state: NetState = NetState.Idle,
+    val last: String = "",
+    val host: Boolean = false,
+    val canPlay: Boolean = false,
+)
 
 /** Combo buttons of the on-screen controller: the existing ones and the console's buttons to build one. */
 data class ExtrasState(
@@ -596,6 +608,9 @@ private fun NetplayPage(netplay: NetplayState, actions: GameMenuActions, first: 
         is NetState.Connecting -> stringResource(R.string.netplay_connecting, s.target)
         is NetState.Connected -> stringResource(R.string.netplay_connected, s.peer) + " · " +
             (s.pingMs?.let { stringResource(R.string.netplay_ping, it) } ?: stringResource(R.string.netplay_ping_wait))
+        is NetState.Playing -> stringResource(R.string.netplay_playing, s.peer) + " · " +
+            (s.pingMs?.let { stringResource(R.string.netplay_ping, it) } ?: stringResource(R.string.netplay_ping_wait))
+        NetState.Unsupported -> stringResource(R.string.netplay_unsupported)
         is NetState.Refused -> stringResource(
             when (s.reason) {
                 Mismatch.PROTOCOL -> R.string.netplay_refused_protocol
@@ -618,7 +633,21 @@ private fun NetplayPage(netplay: NetplayState, actions: GameMenuActions, first: 
             )
         }
     }
-    val busy = s is NetState.Waiting || s is NetState.Connecting || s is NetState.Connected
+    if (s is NetState.Playing && s.desyncFrame != null) {
+        Text(stringResource(R.string.netplay_desync, s.desyncFrame), color = c.text)
+    }
+    if (s is NetState.Connected) {
+        when {
+            !netplay.canPlay -> Text(stringResource(R.string.netplay_core_old), style = AcTheme.type.label, color = c.textSecondary)
+            netplay.host -> AcButton(stringResource(R.string.netplay_play), onClick = actions::playNetplay, style = AcButtonStyle.Primary)
+            else -> Text(stringResource(R.string.netplay_wait_host), style = AcTheme.type.label, color = c.textSecondary)
+        }
+    }
+    if (s is NetState.Playing) {
+        AcButton(stringResource(R.string.netplay_stop), onClick = actions::stopNetplayGame)
+    }
+    val busy = s is NetState.Waiting || s is NetState.Connecting || s is NetState.Connected ||
+        s is NetState.Playing || s is NetState.Unsupported
     if (busy) {
         AcButton(stringResource(R.string.netplay_leave), onClick = actions::leaveNetplay, style = AcButtonStyle.Danger)
         return

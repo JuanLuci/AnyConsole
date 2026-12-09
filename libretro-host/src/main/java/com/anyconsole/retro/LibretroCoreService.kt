@@ -246,6 +246,30 @@ abstract class LibretroCoreService : Service() {
             return file.use { RetroNative.loadStateFrom(it.fd) }
         }
 
+        override fun netplayStart(
+            players: Int, localPlayer: Int, inputDelay: Int, window: Int,
+            state: ParcelFileDescriptor?, sendState: Boolean,
+        ): Boolean {
+            caller.enforce()
+            requireNotNull(state) { "arquivo ausente" }
+            return state.use { RetroNative.netplayStart(players, localPlayer, inputDelay, window, it.fd, sendState) }
+        }
+
+        override fun netplayStop() {
+            caller.enforce()
+            RetroNative.netplayStop()
+        }
+
+        override fun netplayPush(lines: String?) {
+            caller.enforce()
+            if (lines != null) RetroNative.netplayPush(lines)
+        }
+
+        override fun netplayPull(): String {
+            caller.enforce()
+            return RetroNative.netplayPull()
+        }
+
         override fun addFile(name: String?, file: ParcelFileDescriptor?) {
             caller.enforce()
             requireNotNull(file) { "arquivo ausente" }

@@ -21,6 +21,9 @@ class NetplayTest {
             NetMessage.Hello(NetMessage.PROTOCOL, "core:dolphin", "abc123", "POCO"),
             NetMessage.Ping(7, 123_456_789L),
             NetMessage.Pong(7, 123_456_789L),
+            NetMessage.Begin(2, 2, 8, byteArrayOf(1, 2, 3, -1)),
+            NetMessage.Lines("I 0 5 16 0 0 0 0 0 0\nC 60 12345678901234567890\n"),
+            NetMessage.End,
         )
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out -> list.forEach { NetMessage.write(out, it) } }
@@ -97,6 +100,113 @@ class NetplayTest {
         } finally {
             host.close()
             guest.close()
+        }
+    }
+
+    @Test
+    fun aStateThatClaimsToBeHugeIsRefusedBeforeAllocating() {
+        val bytes = ByteArrayOutputStream()
+        DataOutputStream(bytes).use { out ->
+            out.writeByte(4)
+            repeat(3) { out.writeInt(1) }
+            out.writeInt(Int.MAX_VALUE)
+        }
+        try {
+            NetMessage.read(DataInputStream(ByteArrayInputStream(bytes.toByteArray())))
+            throw AssertionError("expected IOException")
+        } catch (_: java.io.IOException) {
+        }
+    }
+
+    /** A core that only records what it was asked, and says what it was told to say. */
+    private class FakeBridge(private val state: ByteArray? = byteArrayOf(9, 8, 7)) : PlayBridge {
+        val started = LinkedBlockingQueue<String>()
+        val pushed = LinkedBlockingQueue<String>()
+        val say = LinkedBlockingQueue<String>()
+
+        @Volatile var stopped = false
+
+        override fun startHost(players: Int, inputDelay: Int, window: Int): ByteArray? {
+            if (state != null) started.add("host $players $inputDelay $window")
+            return state
+        }
+
+        override fun startGuest(players: Int, inputDelay: Int, window: Int, state: ByteArray): Boolean {
+            started.add("guest $players $inputDelay $window ${state.toList()}")
+            return true
+        }
+
+        override fun push(lines: String) {
+            pushed.add(lines)
+        }
+
+        override fun pull(): String = say.poll() ?: ""
+
+        override fun stop() {
+            stopped = true
+        }
+    }
+
+    private fun connected(hostBridge: PlayBridge, guestBridge: PlayBridge, block: (NetLink, NetLink, LinkedBlockingQueue<NetState>, LinkedBlockingQueue<NetState>) -> Unit) {
+        val me = NetIdentity("core:a", "game1", "host")
+        val hostStates = LinkedBlockingQueue<NetState>()
+        val guestStates = LinkedBlockingQueue<NetState>()
+        val host = NetLink({ me }, hostStates::add).also { it.bridge = hostBridge }
+        host.host(port = 0, addresses = { emptyList() })
+        val waiting = hostStates.poll(5, TimeUnit.SECONDS) as NetState.Waiting
+        val guest = NetLink({ me.copy(name = "guest") }, guestStates::add).also { it.bridge = guestBridge }
+        guest.join("127.0.0.1", waiting.port)
+        try {
+            next<NetState.Connected>(hostStates)
+            next<NetState.Connected>(guestStates)
+            block(host, guest, hostStates, guestStates)
+        } finally {
+            host.close()
+            guest.close()
+        }
+    }
+
+    @Test
+    fun theHostStartsBothCoresFromItsStateAndPadsCrossOver() {
+        val hostCore = FakeBridge()
+        val guestCore = FakeBridge()
+        connected(hostCore, guestCore) { host, _, hostStates, guestStates ->
+            host.play(inputDelay = 2, window = 8)
+            assertEquals("host 2 2 8", hostCore.started.poll(5, TimeUnit.SECONDS))
+            assertEquals("guest 2 2 8 [9, 8, 7]", guestCore.started.poll(5, TimeUnit.SECONDS))
+            next<NetState.Playing>(hostStates)
+            next<NetState.Playing>(guestStates)
+            // Each core's lines reach the other one; the desync line stays with the shell.
+            hostCore.say.add("I 0 2 16 0 0 0 0 0 0\nC 60 99\n")
+            assertEquals("I 0 2 16 0 0 0 0 0 0\nC 60 99\n", guestCore.pushed.poll(5, TimeUnit.SECONDS))
+            guestCore.say.add("D 60\nI 1 2 32 0 0 0 0 0 0\n")
+            assertEquals("I 1 2 32 0 0 0 0 0 0\n", hostCore.pushed.poll(5, TimeUnit.SECONDS))
+            val desync = generateSequence { next<NetState.Playing>(guestStates) }.first { it.desyncFrame != null }
+            assertEquals(60, desync.desyncFrame)
+        }
+    }
+
+    @Test
+    fun aCoreThatCantPlayIsToldAndTheConnectionStays() {
+        connected(FakeBridge(state = null), FakeBridge()) { host, _, hostStates, _ ->
+            host.play()
+            assertEquals(NetState.Unsupported, next<NetState.Unsupported>(hostStates))
+        }
+    }
+
+    @Test
+    fun stoppingEndsItOnBothSides() {
+        val hostCore = FakeBridge()
+        val guestCore = FakeBridge()
+        connected(hostCore, guestCore) { host, _, hostStates, guestStates ->
+            host.play()
+            next<NetState.Playing>(guestStates)
+            host.stopPlaying()
+            // The guest hears it a moment later (older Connected states may still be queued).
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (!guestCore.stopped && System.nanoTime() < deadline) Thread.sleep(10)
+            assertTrue(hostCore.stopped)
+            assertTrue(guestCore.stopped)
         }
     }
 

@@ -23,8 +23,14 @@ sealed interface NetState {
     /** Talking to [peer]; [pingMs] is the last round trip, null until the first. */
     data class Connected(val peer: String, val pingMs: Int?) : NetState
 
+    /** Playing together with [peer]. [desyncFrame] is set if the two games stopped agreeing. */
+    data class Playing(val peer: String, val pingMs: Int?, val desyncFrame: Int? = null) : NetState
+
     /** The other side has another core, game or app version. */
     data class Refused(val reason: Mismatch, val peer: String) : NetState
+
+    /** This core can't play online (no rollback in it, or it can't save states). */
+    data object Unsupported : NetState
     data class Failed(val message: String) : NetState
 
     /** The other side left or stopped answering. */
@@ -32,17 +38,50 @@ sealed interface NetState {
 }
 
 /**
+ * What [NetLink] needs from the core to play together (see ICore.netplayStart and
+ * the lines of netplayPull / netplayPush). Called from the link's threads, never
+ * the main one; each call may block on the binder.
+ */
+interface PlayBridge {
+    /** Host: starts the session on this core and returns the state it started from, or null if the core can't. */
+    fun startHost(players: Int, inputDelay: Int, window: Int): ByteArray?
+
+    /** Guest: starts as the other player from the host's [state]. False if the core can't. */
+    fun startGuest(players: Int, inputDelay: Int, window: Int, state: ByteArray): Boolean
+
+    /** Lines from the other device's core. */
+    fun push(lines: String)
+
+    /** What this core has to say since the last call; "" if nothing. */
+    fun pull(): String
+
+    /** Ends the session; the game goes on by itself. */
+    fun stop()
+}
+
+/**
  * One connection to another AnyConsole, over plain TCP (the same Wi-Fi, or
  * Tailscale from anywhere): both say who they are, refuse if the core or the
- * game differ, then ping each other every second. Everything runs on its own
- * threads; [onState] is called from them. [close] ends it without a report.
+ * game differ, then ping each other every second. Once connected the host can
+ * [play]: the games start from the host's state and the two cores trade pads
+ * through this link (see [PlayBridge]). Everything runs on its own threads;
+ * [onState] is called from them. [close] ends it without a report.
  *
  * [me] is asked on the connection thread (the game's fingerprint reads the file).
  */
 class NetLink(private val me: () -> NetIdentity, private val onState: (NetState) -> Unit) {
+    /** Set before [host] / [join]; without it the link only checks the connection. */
+    var bridge: PlayBridge? = null
+
     @Volatile private var closed = false
     @Volatile private var server: ServerSocket? = null
     @Volatile private var socket: Socket? = null
+    @Volatile private var output: DataOutputStream? = null
+    @Volatile private var peerName = ""
+    @Volatile private var lastPing: Int? = null
+    @Volatile private var playing = false
+    @Volatile private var desyncFrame: Int? = null
+    @Volatile private var cantPlay = false
 
     /** Waits for one guest on [port] (0 picks a free one, for the tests). */
     fun host(port: Int = LocalAddresses.DEFAULT_PORT, addresses: () -> List<LocalAddress> = LocalAddresses::list) =
@@ -65,14 +104,56 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
         talk(peer)
     }
 
+    /**
+     * Host, once connected: starts the game together. The core writes its state, it goes to
+     * the guest, and from then on the cores trade pads through here. Delay and window are
+     * the same on both sides (the guest gets them with the state).
+     */
+    fun play(inputDelay: Int = DEFAULT_INPUT_DELAY, window: Int = DEFAULT_WINDOW) {
+        val b = bridge ?: return
+        if (playing || output == null) return
+        cantPlay = false
+        thread(name = "netplay-start", isDaemon = true) {
+            try {
+                val state = b.startHost(PLAYERS, inputDelay, window)
+                if (state == null || state.size > NetMessage.MAX_STATE) {
+                    if (state != null) b.stop()
+                    refuse()
+                    return@thread
+                }
+                // Before the guest can answer: its first pads must not find this side "not playing".
+                playing = true
+                send(NetMessage.Begin(PLAYERS, inputDelay, window, state))
+                pump(b)
+            } catch (e: Exception) {
+                if (!closed) report(NetState.Failed(e.message ?: e.javaClass.simpleName))
+                close()
+            }
+        }
+    }
+
+    /** Stops playing (the other side is told); the connection stays. */
+    fun stopPlaying() {
+        if (!playing) return
+        runCatching { send(NetMessage.End) }
+        endPlay()
+        report(current())
+    }
+
     fun close() {
         closed = true
+        if (playing) endPlay()
         runCatching { server?.close() }
         runCatching { socket?.close() }
     }
 
     private fun report(s: NetState) {
         if (!closed) onState(s)
+    }
+
+    private fun send(m: NetMessage) {
+        val out = output ?: throw IOException("not connected")
+        synchronized(out) { NetMessage.write(out, m) }
     }
 
     private fun start(name: String, body: () -> Unit) {
@@ -96,8 +177,7 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
         peer.tcpNoDelay = true
         peer.soTimeout = READ_TIMEOUT_MS
         val input = DataInputStream(BufferedInputStream(peer.getInputStream()))
-        val output = DataOutputStream(BufferedOutputStream(peer.getOutputStream()))
-        fun send(m: NetMessage) = synchronized(output) { NetMessage.write(output, m) }
+        output = DataOutputStream(BufferedOutputStream(peer.getOutputStream()))
 
         val mine = me()
         send(mine.hello())
@@ -107,6 +187,7 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
             report(NetState.Refused(it, hello.name))
             return
         }
+        peerName = hello.name
         report(NetState.Connected(hello.name, null))
         thread(name = "netplay-ping", isDaemon = true) {
             var n = 0
@@ -123,18 +204,100 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
             when (val m = NetMessage.read(input)) {
                 is NetMessage.Ping -> send(NetMessage.Pong(m.n, m.t))
                 is NetMessage.Pong -> {
-                    val ms = ((System.nanoTime() - m.t) / 1_000_000).toInt().coerceAtLeast(0)
-                    report(NetState.Connected(hello.name, ms))
+                    lastPing = ((System.nanoTime() - m.t) / 1_000_000).toInt().coerceAtLeast(0)
+                    report(current())
                 }
                 is NetMessage.Hello -> Unit
+                is NetMessage.Begin -> onBegin(m)
+                is NetMessage.Lines -> if (playing) bridge?.push(m.text)
+                NetMessage.End -> if (playing) {
+                    endPlay()
+                    report(current())
+                }
             }
         }
     }
 
+    private fun current(): NetState = when {
+        playing -> NetState.Playing(peerName, lastPing, desyncFrame)
+        cantPlay -> NetState.Unsupported
+        else -> NetState.Connected(peerName, lastPing)
+    }
+
+    /** Playing was refused (by this core or the other): stays on screen until the next try, not until the next ping. */
+    private fun refuse() {
+        cantPlay = true
+        report(NetState.Unsupported)
+    }
+
+    /** The host started: this side's core takes the host's state and plays as the other player. */
+    private fun onBegin(m: NetMessage.Begin) {
+        val b = bridge
+        if (b == null || playing || !b.startGuest(m.players, m.inputDelay, m.window, m.state)) {
+            runCatching { send(NetMessage.End) }
+            refuse()
+            return
+        }
+        cantPlay = false
+        pump(b)
+    }
+
+    /** Playing: carries what the core says to the other side until it ends. */
+    private fun pump(b: PlayBridge) {
+        playing = true
+        desyncFrame = null
+        report(current())
+        thread(name = "netplay-pump", isDaemon = true) {
+            try {
+                while (playing && !closed) {
+                    val text = b.pull()
+                    if (text.isNotEmpty()) forward(text)
+                    Thread.sleep(PUMP_EVERY_MS)
+                }
+            } catch (_: Exception) {
+                // The reading side reports how the connection ended.
+            }
+        }
+    }
+
+    /** Pads and fingerprints go to the other side; a `D <frame>` line is for the user here. */
+    private fun forward(text: String) {
+        val wire = StringBuilder()
+        for (line in text.lineSequence()) {
+            when {
+                line.startsWith("D ") -> {
+                    desyncFrame = line.substring(2).trim().toIntOrNull() ?: 0
+                    report(current())
+                }
+                line.isNotEmpty() -> wire.append(line).append('\n')
+            }
+        }
+        if (wire.isNotEmpty()) send(NetMessage.Lines(wire.toString()))
+    }
+
+    private fun endPlay() {
+        if (!playing) return
+        playing = false
+        runCatching { bridge?.stop() }
+    }
+
     companion object {
         const val CONNECT_TIMEOUT_MS = 8_000
+
         /** Nothing heard for this long (pings come every second): the other side is gone. */
         const val READ_TIMEOUT_MS = 5_000
         const val PING_EVERY_MS = 1_000L
+
+        /** How often the pump asks the core for pads to send (a binder call each). */
+        const val PUMP_EVERY_MS = 3L
+
+        /** Two devices for now. */
+        const val PLAYERS = 2
+
+        /** Frames between a press and it counting: hides about 3 frames of latency. */
+        const val DEFAULT_INPUT_DELAY = 2
+
+        /** Most frames the game runs on guessed pads before waiting for the other side. */
+        const val DEFAULT_WINDOW = 8
     }
 }

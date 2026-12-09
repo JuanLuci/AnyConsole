@@ -16,7 +16,7 @@
     <string name="menu_reset_done">Game reset</string>
     <string name="menu_options">Options</string>
     <string name="menu_netplay">Online multiplayer</string>
-    <string name="netplay_hint">For now this checks the connection: whether the two devices find each other, run the same core and game, and the ping. Playing together comes next. Same Wi-Fi, or Tailscale from anywhere.</string>
+    <string name="netplay_hint">Connect two devices with the same core and game, then the host starts playing together: both begin from the host\'s game, and the second player is the other device. Same Wi-Fi, or Tailscale from anywhere.</string>
     <string name="netplay_host">Host</string>
     <string name="netplay_join">Join</string>
     <string name="netplay_address">Host\'s address (e.g. 100.101.102.103)</string>
@@ -33,6 +33,13 @@
     <string name="netplay_refused_core">%1$s has another core, or another version of it.</string>
     <string name="netplay_refused_game">%1$s opened another game (or another file of it).</string>
     <string name="netplay_failed">Couldn\'t connect: %1$s</string>
+    <string name="netplay_play">Play together</string>
+    <string name="netplay_stop">Stop playing together</string>
+    <string name="netplay_playing">Playing with %1$s</string>
+    <string name="netplay_wait_host">Waiting for the host to start the game.</string>
+    <string name="netplay_core_old">This core is too old to play online: update it.</string>
+    <string name="netplay_unsupported">This core can\'t play online (no save states, or achievements in hardcore).</string>
+    <string name="netplay_desync">The two games stopped agreeing (from frame %1$d). Stop and start again.</string>
     <string name="netplay_closed">The connection dropped or the other side left.</string>
     <string name="menu_back">Back</string>
     <string name="menu_confirm_save_title">Overwrite slot %1$d?</string>

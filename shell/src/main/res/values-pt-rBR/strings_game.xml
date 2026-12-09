@@ -16,7 +16,7 @@
     <string name="menu_reset_done">Jogo reiniciado</string>
     <string name="menu_options">Opções</string>
     <string name="menu_netplay">Multiplayer online</string>
-    <string name="netplay_hint">Por enquanto isto testa a conexão: se os dois aparelhos se acham, se estão com o mesmo core e o mesmo jogo, e o ping. Jogar junto vem no próximo passo. Mesmo Wi-Fi, ou Tailscale de qualquer lugar.</string>
+    <string name="netplay_hint">Conecte dois aparelhos com o mesmo core e o mesmo jogo; depois quem hospeda começa a jogar junto: os dois partem do jogo do anfitrião, e o segundo jogador é o outro aparelho. Mesmo Wi-Fi, ou Tailscale de qualquer lugar.</string>
     <string name="netplay_host">Hospedar</string>
     <string name="netplay_join">Entrar</string>
     <string name="netplay_address">Endereço do anfitrião (ex.: 100.101.102.103)</string>
@@ -33,6 +33,13 @@
     <string name="netplay_refused_core">%1$s está com outro core, ou outra versão dele.</string>
     <string name="netplay_refused_game">%1$s abriu outro jogo (ou outro arquivo dele).</string>
     <string name="netplay_failed">Não conectou: %1$s</string>
+    <string name="netplay_play">Jogar junto</string>
+    <string name="netplay_stop">Parar de jogar junto</string>
+    <string name="netplay_playing">Jogando com %1$s</string>
+    <string name="netplay_wait_host">Esperando o anfitrião começar o jogo.</string>
+    <string name="netplay_core_old">Este core é antigo demais para jogar online: atualize-o.</string>
+    <string name="netplay_unsupported">Este core não joga online (sem save state, ou conquistas em hardcore).</string>
+    <string name="netplay_desync">Os dois jogos deixaram de concordar (a partir do quadro %1$d). Pare e comece de novo.</string>
     <string name="netplay_closed">A conexão caiu ou o outro lado saiu.</string>
     <string name="menu_back">Voltar</string>
     <string name="menu_confirm_save_title">Substituir o slot %1$d?</string>

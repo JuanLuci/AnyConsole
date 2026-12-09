@@ -15,7 +15,7 @@ import android.view.Surface;
 interface ICore {
     // ---- Shared constants (generated for Java, Kotlin and C++/NDK) ----
 
-    const int API_VERSION = 8;
+    const int API_VERSION = 9;
 
     const String ACTION = "com.anyconsole.CORE";
 
@@ -244,5 +244,36 @@ interface ICore {
     // a library from the app's own storage. The core owns the descriptor and
     // must close it. False if the core does not load custom drivers.
     boolean setGpuDriver(String id, in ParcelFileDescriptor zip);
+
+    // ---- API_VERSION 9 ----
+
+    // Online play with rollback (light consoles). Both devices load the same game; the
+    // shell owns the socket (the core has no network) and just carries the lines
+    // below between the two cores.
+    //
+    // Starts a session on both devices at the same moment of the game. The host
+    // passes sendState = true and a file open for writing: the core writes its state
+    // there and the shell sends the file to the guest, which passes it with
+    // sendState = false (open for reading) and starts from that very state.
+    // `players` 2 to 4, `localPlayer` this device's player (0 = the host),
+    // `inputDelay` frames between a press and it counting (0 to 8) and `window`
+    // most frames run on guessed pads before waiting (up to 12): all the same on
+    // both devices. False if the core can't (no game, no state, hardcore
+    // achievements). The core owns the descriptor and must close it.
+    boolean netplayStart(int players, int localPlayer, int inputDelay, int window,
+                         in ParcelFileDescriptor state, boolean sendState);
+
+    // Ends the session; the game goes on by itself.
+    void netplayStop();
+
+    // Lines that came from the other device, in order, as netplayPull gave them there.
+    void netplayPush(String lines);
+
+    // What the core has to say since the last call, one line each ("" if nothing):
+    //   I <player> <frame> <buttons> <a0> .. <a5>   this device's pad: send it on
+    //   C <frame> <hash>                            state fingerprint: send it on
+    //   D <frame>                                   the sides disagree from here (only for the shell)
+    // The shell polls this every few milliseconds while a session is on.
+    String netplayPull();
 }
 

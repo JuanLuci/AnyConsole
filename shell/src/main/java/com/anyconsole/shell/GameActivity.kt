@@ -101,6 +101,8 @@ import com.anyconsole.shell.netplay.LocalAddresses
 import com.anyconsole.shell.netplay.NetIdentity
 import com.anyconsole.shell.netplay.NetLink
 import com.anyconsole.shell.netplay.NetState
+import com.anyconsole.shell.netplay.PlayBridge
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -190,19 +192,65 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     /** The achievements page list; null while loading. */
     private var achievements by mutableStateOf<Cheevos.Achievements?>(null)
 
-    // ---- Online multiplayer: for now the connection check (see netplay/NetLink) ----
+    // ---- Online multiplayer (see netplay/NetLink): the connection, then playing together by rollback ----
     private var net: NetLink? = null
     private var netState by mutableStateOf<NetState>(NetState.Idle)
+    private var netIsHost by mutableStateOf(false)
     private val netPrefs by lazy { getSharedPreferences("netplay", MODE_PRIVATE) }
 
     /** Starts a new connection, dropping the one before; only the current one's states reach the menu. */
-    private fun startNet(go: (NetLink) -> Unit) {
+    private fun startNet(asHost: Boolean, go: (NetLink) -> Unit) {
         net?.close()
         lateinit var link: NetLink
         link = NetLink(::netIdentity) { s -> runOnUiThread { if (net === link) netState = s } }
+        // An older core has no rollback: the link only checks the connection then.
+        if (apiVersion >= 9) link.bridge = playBridge
         net = link
+        netIsHost = asHost
         netState = NetState.Idle
         go(link)
+    }
+
+    /** The running core, as the link plays through it (ICore.netplayStart and its lines). */
+    private val playBridge = object : PlayBridge {
+        override fun startHost(players: Int, inputDelay: Int, window: Int): ByteArray? =
+            withStateFile { file ->
+                val c = core ?: return@withStateFile null
+                val started = ParcelFileDescriptor.open(
+                    file, ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_TRUNCATE,
+                ).use { c.netplayStart(players, 0, inputDelay, window, it, true) }
+                if (started && file.length() > 0) file.readBytes() else null
+            }
+
+        override fun startGuest(players: Int, inputDelay: Int, window: Int, state: ByteArray): Boolean =
+            withStateFile { file ->
+                val c = core ?: return@withStateFile false
+                file.writeBytes(state)
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                    .use { c.netplayStart(players, 1, inputDelay, window, it, false) }
+            }
+
+        override fun push(lines: String) {
+            core?.netplayPush(lines)
+        }
+
+        override fun pull(): String = core?.netplayPull().orEmpty()
+
+        // Off the caller's thread: it can be the main one (leaving from the menu).
+        override fun stop() {
+            val c = core ?: return
+            coreThread.execute { runCatching { c.netplayStop() } }
+        }
+
+        /** A scratch file in the cache for the state, gone after. */
+        private fun <T> withStateFile(use: (File) -> T): T {
+            val file = File.createTempFile("netplay", ".state", cacheDir)
+            try {
+                return use(file)
+            } finally {
+                file.delete()
+            }
+        }
     }
 
     /** The core with its version and the game file's fingerprint. On the connection thread (reads the file). */
@@ -441,7 +489,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                             extras = extras,
                             cheevosAvailable = cheevosOn,
                             achievements = achievements,
-                            netplay = NetplayState(netState, netPrefs.getString(NET_LAST, null).orEmpty()),
+                            netplay = NetplayState(netState, netPrefs.getString(NET_LAST, null).orEmpty(), netIsHost, apiVersion >= 9),
                         )
                     }
                 }
@@ -1228,12 +1276,20 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             menuPage = MenuPage.NETPLAY
         }
 
-        override fun hostNetplay() = startNet { it.host() }
+        override fun hostNetplay() = startNet(asHost = true) { it.host() }
 
         override fun joinNetplay(target: String) {
             val (host, port) = LocalAddresses.parseTarget(target) ?: return
             netPrefs.edit().putString(NET_LAST, target.trim()).apply()
-            startNet { it.join(host, port) }
+            startNet(asHost = false) { it.join(host, port) }
+        }
+
+        override fun playNetplay() {
+            net?.play()
+        }
+
+        override fun stopNetplayGame() {
+            net?.stopPlaying()
         }
 
         override fun leaveNetplay() {

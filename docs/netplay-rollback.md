@@ -30,22 +30,32 @@ hash)`. `desync()` returns the first frame where they disagree, or where a pad c
 confirmed, or where this side could not repair a prediction. Interval: 60 frames by default
 (`with_checksum_interval`).
 
-## Wiring it into `host.rs` (next step)
+## How it is wired
 
-1. Implement `Emulator` over the libretro core: `save`/`load` are `serialize_into` and `retro_unserialize`
-   (see `host.rs`, the run-ahead code), `advance` is one `retro_run` with the pads written for all ports,
-   `set_quiet` maps to `env::FRAME_QUIET` (the same flag run-ahead uses; also mute audio).
-2. The shell (Kotlin) owns the socket, as in `shell/.../netplay/NetLink.kt` (cores have no internet
-   permission). Local pads go to the host through the existing input channel; remote pads and
-   checksums come back through a small new shared-memory channel with frame numbers.
-3. The game must start from the same state on both sides: the host sends its save state when the guest
-   joins (after the core and game check `NetLink` already does).
-4. A core is only fit if `serialize_size` is small and `retro_serialize` is fast: the engine saves one
-   state per frame and loads/replays up to `max_window` states on a wrong guess. Measure per core
-   (a PS1 state is ~3 MB: fine; a Dolphin or PS2 state is not, those use streaming).
+- **Core** (`runtime/retro`): `netsession.rs` wraps the engine and speaks text lines; `host.rs` has
+  `NetEmu` (the `Emulator` over the running core: `save`/`load` are the serialize calls the run-ahead code
+  uses, `advance` is one `retro_run`, `set_quiet` sets `FRAME_QUIET` and `FRAME_HIDDEN`, so a replayed
+  frame is neither shown nor heard) and `net_frame`, which replaces the plain `retro_run` in the loop while
+  a session is on. On a stall the loop sleeps 1 ms and tries again. While a session is on, `input_poll`
+  leaves the pads alone (the engine writes every player's pad into its port; this device's own pad is
+  read from the shell's input channel, port 0), and rewind, fast forward, slow motion and run-ahead are off.
+- **Binder** (`ICore` API 9): `netplayStart(players, localPlayer, inputDelay, window, state, sendState)`,
+  `netplayStop()`, `netplayPush(lines)`, `netplayPull()`. Lines out of the core: `I <player> <frame>
+  <buttons> <6 axes as f32 bits>` (this device's pad), `C <frame> <hash>` (state fingerprint) and
+  `D <frame>` (desync, for the shell only). `I` and `C` go to the other device as they are and come back
+  through `netplayPush` there.
+- **Shell** (`shell/.../netplay`): `NetLink` owns the socket (cores have no internet permission). After the
+  connection check the host's *Play together* does `netplayStart(sendState = true)`, which writes the
+  core's state to a file; the state goes to the guest in a `Begin` message and the guest starts from it with
+  `sendState = false`. From then on a pump thread carries `netplayPull` lines to the other side's
+  `netplayPush` (every 3 ms). The host is player 1, the guest player 2, with `inputDelay` 2 and `window` 8.
+- A session needs a core that can serialize, and refuses hardcore achievements. A core on API < 9 only
+  checks the connection.
 
 ## Not done
 
-- The `Emulator` over the real core, the channel for remote pads, the initial state transfer.
-- What to do on `desync()`: pause and resend the host's state.
-- Spectators and more than one remote peer on separate sockets (the engine itself handles 2 to 4 players).
+- Measure per core how big the state is and how long a serialize takes; a console whose state is too
+  big or slow here belongs to streaming mode.
+- Reacting to `D`: today the menu only says the games stopped agreeing; it could resend the host's state.
+- More than two devices (the engine handles 2 to 4 players; the link is one socket).
+- The Windows host (`winhost`) doesn't use it yet: `netplay.rs` and `netsession.rs` build everywhere.

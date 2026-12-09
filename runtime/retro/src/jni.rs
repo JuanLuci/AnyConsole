@@ -248,6 +248,41 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_answerCheevo
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_anyconsole_retro_RetroNative_netplayStart(
+    _: *mut JNIEnv,
+    _: jclass,
+    players: jint,
+    local: jint,
+    input_delay: jint,
+    window: jint,
+    fd: jint,
+    send_state: jboolean,
+) -> jboolean {
+    if players < 0 || local < 0 || input_delay < 0 || window < 0 {
+        return 0;
+    }
+    host::net_start(players as usize, local as usize, input_delay as u32, window as u32, fd, send_state != 0) as jboolean
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_anyconsole_retro_RetroNative_netplayStop(_: *mut JNIEnv, _: jclass) {
+    host::net_stop();
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_netplayPush(env: *mut JNIEnv, _: jclass, lines: jstring) {
+    // SAFETY: argument of the JNI call.
+    let Some(lines) = (unsafe { to_cstring(env, lines) }) else { return };
+    host::net_push(&lines.to_string_lossy());
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_netplayPull(env: *mut JNIEnv, _: jclass) -> jstring {
+    // SAFETY: env of the JNI call.
+    unsafe { to_jstring(env, &host::net_pull()) }
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_anyconsole_retro_RetroNative_unload(_: *mut JNIEnv, _: jclass) {
     host::unload();
 }

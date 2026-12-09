@@ -63,4 +63,15 @@ internal object RetroNative {
 
     /** List of the game's achievements (see ICore.getCheevos). */
     @JvmStatic external fun getCheevos(): String
+
+    /** Online play (see ICore.netplayStart). The fd is duplicated. */
+    @JvmStatic external fun netplayStart(players: Int, local: Int, inputDelay: Int, window: Int, fd: Int, sendState: Boolean): Boolean
+
+    @JvmStatic external fun netplayStop()
+
+    /** Lines from the other device (see ICore.netplayPush). */
+    @JvmStatic external fun netplayPush(lines: String)
+
+    /** Lines for the other device and the shell (see ICore.netplayPull). */
+    @JvmStatic external fun netplayPull(): String
 }
