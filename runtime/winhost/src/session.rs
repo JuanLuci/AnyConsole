@@ -591,6 +591,11 @@ fn run_frame() -> Option<f64> {
     if stalled {
         // Online and ahead of the other side: wait a moment for its pads.
         std::thread::sleep(Duration::from_millis(1));
+    } else if NET_ON.load(Acquire) {
+        // The pace of an online game, with no lock held (see `write_audio`).
+        if let Some(audio) = lock(&IO.audio).as_ref() {
+            audio.pace();
+        }
     }
     Some(fps)
 }
@@ -641,7 +646,13 @@ fn write_audio(samples: &[i16]) {
         return;
     }
     if let Some(audio) = lock(&IO.audio).as_mut() {
-        audio.write(samples);
+        if NET_ON.load(Acquire) {
+            // Online, the frame runs with the net session locked: the wait for the queue
+            // happens after it (`run_frame`), so the other side's pads get through meanwhile.
+            audio.queue(samples);
+        } else {
+            audio.write(samples);
+        }
     }
 }
 

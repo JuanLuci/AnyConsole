@@ -78,9 +78,9 @@ fn online_panel<'a>(app: &'a App, r: &'a Running) -> El<'a> {
     container(
         column![
             label("Jogar online", size::HEADING, BOLD, c.text),
-            label("Hospedar: o outro aparelho entra neste PC (porta 55435).", size::CAPTION, MEDIUM, c.text_secondary),
+            label("Hospedar: você é o jogador 1 e o outro aparelho entra neste PC (porta 55435).", size::CAPTION, MEDIUM, c.text_secondary),
             net_button(app, Target::NetHost, "Hospedar"),
-            label("Ou entre no jogo de outro aparelho:", size::CAPTION, MEDIUM, c.text_secondary),
+            label("Ou entre no jogo de outro aparelho (você será o jogador 2; em jogo de um jogador só, quem joga é o 1):", size::CAPTION, MEDIUM, c.text_secondary),
             address,
             row![net_button(app, Target::NetJoin, "Entrar"), net_button(app, Target::NetStop, "Parar")].spacing(4),
             label(status, size::BODY, MEDIUM, alpha(c.text, 0.9)),

@@ -154,6 +154,37 @@ impl Audio {
     }
 }
 
+impl Audio {
+    /// Queues interleaved samples without waiting (what doesn't fit is dropped). Online play uses this
+    /// inside the frame, where the net session is locked, and [`Audio::pace`] outside it: waiting in
+    /// there kept the lock for almost the whole frame and the other side's pads piled up behind it.
+    pub fn queue(&mut self, samples: &[i16]) {
+        let rate = self.shared.rate.load(Acquire);
+        if rate == 0 {
+            return;
+        }
+        if rate != self.device_rate {
+            self.configure(rate);
+        }
+        let samples = match self.resampler.as_mut() {
+            Some(r) => r.process(samples),
+            None => samples,
+        };
+        self.shared.ring.push(&samples[..samples.len() & !1]);
+    }
+
+    /// Waits for the queue to drop to the target: the pace of the emulation.
+    pub fn pace(&self) {
+        let deadline = Instant::now() + WAIT_LIMIT;
+        while self.shared.rate.load(Acquire) != 0 && self.shared.ring.len() > self.target {
+            if Instant::now() > deadline {
+                return; // stream stopped: don't stall the emulation
+            }
+            std::thread::sleep(Duration::from_micros(500));
+        }
+    }
+}
+
 impl Drop for Audio {
     fn drop(&mut self) {
         self.shared.stop.store(true, Release);
