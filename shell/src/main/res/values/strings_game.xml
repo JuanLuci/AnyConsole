@@ -149,6 +149,7 @@
     <string name="pad_hint">Pick a button, then press the controller key for it.</string>
     <string name="pad_press">Press a key…</string>
     <string name="pad_none">—</string>
+    <string name="pad_fast_forward">Fast forward (tap: on/off · hold: while held)</string>
     <string name="pad_reset">Restore defaults</string>
     <string name="pad_scope">Applies to</string>
     <string name="pad_scope_all">All games</string>

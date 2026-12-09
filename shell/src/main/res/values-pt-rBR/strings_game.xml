@@ -149,6 +149,7 @@
     <string name="pad_hint">Escolha um botão e aperte a tecla do controle pra ele.</string>
     <string name="pad_press">Aperte uma tecla…</string>
     <string name="pad_none">—</string>
+    <string name="pad_fast_forward">Acelerar (toque: liga/desliga · segurado: enquanto segura)</string>
     <string name="pad_reset">Restaurar padrão</string>
     <string name="pad_scope">Vale para</string>
     <string name="pad_scope_all">Todos os jogos</string>

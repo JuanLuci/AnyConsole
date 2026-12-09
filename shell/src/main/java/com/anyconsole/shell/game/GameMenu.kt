@@ -466,7 +466,7 @@ private fun PadPage(pad: PadState, actions: GameMenuActions, first: FocusRequest
         OptionRow(stringResource(R.string.pad_scope), padScopeLabel(pad.scope), actions::cyclePadScope)
     }
     Text(stringResource(R.string.pad_hint), style = AcTheme.type.label, color = c.textSecondary)
-    for (bit in PadMapping.BUTTONS) {
+    for (bit in PadMapping.EDITABLE) {
         val key = pad.map.entries.firstOrNull { it.value == bit }?.key
         val value = when {
             pad.capturing == bit -> stringResource(R.string.pad_press)
@@ -614,6 +614,7 @@ internal fun padLabel(bit: Int): String = when (bit) {
     ICore.BUTTON_L3 -> "L3"
     ICore.BUTTON_R3 -> "R3"
     ICore.BUTTON_START -> "Start"
+    PadMapping.FAST_FORWARD -> stringResource(R.string.pad_fast_forward)
     else -> "Select"
 }
 

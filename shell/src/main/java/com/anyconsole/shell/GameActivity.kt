@@ -594,6 +594,26 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     private var fastForward = false
 
+    /** When the controller's fast-forward key turned it on, or 0 if that press didn't. */
+    private var fastKeyOnAt = 0L
+
+    /** The controller's fast-forward key ([PadMapping.FAST_FORWARD]): a press turns it on or off. */
+    private fun fastKeyDown(t: Long) {
+        if (fastForward) {
+            setFastForward(false)
+            fastKeyOnAt = 0L
+        } else {
+            setFastForward(true)
+            fastKeyOnAt = t
+        }
+    }
+
+    /** Held for longer than a tap: it only lasted while held. */
+    private fun fastKeyUp(t: Long) {
+        if (fastKeyOnAt != 0L && t - fastKeyOnAt >= FAST_KEY_HOLD_MS) setFastForward(false)
+        fastKeyOnAt = 0L
+    }
+
     /** Fast-forward while the hotkey is held; releasing goes back to the speed chosen in the menu. */
     private fun setFastForward(on: Boolean) {
         if (on == fastForward || apiVersion < 7) return
@@ -1723,6 +1743,10 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         physicalInput(event)
         val port = portFor(event) ?: return true
         if (event.repeatCount != 0) return true
+        if (bit == PadMapping.FAST_FORWARD) {
+            fastKeyDown(event.eventTime)
+            return true
+        }
         val p = ports.pad(port)
         val hotkey = Hotkey.of(bit)
         if (hotkeysOn && hotkey != null && p.buttons and Hotkey.BUTTON != 0) {
@@ -1740,6 +1764,10 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         val bit = keyMap[keyCode] ?: return super.onKeyUp(keyCode, event)
+        if (bit == PadMapping.FAST_FORWARD) {
+            fastKeyUp(event.eventTime)
+            return true
+        }
         val port = portFor(event, assign = false) ?: return true
         val p = ports.pad(port)
         p.buttons = p.buttons and bit.inv()
@@ -1880,6 +1908,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         private const val TAG = "AnyConsole"
         /** Speed of the fast-forward hotkey (Select + R1). */
         private const val FAST_FORWARD_SPEED = 3f
+        /** The fast-forward key held this long works as hold, not as an on/off tap. */
+        private const val FAST_KEY_HOLD_MS = 400L
         /** How long each achievement notice stays on screen. */
         private const val BANNER_MS = 4000L
         private const val PROGRESS_MS = 1500L

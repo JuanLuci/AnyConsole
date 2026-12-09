@@ -88,6 +88,16 @@ class PadMapping(
             ICore.BUTTON_UP, ICore.BUTTON_DOWN, ICore.BUTTON_LEFT, ICore.BUTTON_RIGHT,
         )
 
+        /**
+         * Not a game button: the key fast-forwards (a press turns it on or
+         * off; held, it lasts while held). Outside the [ICore] bits, never
+         * reaches the core. No key by default.
+         */
+        const val FAST_FORWARD = 1 shl 30
+
+        /** What the editor lists: the game's buttons, then the app's actions. */
+        val EDITABLE = BUTTONS + FAST_FORWARD
+
         /** System or menu keys: never become a game button. */
         fun reserved(keyCode: Int) = keyCode in setOf(
             KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_HOME, KeyEvent.KEYCODE_BUTTON_MODE,
@@ -111,7 +121,7 @@ class PadMapping(
             return text.split(',').mapNotNull { pair ->
                 val (k, b) = pair.split(':').takeIf { it.size == 2 } ?: return@mapNotNull null
                 val key = k.toIntOrNull() ?: return@mapNotNull null
-                val bit = b.toIntOrNull()?.takeIf { it in BUTTONS } ?: return@mapNotNull null
+                val bit = b.toIntOrNull()?.takeIf { it in EDITABLE } ?: return@mapNotNull null
                 key to bit
             }.toMap()
         }

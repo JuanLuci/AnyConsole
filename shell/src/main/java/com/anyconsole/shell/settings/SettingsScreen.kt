@@ -489,7 +489,7 @@ private fun LazyListScope.padItems(keys: Map<Int, Int>, capturing: Int?, onCaptu
             Text(stringResource(R.string.pad_hint), style = AcTheme.type.label, color = AcTheme.colors.textSecondary)
         }
     }
-    for (bit in PadMapping.BUTTONS) {
+    for (bit in PadMapping.EDITABLE) {
         item(key = "pad/$bit") {
             val key = keys.entries.firstOrNull { it.value == bit }?.key
             val value = when {
