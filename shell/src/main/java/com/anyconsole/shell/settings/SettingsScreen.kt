@@ -181,6 +181,7 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
     var fpsDetail by remember { mutableStateOf(settings.fpsDetail) }
     var rumble by remember { mutableStateOf(settings.rumble) }
     var rewind by remember { mutableStateOf(settings.rewind) }
+    var fastAudio by remember { mutableStateOf(settings.fastAudio) }
     var autoSave by remember { mutableStateOf(settings.autoSave) }
     var runahead by remember { mutableStateOf(settings.runahead) }
     var opacity by remember { mutableStateOf(touch.opacity) }
@@ -419,6 +420,12 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
                     Setting(stringResource(R.string.options_rewind), stringResource(if (rewind) R.string.options_on else R.string.options_off)) {
                         settings.rewind = !settings.rewind
                         rewind = settings.rewind
+                    }
+                }
+                item(key = "fast-audio") {
+                    Setting(stringResource(R.string.options_fast_audio), stringResource(if (fastAudio) R.string.options_on else R.string.options_off)) {
+                        settings.fastAudio = !settings.fastAudio
+                        fastAudio = settings.fastAudio
                     }
                 }
                 item(key = "runahead") {

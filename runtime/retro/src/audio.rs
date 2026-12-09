@@ -170,6 +170,18 @@ impl Audio {
     /// Queues interleaved samples (L, R, L, R...) and waits for the queue to
     /// drop to the target. That wait is what holds the emulation to its pace.
     pub fn write(&mut self, samples: &[i16]) {
+        self.queue(samples, true);
+    }
+
+    /// Fast forward with sound: queues the frame only if the queue is at the
+    /// target and returns at once. The emulation runs ahead of the sound, so
+    /// most frames are dropped and what plays are whole pieces at their own
+    /// pitch, with the delay of normal play.
+    pub fn write_now(&mut self, samples: &[i16]) {
+        self.queue(samples, false);
+    }
+
+    fn queue(&mut self, samples: &[i16], wait: bool) {
         if self.shared.disconnected.load(Acquire) {
             log(LOG_INFO, "saída de áudio mudou, reabrindo o stream");
             self.close_stream();
@@ -186,6 +198,12 @@ impl Audio {
         let ring = &self.shared.ring;
         let deadline = Instant::now() + WAIT_LIMIT;
         let mut rest = &samples[..samples.len() & !1];
+        if !wait {
+            if ring.len() <= self.target {
+                ring.push(rest);
+            }
+            return;
+        }
         loop {
             rest = &rest[ring.push(rest)..];
             if rest.is_empty() && ring.len() <= self.target {

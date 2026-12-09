@@ -1,6 +1,7 @@
 package com.anyconsole.shell.game
 
 import android.content.Context
+import kotlin.math.hypot
 import kotlin.math.sqrt
 
 /**
@@ -63,19 +64,25 @@ enum class WiiRemote(val key: String, val device: Int) {
  */
 object WiiAim {
     const val DEADZONE = 0.15f
-    /** Screens per second with the stick all the way. */
-    private const val SPEED = 1.1f
+    /** Screen heights per second with the stick all the way... */
+    private const val SPEED = 1.25f
+    /** ...plus this much as soon as it leaves the dead zone, so a light push still creeps. */
+    private const val CREEP = 0.125f
 
-    fun moving(x: Float, y: Float) = kotlin.math.abs(x) > DEADZONE || kotlin.math.abs(y) > DEADZONE
+    fun moving(x: Float, y: Float) = hypot(x, y) > DEADZONE
 
-    /** [pos] after [dt] seconds with the stick at ([x], [y]); a curve keeps small moves precise. */
-    fun step(pos: FloatArray, x: Float, y: Float, dt: Float) {
-        fun speed(v: Float): Float {
-            val a = ((kotlin.math.abs(v) - DEADZONE) / (1f - DEADZONE)).coerceIn(0f, 1f)
-            return kotlin.math.sign(v) * a * a * SPEED
-        }
-        pos[0] = (pos[0] + speed(x) * dt).coerceIn(0f, 1f)
-        pos[1] = (pos[1] + speed(y) * dt).coerceIn(0f, 1f)
+    /**
+     * [pos] after [dt] seconds with the stick at ([x], [y]), as the Starling
+     * menu cursor: a round dead zone, the speed growing straight with the push
+     * from a small floor, the same on both axes ([aspect] is width / height).
+     */
+    fun step(pos: FloatArray, x: Float, y: Float, dt: Float, aspect: Float = 16f / 9f) {
+        val len = hypot(x, y)
+        if (len <= DEADZONE || !len.isFinite()) return
+        val push = ((len - DEADZONE) / (1f - DEADZONE)).coerceAtMost(1f)
+        val step = (SPEED * push + CREEP) * dt / len
+        pos[0] = (pos[0] + x * step / aspect.coerceAtLeast(0.1f)).coerceIn(0f, 1f)
+        pos[1] = (pos[1] + y * step).coerceIn(0f, 1f)
     }
 
     /**
@@ -128,6 +135,11 @@ class WiiRemoteStore(context: Context) {
  * every return from the menu) becomes the remote at rest. The phone held up
  * in front of the face then reads as the remote flat, and turning it like a
  * steering wheel is the remote's steering.
+ *
+ * The values go to Dolphin (libretro) as they are, sideways too: its sensor
+ * reading turns x and y a quarter (UpdateAccelerometer, UpdateGyro) and the
+ * sideways remote turns them back (Wiimote::GetOrientation), so the two cancel.
+ * Turning them here as well put the steering on tilting forward and back.
  */
 class WiiMotion {
     var sideways = false
@@ -167,14 +179,6 @@ class WiiMotion {
         apply(rot, remote(x, y, z), gyro)
         return true
     }
-
-    /**
-     * [accel] or [gyro] as Dolphin (libretro) takes them. For the sideways
-     * remote it turns x and y a quarter on its own (UpdateAccelerometer and
-     * UpdateGyro: x = -y, y = x), so they go turned back; otherwise the
-     * steering came out as tilting forward and back.
-     */
-    fun forCore(v: FloatArray): FloatArray = if (sideways) floatArrayOf(v[1], -v[0], v[2]) else v.copyOf()
 
     private fun remote(x: Float, y: Float, z: Float): FloatArray =
         if (sideways) floatArrayOf(-y, x, z) else floatArrayOf(-x, -y, z)

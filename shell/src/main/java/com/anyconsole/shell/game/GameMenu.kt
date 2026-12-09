@@ -98,6 +98,8 @@ interface GameMenuActions {
     /** Wii: the phone's motion as the remote's. */
     fun toggleWiiMotion()
     fun toggleRewind()
+    /** Sound while fast-forwarding (pieces of it) or muted. */
+    fun toggleFastAudio()
     fun cycleRunahead()
     /** Undoes the last save or load. */
     fun undo()
@@ -178,6 +180,8 @@ data class OptionsState(
     val aim: AimPrefs = AimPrefs(),
     /** Current game speed (1 is normal). Not saved: each game starts at normal. */
     val speed: Float = 1f,
+    /** Sound while fast-forwarding. */
+    val fastAudio: Boolean = false,
     val rumble: Boolean = true,
     val rewind: Boolean = false,
     val runahead: Int = 0,
@@ -340,6 +344,11 @@ private fun OptionsPage(options: OptionsState, actions: GameMenuActions, first: 
         )
     }
     OptionRow(stringResource(R.string.options_speed), speedLabel(options.speed), actions::cycleSpeed)
+    OptionRow(
+        stringResource(R.string.options_fast_audio),
+        stringResource(if (options.fastAudio) R.string.options_on else R.string.options_off),
+        actions::toggleFastAudio,
+    )
     OptionRow(
         stringResource(R.string.options_rewind),
         stringResource(if (options.rewind) R.string.options_on else R.string.options_off),

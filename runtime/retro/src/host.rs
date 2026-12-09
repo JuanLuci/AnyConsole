@@ -264,6 +264,8 @@ static IO: Io = Io {
 };
 
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
+/// Fast forward with sound this frame: the audio is queued without waiting.
+static FAST_SOUND: AtomicBool = AtomicBool::new(false);
 /// Extra files for the next game (`ICore.addFile`), consumed by the load.
 static EXTRAS: Mutex<Vec<(String, std::fs::File)>> = Mutex::new(Vec::new());
 static THREAD: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
@@ -710,8 +712,8 @@ fn emu_loop() {
             next = Instant::now();
             continue;
         }
-        let (view, mut speed, mut rewind_on, rewinding, runahead) =
-            with_options(|o| (o.view, o.speed, o.rewind, o.rewinding, o.runahead));
+        let (view, mut speed, mut rewind_on, rewinding, runahead, fast_audio) =
+            with_options(|o| (o.view, o.speed, o.rewind, o.rewinding, o.runahead, o.fast_audio));
         // Achievements in hardcore: no rewind or slow motion.
         if crate::cheevos::hardcore() {
             rewind_on = false;
@@ -721,7 +723,11 @@ fn emu_loop() {
         // In fast forward, slow motion or rewind the sound is muted (as in
         // RetroArch): played at the right pace it would be just hiss or echo.
         let normal = speed == 1.0 && !rewinding;
-        env::FRAME_QUIET.store(!normal, Relaxed);
+        // Unless the shell asked for sound in fast forward: what fits plays
+        // (Audio::write_now), and the pace stays on the clock.
+        let fast_sound = fast_audio && speed > 1.0 && !rewinding;
+        FAST_SOUND.store(fast_sound, Relaxed);
+        env::FRAME_QUIET.store(!normal && !fast_sound, Relaxed);
         let skip = speed > 1.0 && last_shown.elapsed() < FAST_PRESENT_EVERY;
         SKIP_PRESENT.store(skip, Relaxed);
         if !skip {
@@ -914,6 +920,10 @@ fn write_audio(samples: &[i16]) {
         return;
     }
     if let Some(audio) = lock(&IO.audio).as_mut() {
+        if FAST_SOUND.load(Relaxed) {
+            audio.write_now(samples);
+            return;
+        }
         let t = Instant::now();
         audio.write(samples);
         WAIT_NS.fetch_add(u64::try_from(t.elapsed().as_nanos()).unwrap_or(0), Relaxed);

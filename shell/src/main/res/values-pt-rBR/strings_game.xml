@@ -89,6 +89,7 @@
     <string name="wii_remote_classic">Classic Controller</string>
     <string name="wii_motion">Movimento do celular (inclinar e chacoalhar)</string>
     <string name="wii_motion_not_here">Ligado (só em pé ou deitado)</string>
+    <string name="options_fast_audio">Som ao acelerar</string>
     <string name="options_rewind">Voltar no tempo</string>
     <string name="options_runahead">Run-ahead</string>
     <plurals name="options_runahead_frames">

@@ -109,8 +109,11 @@ pub struct Options {
     /// Image size and filter; apply right away.
     pub view: View,
     /// Game speed (`anyconsole.speed`): 1 normal, 2 fast forward, 0.5
-    /// slow motion. Other than 1, the sound is muted.
+    /// slow motion. Other than 1, the sound is muted (but see [`Self::fast_audio`]).
     pub speed: f32,
+    /// Sound in fast forward too (`anyconsole.fast_audio`): pieces of it, at
+    /// their own pitch. Slow motion and rewind stay silent.
+    pub fast_audio: bool,
     /// Rewind tape on (`anyconsole.rewind`): keeps the recent states.
     pub rewind: bool,
     /// Rewinding right now (`anyconsole.rewinding`, the button held down).
@@ -145,6 +148,7 @@ impl Default for Options {
             copy_rom: false,
             view: View::default(),
             speed: 1.0,
+            fast_audio: false,
             rewind: false,
             rewinding: false,
             runahead: 0,
@@ -210,6 +214,7 @@ impl Options {
                 }
             }
             "anyconsole.speed" => self.speed = parse_speed(value),
+            "anyconsole.fast_audio" => self.fast_audio = on(value),
             "anyconsole.rewind" => self.rewind = on(value),
             "anyconsole.rewinding" => self.rewinding = on(value),
             "anyconsole.runahead" => self.runahead = value.trim().parse::<u8>().unwrap_or(0).min(4),
@@ -386,6 +391,16 @@ mod tests {
         o.set("anyconsole.scale", "?");
         assert_eq!(o.view.scale, Scale::Fit);
         assert!(!o.take_updated());
+    }
+
+    #[test]
+    fn sound_in_fast_forward() {
+        let mut o = Options::default();
+        assert!(!o.fast_audio);
+        o.set("anyconsole.fast_audio", "on");
+        assert!(o.fast_audio);
+        o.set("anyconsole.fast_audio", "off");
+        assert!(!o.fast_audio);
     }
 
     #[test]

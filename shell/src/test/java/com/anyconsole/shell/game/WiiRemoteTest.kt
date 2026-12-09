@@ -55,7 +55,14 @@ class WiiRemoteTest {
         WiiAim.step(pos, 0.1f, -0.1f, 1f)
         assertVec(floatArrayOf(0.5f, 0.5f, 0f), floatArrayOf(pos[0], pos[1], 0f))
         WiiAim.step(pos, 1f, 0f, 0.1f)
-        assertTrue(pos[0] > 0.6f && pos[1] == 0.5f)
+        assertTrue(pos[0] > 0.55f && pos[1] == 0.5f)
+        // Just past the dead zone it still creeps; the same push moves as far up as across.
+        val slow = floatArrayOf(0.5f, 0.5f)
+        WiiAim.step(slow, 0.2f, 0f, 1f, aspect = 1f)
+        assertTrue(slow[0] > 0.55f && slow[0] < 0.75f)
+        val up = floatArrayOf(0.5f, 0.5f)
+        WiiAim.step(up, 0f, -0.2f, 1f, aspect = 1f)
+        assertEquals(slow[0] - 0.5f, 0.5f - up[1], 1e-5f)
         val there = pos[0]
         WiiAim.step(pos, 0f, 0f, 1f)
         assertEquals("let go, it stays", there, pos[0], 0f)
@@ -76,13 +83,18 @@ class WiiRemoteTest {
     }
 
     @Test
-    fun sidewaysGoesTurnedBackForDolphin() {
-        val m = WiiMotion()
-        assertVec(floatArrayOf(1f, 2f, 3f), m.forCore(floatArrayOf(1f, 2f, 3f)))
-        m.sideways = true
-        val f = m.forCore(floatArrayOf(1f, 2f, 3f))
-        // Dolphin's own quarter turn for the sideways remote gives the remote's axes back.
-        assertVec(floatArrayOf(1f, 2f, 3f), floatArrayOf(-f[1], f[0], f[2]))
+    fun steeringTheSidewaysPhoneTiltsTheRemotesLength() {
+        val m = WiiMotion().apply { sideways = true }
+        repeat(WiiMotion.CALIBRATION) { m.onAccel(0f, WiiMotion.GRAVITY, 0f) }
+        // Turned 30 degrees like a steering wheel (around the screen's normal):
+        // one end of the remote goes down, which is its y; x stays level.
+        val s = WiiMotion.GRAVITY * 0.5f
+        val c = WiiMotion.GRAVITY * 0.8660254f
+        m.onAccel(s, c, 0f)
+        assertVec(floatArrayOf(0f, 0.5f, 0.8660254f), m.accel)
+        // Tilting it forward and back instead moves x, not y.
+        m.onAccel(0f, c, s)
+        assertEquals(0f, m.accel[1], 1e-4f)
     }
 
     @Test

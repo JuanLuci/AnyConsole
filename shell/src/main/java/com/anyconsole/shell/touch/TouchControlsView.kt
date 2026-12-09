@@ -90,7 +90,11 @@ class TouchControlsView(context: Context) : View(context) {
             tracker.config = config()
         }
 
-    private fun config() = aim.config(dp, modes).copy(pointer = pointer)
+    // The Wii's pointer is a trackpad (Starling's virtual mouse); a light gun's still fires where touched.
+    private fun config() = aim.config(dp, modes).copy(pointer = pointer, trackpad = pointer && console == "wii")
+
+    /** Puts the point there (0 to 1), e.g. after a controller's stick moved it: the trackpad goes on from it. */
+    fun pointAt(x: Float, y: Float) = tracker.pointAt(x, y)
 
     /** Edit mode: dragging moves, the bar at the top changes the size. */
     var editing = false
@@ -294,8 +298,12 @@ class TouchControlsView(context: Context) : View(context) {
             MotionEvent.ACTION_MOVE -> for (i in 0 until event.pointerCount) {
                 tracker.move(event.getPointerId(i), event.getX(i), event.getY(i), event.eventTime)
             }
-            MotionEvent.ACTION_POINTER_UP -> tracker.up(event.getPointerId(event.actionIndex))
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> tracker.clear()
+            MotionEvent.ACTION_POINTER_UP -> tracker.up(event.getPointerId(event.actionIndex), event.eventTime)
+            MotionEvent.ACTION_UP -> {
+                tracker.up(event.getPointerId(event.actionIndex), event.eventTime)
+                tracker.clear()
+            }
+            MotionEvent.ACTION_CANCEL -> tracker.clear()
         }
         update()
         return true

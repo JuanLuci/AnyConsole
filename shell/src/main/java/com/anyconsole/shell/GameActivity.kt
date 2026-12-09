@@ -307,8 +307,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 else -> false
             }
             if (!changed) return
-            val a = wiiMotion.forCore(wiiMotion.accel)
-            val g = wiiMotion.forCore(wiiMotion.gyro)
+            val a = wiiMotion.accel
+            val g = wiiMotion.gyro
             input?.writeMotion(0, a[0], a[1], a[2], g[0], g[1], g[2])
         }
 
@@ -1156,6 +1156,13 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             onCore { it.setOption(ICore.OPTION_REWIND, on) }
         }
 
+        override fun toggleFastAudio() {
+            appSettings.fastAudio = !appSettings.fastAudio
+            options = options.copy(fastAudio = appSettings.fastAudio)
+            val on = appSettings.fastAudio.toString()
+            onCore { it.setOption(ICore.OPTION_FAST_AUDIO, on) }
+        }
+
         override fun cycleRunahead() {
             appSettings.runahead = (appSettings.runahead + 1) % (MAX_RUNAHEAD + 1)
             options = options.copy(runahead = appSettings.runahead)
@@ -1288,6 +1295,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 fpsDetail = appSettings.fpsDetail,
                 aim = aimPrefs,
                 speed = speed,
+                fastAudio = appSettings.fastAudio,
                 rumble = appSettings.rumble,
                 rewind = appSettings.rewind,
                 runahead = appSettings.runahead,
@@ -1455,6 +1463,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                     if (version >= 7) {
                         c.setOption(ICore.OPTION_REWIND, appSettings.rewind.toString())
                         c.setOption(ICore.OPTION_RUNAHEAD, appSettings.runahead.toString())
+                        c.setOption(ICore.OPTION_FAST_AUDIO, appSettings.fastAudio.toString())
                         // Achievements: the account goes before the load (the core identifies the game during it).
                         val user = cheevosAccount.user
                         val token = cheevosAccount.token
@@ -1789,9 +1798,12 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             aims[0][0] = t.px
             aims[0][1] = t.py
         }
+        // Wii, as Starling's virtual mouse: a tap on the trackpad is the remote's A
+        // at the pointer, a long still press its B.
+        val click = if (!isWii) 0 else (if (t.tap) ICore.BUTTON_A else 0) or (if (t.longTap) ICore.BUTTON_B else 0)
         input?.write(
             0,
-            bits or t.bits,
+            bits or t.bits or click,
             ((if (left) t.lx else p.lx) + tiltX).coerceIn(-1f, 1f),
             if (left) t.ly else p.ly,
             if (aim) 0f else (sx + gyroX).coerceIn(-1f, 1f),
@@ -1827,7 +1839,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 val (x, y) = rightStick(port)
                 if (!WiiAim.moving(x, y)) continue
                 moving = true
-                WiiAim.step(aims[port], x, y, dt)
+                val h = surfaceView.height
+                WiiAim.step(aims[port], x, y, dt, if (h > 0) surfaceView.width.toFloat() / h else 16f / 9f)
+                if (port == 0) touchControls.pointAt(aims[0][0], aims[0][1])
                 sendInput(port)
             }
             aimTicking = moving && !menuOpen && !isFinishing

@@ -47,6 +47,10 @@ interface ICore {
     // API_VERSION 7: game speed, "1" normal, "2" fast-forward, "0.5"
     // slow motion (0.1 to 16). Away from 1 the sound is muted.
     const String OPTION_SPEED = "anyconsole.speed";
+    // "on": fast-forward keeps the sound (pieces of it, at their own pitch)
+    // instead of muting it. Slow motion and rewind stay silent. Applies right
+    // away. An older adapter ignores it.
+    const String OPTION_FAST_AUDIO = "anyconsole.fast_audio";
     // API_VERSION 7: rewind. REWIND "on" turns on the tape (keeps the
     // recent states); REWINDING "on" while the rewind button is
     // held. A state larger than 16 MB does not go on the tape.
