@@ -38,8 +38,9 @@ class VideoEncoder(
                 setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
                 setInteger(MediaFormat.KEY_FRAME_RATE, fps)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
-                // Constant bitrate and no B-frames: a frame must be usable the moment it is decoded.
-                setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+                // No B-frames: a frame must be usable the moment it is decoded. Variable bitrate: a hard
+                // constant one starved fast 3D scenes (blocks), and a still picture needs almost nothing.
+                setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
                 setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
                 setInteger(MediaFormat.KEY_PRIORITY, 0) // Real time
                 // A still picture still produces frames, so the guest's policy keeps seeing the sequence.

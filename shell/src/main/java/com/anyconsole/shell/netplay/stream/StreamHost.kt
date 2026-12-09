@@ -171,8 +171,20 @@ class StreamHost(private val source: StreamSource, private val onState: (StreamS
     /** Sends what the queue holds, in order. A write that fails is the guest leaving. */
     private fun write(output: DataOutputStream) {
         try {
+            var lastWrite = System.nanoTime()
             while (!closed) {
-                val packet = queue.poll(200, TimeUnit.MILLISECONDS) ?: continue
+                val packet = queue.poll(200, TimeUnit.MILLISECONDS)
+                if (packet == null) {
+                    // Nothing to show or play (the host's menu is open: the game is paused and the view still):
+                    // an empty sound packet now and then, so the guest knows the host is still there.
+                    if (System.nanoTime() - lastWrite > KEEPALIVE_MS * 1_000_000) {
+                        StreamPacket.write(StreamPacket.Audio(System.nanoTime() / 1000, ByteArray(0)), output)
+                        output.flush()
+                        lastWrite = System.nanoTime()
+                    }
+                    continue
+                }
+                lastWrite = System.nanoTime()
                 StreamPacket.write(packet, output)
                 // Only flush when nothing else waits: fewer, bigger writes.
                 if (queue.isEmpty()) output.flush()
@@ -248,7 +260,14 @@ class StreamHost(private val source: StreamSource, private val onState: (StreamS
         const val STREAM_PORT = LocalAddresses.DEFAULT_PORT + 1
 
         const val FPS = 30
-        const val BITRATE = 4_000_000
+
+        /**
+         * Average, in bit/s. 4 Mbit/s was too little for a 3D game in motion (measured on a PS2 game: the
+         * picture fell apart into blocks a few frames after each keyframe); a still pixel-art game uses a
+         * tenth of whatever is allowed here.
+         */
+        const val BITRATE = 12_000_000
+        private const val KEEPALIVE_MS = 1000L
 
         /** The longest side of the picture sent. */
         const val MAX_SIDE = 1280

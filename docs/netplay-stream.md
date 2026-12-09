@@ -61,9 +61,11 @@ Guest: Settings → General → *Stream the game* → type the address → *Watc
 
 ## Not done / not measured
 
-- Not run on a device yet: latency, how many frames per second the `PixelCopy` loop really
-  sustains at a phone's full resolution, battery and heat on the host.
+- Measured on a POCO F6 Pro, host streaming to a PC over Wi-Fi (a Python viewer speaking the
+  protocol, 12 s each): Celeste on mGBA 29.7 fps, 0.65 Mbit/s; Black on LRPS2 (PS2) 29.8 fps,
+  no sequence gaps, first picture after 0.18 s. Not measured: end-to-end latency with a real
+  guest, battery and heat on the host, the guest app itself (decoder, controller, Wii).
 - While the host's menu is open the core is paused and the view stops changing: the guest sees a
   still picture.
 - One guest at a time. No password: anyone who can reach the port can watch and play.
-- No adaptive bitrate (fixed 4 Mbit/s).
+- No adaptive bitrate: variable bitrate averaging 12 Mbit/s. At 4 Mbit/s constant, a PS2 game in motion fell apart into blocks (measured on a phone); a still pixel-art game stays far below the cap. Heavy on a mobile connection.

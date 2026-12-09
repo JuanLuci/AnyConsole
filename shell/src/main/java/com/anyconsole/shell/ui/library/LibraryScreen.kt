@@ -134,7 +134,8 @@ fun LibraryScreen(
         }
     }
     val effective = selection?.takeIf { s -> rows.any { r -> r.key == s.rowKey && r.games.any { it.id == s.gameId } } }
-        ?: rows.firstOrNull()?.let { r -> Selection(r.key, r.games.first().id) }
+        // A search with no results is a row with no games: nothing to select (first() would throw).
+        ?: rows.firstOrNull { it.games.isNotEmpty() }?.let { r -> Selection(r.key, r.games.first().id) }
     val hero = effective?.let { s -> games.firstOrNull { it.id == s.gameId } }
         ?: if (query.isNotBlank()) null else games.firstOrNull()
 
