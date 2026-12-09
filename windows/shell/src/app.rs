@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use anyconsole_winhost::online::{self, Link, Mode, Online};
 use iced::futures::channel::{mpsc, oneshot};
 use iced::futures::{SinkExt, Stream};
 use iced::keyboard::key::{Code, Physical};
@@ -45,12 +46,21 @@ pub enum MenuItem {
     SaveState,
     LoadState,
     SwitchCore,
+    /// Plays with a phone or another PC (see `anyconsole_winhost::online`).
+    Online,
     Reset,
     Exit,
 }
 
-pub const MENU: [MenuItem; 6] =
-    [MenuItem::Continue, MenuItem::SaveState, MenuItem::LoadState, MenuItem::SwitchCore, MenuItem::Reset, MenuItem::Exit];
+pub const MENU: [MenuItem; 7] = [
+    MenuItem::Continue,
+    MenuItem::SaveState,
+    MenuItem::LoadState,
+    MenuItem::SwitchCore,
+    MenuItem::Online,
+    MenuItem::Reset,
+    MenuItem::Exit,
+];
 
 impl MenuItem {
     pub fn label(self) -> &'static str {
@@ -59,6 +69,7 @@ impl MenuItem {
             MenuItem::SaveState => "Salvar estado",
             MenuItem::LoadState => "Carregar estado",
             MenuItem::SwitchCore => "Trocar core",
+            MenuItem::Online => "Jogar online",
             MenuItem::Reset => "Reiniciar",
             MenuItem::Exit => "Sair do jogo",
         }
@@ -66,7 +77,7 @@ impl MenuItem {
 
     /// Items that open a row to the right (slots or cores).
     fn expands(self) -> bool {
-        matches!(self, MenuItem::SaveState | MenuItem::LoadState | MenuItem::SwitchCore)
+        matches!(self, MenuItem::SaveState | MenuItem::LoadState | MenuItem::SwitchCore | MenuItem::Online)
     }
 }
 
@@ -107,6 +118,10 @@ pub enum Target {
     Menu(MenuItem),
     StateSlot(usize),
     SwitchCore(&'static str),
+    // Online play (the game menu's "Jogar online" row)
+    NetHost,
+    NetJoin,
+    NetStop,
     // Dialogs
     DialogCore(&'static str),
     DialogPlay,
@@ -130,6 +145,8 @@ pub struct Running {
     /// Occupied slot waiting for the second A to be overwritten.
     pub confirm_slot: Option<usize>,
     pub notice: Option<String>,
+    /// Playing with another device (or waiting for one).
+    pub online: Option<Online>,
 }
 
 /// Palette editor. The controls use the current theme; only the preview uses
@@ -225,6 +242,8 @@ pub struct App {
     next_feed: u64,
     /// Cores downloading now (catalog `file`).
     pub installing: Vec<&'static str>,
+    /// What was typed in the online menu's address field.
+    pub net_addr: String,
 }
 
 #[derive(Clone)]
@@ -244,6 +263,8 @@ pub enum Message {
     FolderScanned(Option<Vec<PathBuf>>),
     EditorName(String),
     EditorHex(String),
+    /// Typing in the online menu's address field.
+    NetAddr(String),
     Hue(f32),
     Saturation(f32),
     Brightness(f32),
@@ -362,6 +383,7 @@ impl App {
             input,
             next_feed: 0,
             installing: Vec::new(),
+            net_addr: String::new(),
         };
         app.refresh_covers();
         app.selected = app.library.featured().map(|g| g.path.clone());
@@ -484,6 +506,7 @@ impl App {
                             MenuItem::SwitchCore => {
                                 row.extend(catalog::candidates(&self.cores, &r.game.path).iter().map(|c| Target::SwitchCore(c.file)))
                             }
+                            MenuItem::Online => row.extend([Target::NetHost, Target::NetJoin, Target::NetStop]),
                             _ => row.extend((0..states::SLOTS).map(Target::StateSlot)),
                         }
                     }
@@ -770,6 +793,9 @@ impl App {
             Target::Menu(m) => return self.menu_action(m, kb),
             Target::StateSlot(i) => self.slot_action(i),
             Target::SwitchCore(file) => return self.switch_core(file),
+            Target::NetHost => self.net_start(true),
+            Target::NetJoin => self.net_start(false),
+            Target::NetStop => self.net_stop(),
             Target::DialogCore(file) => {
                 if let Some(Dialog::Details(p)) = &self.dialog {
                     let p = p.clone();
@@ -1000,6 +1026,7 @@ impl App {
             slots: Vec::new(),
             confirm_slot: None,
             notice: None,
+            online: None,
         });
     }
 
@@ -1008,13 +1035,66 @@ impl App {
         self.input.paused.store(false, Ordering::Relaxed);
         if let Some(mut r) = self.running.take() {
             r.feed.stop.store(true, Ordering::Relaxed);
+            let online = r.online.take();
             if let Some(s) = r.session.take() {
                 // `quit` writes the SRAM; on a thread so the window doesn't freeze.
-                std::thread::spawn(move || s.quit());
+                // The online thread goes first: it still talks to the core.
+                std::thread::spawn(move || {
+                    if let Some(o) = online {
+                        o.stop();
+                    }
+                    s.quit();
+                });
             }
             self.selected = Some(r.game.path);
         }
         self.cursor = None;
+    }
+
+    /// "Hospedar" (listens for the other device) or "Entrar" (connects to the typed address).
+    /// The game goes back to running: the two start together once they have met.
+    fn net_start(&mut self, host: bool) {
+        let addr = self.net_addr.trim().to_string();
+        let Some(r) = &mut self.running else { return };
+        if r.online.as_ref().is_some_and(|o| !o.status().ended) {
+            r.notice = Some("Já está jogando online; pare antes de começar de novo".into());
+            return;
+        }
+        if !host && addr.is_empty() {
+            r.notice = Some("Digite o endereço do anfitrião".into());
+            return;
+        }
+        let Some(pipe) = r.session.as_ref().map(Session::pipe) else { return };
+        let game = match online::fingerprint(&r.game.path) {
+            Ok(g) => g,
+            Err(e) => {
+                r.notice = Some(format!("{}: {e}", r.game.path.display()));
+                return;
+            }
+        };
+        let mode = if host { Mode::Host { port: online::DEFAULT_PORT } } else { Mode::Join { addr } };
+        let link = Link {
+            mode,
+            game,
+            name: "PC".into(),
+            state_file: std::env::temp_dir().join("anyconsole-net-state.bin"),
+            delay: online::DEFAULT_DELAY,
+            window: online::DEFAULT_WINDOW,
+        };
+        r.online = Some(Online::start(link, pipe));
+        r.notice = None;
+        self.close_menu();
+    }
+
+    fn net_stop(&mut self) {
+        let Some(r) = &mut self.running else { return };
+        match r.online.take() {
+            Some(o) => {
+                std::thread::spawn(move || o.stop());
+                r.notice = Some("Parou de jogar online".into());
+            }
+            None => r.notice = Some("Não está jogando online".into()),
+        }
     }
 
     fn open_menu(&mut self) {
@@ -1022,7 +1102,10 @@ impl App {
         if let Some(r) = &mut self.running
             && r.menu.is_none()
         {
-            if let Some(s) = &mut r.session {
+            // Online, the game can't stop: the other side would wait for it.
+            if r.online.is_none()
+                && let Some(s) = &mut r.session
+            {
                 let _ = s.pause();
             }
             self.input.paused.store(true, Ordering::Relaxed);
@@ -1052,7 +1135,7 @@ impl App {
         match item {
             MenuItem::Continue => self.close_menu(),
             MenuItem::Exit => self.stop_game(),
-            MenuItem::SaveState | MenuItem::LoadState | MenuItem::SwitchCore => {
+            MenuItem::SaveState | MenuItem::LoadState | MenuItem::SwitchCore | MenuItem::Online => {
                 let task = self.set_cursor(Target::Menu(item));
                 // A enters the row; the mouse only opens it (the click goes straight to the slot).
                 if kb && let Some(first) = self.grid().iter().find(|r| r[0] == Target::Menu(item)).and_then(|r| r.get(1).cloned()) {
@@ -1175,7 +1258,9 @@ impl App {
         if let Some(r) = &self.running {
             if r.menu.is_some() {
                 // Inside the slots/cores row: back to the menu item.
-                if let (Some(m), Some(Target::StateSlot(_) | Target::SwitchCore(_))) = (r.expanded, &self.cursor) {
+                if let (Some(m), Some(Target::StateSlot(_) | Target::SwitchCore(_) | Target::NetHost | Target::NetJoin | Target::NetStop)) =
+                    (r.expanded, &self.cursor)
+                {
                     self.cursor = Some(Target::Menu(m));
                     return;
                 }
@@ -1304,6 +1389,10 @@ impl App {
             }
             Message::EditorName(s) => self.edit(|e| e.name = s.chars().take(32).collect()),
             Message::EditorHex(s) => self.edit(|e| e.set_hex(&s)),
+            Message::NetAddr(s) => {
+                self.net_addr = s.chars().filter(|c| !c.is_whitespace()).take(64).collect();
+                Task::none()
+            }
             Message::Hue(h) => self.edit(|e| e.set_hsv([h, e.hsv[1], e.hsv[2]])),
             Message::Saturation(v) => self.edit(|e| e.set_hsv([e.hsv[0], v, e.hsv[2]])),
             Message::Brightness(v) => self.edit(|e| e.set_hsv([e.hsv[0], e.hsv[1], v])),
@@ -1442,6 +1531,9 @@ impl App {
                 *self.input.channel.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 if let Some(mut r) = self.running.take() {
                     r.feed.stop.store(true, Ordering::Relaxed);
+                    if let Some(o) = r.online.take() {
+                        o.stop();
+                    }
                     if let Some(s) = r.session.take() {
                         s.quit();
                     }
@@ -1601,6 +1693,7 @@ pub mod testing {
             slots: Vec::new(),
             confirm_slot: None,
             notice: None,
+            online: None,
         });
         if menu {
             app.cursor = Some(Target::Menu(MenuItem::Continue));

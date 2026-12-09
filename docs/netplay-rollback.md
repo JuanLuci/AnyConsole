@@ -63,8 +63,18 @@ confirmed, or where this side could not repair a prediction. Interval: 60 frames
 
 The corehost (`winhost`) runs the same engine: `net-start`, `net-stop`, `net-push` and `net-pull` in its line
 protocol (`protocol.rs`) do what `netplayStart`, `netplayPush` and `netplayPull` do on Android, and the frame
-loop goes through `NetSession` while a session is on. There is no netplay screen in the Windows shell yet; the
-test harness plays with a phone, with `netlink.rs` speaking the same messages as `NetMessage.kt`:
+loop goes through `NetSession` while a session is on. `online.rs` (in `winhost`) is the Windows end of
+`NetLink.kt`: it speaks the same messages as `NetMessage.kt` (`netlink.rs`), keeps the connection on a thread of
+its own and carries the pad lines between the socket and the corehost. It answers a phone's Hello with the
+phone's own core name, so a PC and a phone with different builds of mGBA still agree they run "the same core".
+
+In the Windows shell: open the game menu (Esc, or Select + Start), "Jogar online". "Hospedar" listens on
+port 55435 and starts the game for both as soon as the other device connects; "Entrar" connects to the address
+typed in the field (`192.168.1.13`, or `host:port`). The game keeps running while online (the menu does not pause
+it), the corner of the picture says what is going on, and "Parar" leaves the game running alone again. The
+keyboard and the controller play as player 1 on this side.
+
+The test harness plays with a phone too, without a window:
 
 ```text
 anyconsole-headless --core mgba_libretro.dll --rom game.gba --net-join 127.0.0.1:55435 --net-game <fingerprint>

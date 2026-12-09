@@ -1,0 +1,615 @@
+// SPDX-License-Identifier: MIT
+//! Online play for a shell: plays with another AnyConsole (a phone, or another PC) over TCP,
+//! the Windows end of `NetLink.kt`. The corehost does the rollback (`net-*` commands, see
+//! [`crate::protocol`]); this side only carries the pad lines between the two and makes
+//! sure both run the same game. Runs on its own thread: [`Online::start`] returns at once
+//! and [`Online::status`] says what is going on.
+//!
+//! Who does what (same as the phone): whoever listens is player 1 and starts the game
+//! for both (its state goes to the other side); whoever connects is player 2.
+
+use std::fs::File;
+use std::io::{self, BufReader, Read, Seek, SeekFrom};
+use std::net::{Shutdown, TcpListener, TcpStream, ToSocketAddrs};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use crate::netlink::{self, Message};
+
+/// The port the phone's app uses (`LocalAddresses.DEFAULT_PORT`).
+pub const DEFAULT_PORT: u16 = 55435;
+/// Frames between pressing a button and it counting (both sides use the host's).
+pub const DEFAULT_DELAY: i32 = 2;
+/// Most frames the game may run on guesses before waiting for the other side.
+pub const DEFAULT_WINDOW: i32 = 8;
+
+/// A way to send a command to the corehost and get its reply (`ok ...`; `err ...` is an Err).
+pub trait Commands: Send + Sync + 'static {
+    fn cmd(&self, line: &str) -> Result<String, String>;
+}
+
+pub enum Mode {
+    /// Listen on this port and wait for the other side.
+    Host { port: u16 },
+    /// Connect to `host` or `host:port` (the default port when there is none).
+    Join { addr: String },
+}
+
+pub struct Link {
+    pub mode: Mode,
+    /// [`fingerprint`] of the game: the other side must have the same.
+    pub game: String,
+    /// What the other side calls this one.
+    pub name: String,
+    /// Where the starting state is exchanged with the corehost (an absolute path).
+    pub state_file: PathBuf,
+    pub delay: i32,
+    pub window: i32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Status {
+    /// What to show the user.
+    pub text: String,
+    /// Both sides are running the game together.
+    pub playing: bool,
+    /// Nothing more will happen (stopped, the other side left, or an error: `text` says which).
+    pub ended: bool,
+    /// The first frame where the two games were found to differ.
+    pub desync: Option<u32>,
+}
+
+pub struct Online {
+    stop: Arc<AtomicBool>,
+    status: Arc<Mutex<Status>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Online {
+    pub fn start(link: Link, corehost: Arc<dyn Commands>) -> Online {
+        let stop = Arc::new(AtomicBool::new(false));
+        let status = Arc::new(Mutex::new(Status { text: "Iniciando…".into(), ..Status::default() }));
+        let thread = {
+            let (stop, status) = (stop.clone(), status.clone());
+            std::thread::Builder::new()
+                .name("online".into())
+                .spawn(move || {
+                    let outcome = session(&link, &*corehost, &stop, &status);
+                    let mut s = lock(&status);
+                    s.playing = false;
+                    s.ended = true;
+                    match outcome {
+                        Ok(()) if stop.load(Ordering::Relaxed) => s.text = "Parado".into(),
+                        Ok(()) => {}
+                        Err(e) => s.text = e,
+                    }
+                })
+                .ok()
+        };
+        if thread.is_none() {
+            let mut s = lock(&status);
+            s.text = "Não consegui iniciar a conexão".into();
+            s.ended = true;
+        }
+        Online { stop, status, thread }
+    }
+
+    pub fn status(&self) -> Status {
+        lock(&self.status).clone()
+    }
+
+    /// Stops and waits for the thread (it leaves the corehost's game as it was, running alone).
+    pub fn stop(mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+impl Drop for Online {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+fn say(status: &Mutex<Status>, text: String) {
+    lock(status).text = text;
+}
+
+fn connect(addr: &str) -> Result<TcpStream, String> {
+    let addr = addr.trim();
+    let full = if addr.contains(':') { addr.to_string() } else { format!("{addr}:{DEFAULT_PORT}") };
+    let found = full.to_socket_addrs().map_err(|e| format!("{full}: {e}"))?;
+    let mut last = format!("{full}: endereço inválido");
+    for a in found {
+        match TcpStream::connect_timeout(&a, Duration::from_secs(5)) {
+            Ok(s) => return Ok(s),
+            Err(e) => last = format!("{a}: {e}"),
+        }
+    }
+    Err(last)
+}
+
+/// The connection and everything that happens on it. `Ok` when stopped or the other side left.
+fn session(link: &Link, corehost: &dyn Commands, stop: &AtomicBool, status: &Mutex<Status>) -> Result<(), String> {
+    let stream = match &link.mode {
+        Mode::Host { port } => {
+            let listener = TcpListener::bind(("0.0.0.0", *port)).map_err(|e| format!("Porta {port}: {e}"))?;
+            listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+            say(status, format!("Esperando o outro aparelho na porta {port}…"));
+            loop {
+                if stop.load(Ordering::Relaxed) {
+                    return Ok(());
+                }
+                match listener.accept() {
+                    Ok((s, _)) => break s,
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(50)),
+                    Err(e) => return Err(e.to_string()),
+                }
+            }
+        }
+        Mode::Join { addr } => {
+            say(status, format!("Conectando em {}…", addr.trim()));
+            connect(addr)?
+        }
+    };
+    // A socket accepted from a non-blocking listener can come non-blocking too.
+    stream.set_nonblocking(false).map_err(|e| e.to_string())?;
+    stream.set_nodelay(true).map_err(|e| e.to_string())?;
+    let mut writer = stream.try_clone().map_err(|e| e.to_string())?;
+    let closer = stream.try_clone().map_err(|e| e.to_string())?;
+    let (tx, rx) = mpsc::channel::<Result<Message, String>>();
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(stream);
+        loop {
+            let m = netlink::read(&mut reader).map_err(|e| e.to_string());
+            let failed = m.is_err();
+            if tx.send(m).is_err() || failed {
+                break;
+            }
+        }
+    });
+
+    let mut playing = false;
+    let outcome = handshake(link, &mut writer, &rx, stop, status)
+        .and_then(|peer| play(link, corehost, stop, status, &mut writer, &rx, &peer, &mut playing));
+    if playing {
+        let _ = corehost.cmd("net-stop");
+    }
+    let _ = netlink::write(&mut writer, &Message::End);
+    let _ = closer.shutdown(Shutdown::Both);
+    outcome
+}
+
+/// Trades the introductions. A phone speaks first, so this side answers with the same core
+/// (the two run different builds of one core; the phone's name for it is the one that counts).
+/// Returns the other side's name, or `""` if stopped meanwhile.
+fn handshake(
+    link: &Link,
+    writer: &mut TcpStream,
+    rx: &mpsc::Receiver<Result<Message, String>>,
+    stop: &AtomicBool,
+    status: &Mutex<Status>,
+) -> Result<String, String> {
+    say(status, "Conectado; se apresentando…".into());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let hello = loop {
+        if stop.load(Ordering::Relaxed) {
+            return Ok(String::new());
+        }
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(Ok(m @ Message::Hello { .. })) => break m,
+            Ok(Ok(other)) => return Err(format!("Esperava o Hello do outro lado, veio {other:?}")),
+            Ok(Err(e)) => return Err(format!("O outro lado fechou: {e}")),
+            Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < deadline => {}
+            Err(mpsc::RecvTimeoutError::Timeout) => return Err("O outro lado não se apresentou em 10 s".into()),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err("A conexão caiu".into()),
+        }
+    };
+    let Message::Hello { protocol, core, game, name } = hello else { unreachable!() };
+    if protocol != netlink::PROTOCOL {
+        return Err(format!("O outro lado usa o protocolo {protocol}, este usa {}", netlink::PROTOCOL));
+    }
+    netlink::write(writer, &Message::Hello { protocol: netlink::PROTOCOL, core, game: link.game.clone(), name: link.name.clone() })
+        .map_err(|e| format!("Conexão: {e}"))?;
+    if game != link.game {
+        return Err(format!("{name} abriu outro jogo (ou outra versão da ROM)"));
+    }
+    Ok(name)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn play(
+    link: &Link,
+    corehost: &dyn Commands,
+    stop: &AtomicBool,
+    status: &Mutex<Status>,
+    writer: &mut TcpStream,
+    rx: &mpsc::Receiver<Result<Message, String>>,
+    peer: &str,
+    playing: &mut bool,
+) -> Result<(), String> {
+    let send = |w: &mut TcpStream, m: &Message| netlink::write(w, m).map_err(|e| format!("A conexão caiu: {e}"));
+    let start = Instant::now();
+    let mut rtt: Option<i64> = None;
+    let mut desync: Option<u32> = None;
+    let mut pings = 0i32;
+    let mut next_ping = Instant::now();
+    let mut next_status = Instant::now();
+    let mut started = false;
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        // What came from the other side.
+        loop {
+            match rx.try_recv() {
+                Ok(Ok(Message::Ping { n, t })) => send(writer, &Message::Pong { n, t })?,
+                Ok(Ok(Message::Pong { t, .. })) => rtt = Some(((start.elapsed().as_nanos() as i64 - t) / 1_000_000).max(0)),
+                Ok(Ok(Message::Hello { .. })) => {}
+                Ok(Ok(Message::Begin { players, input_delay, window, state })) => {
+                    if *playing {
+                        continue;
+                    }
+                    std::fs::write(&link.state_file, &state).map_err(|e| format!("{}: {e}", link.state_file.display()))?;
+                    corehost
+                        .cmd(&format!("net-start {players} 1 {input_delay} {window} guest {}", link.state_file.display()))
+                        .map_err(|e| format!("Não consegui entrar no jogo: {e}"))?;
+                    *playing = true;
+                }
+                Ok(Ok(Message::Lines(text))) => {
+                    if *playing {
+                        corehost.cmd(&format!("net-push {}", text.trim_end().replace('\n', ";")))?;
+                    }
+                }
+                Ok(Ok(Message::End)) => {
+                    if *playing {
+                        corehost.cmd("net-stop")?;
+                        *playing = false;
+                    }
+                    say(status, format!("{peer} parou de jogar"));
+                    return Ok(());
+                }
+                Ok(Err(e)) => return Err(format!("A conexão caiu: {e}")),
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => return Err("A conexão caiu".into()),
+            }
+        }
+
+        // The listening side starts the game for both once the other one has introduced itself.
+        if matches!(link.mode, Mode::Host { .. }) && !*playing && !started {
+            started = true;
+            corehost
+                .cmd(&format!("net-start 2 0 {} {} host {}", link.delay, link.window, link.state_file.display()))
+                .map_err(|e| format!("Não consegui começar: {e}"))?;
+            let state = std::fs::read(&link.state_file).map_err(|e| format!("{}: {e}", link.state_file.display()))?;
+            *playing = true;
+            send(writer, &Message::Begin { players: 2, input_delay: link.delay, window: link.window, state })?;
+        }
+
+        // Pads the core produced, to the other side. `D <frame>`: the games stopped matching.
+        if *playing {
+            let reply = corehost.cmd("net-pull")?;
+            let text = reply.strip_prefix("ok").unwrap_or("").trim();
+            let mut wire = String::new();
+            for line in text.split(';').filter(|l| !l.is_empty()) {
+                if let Some(frame) = line.strip_prefix("D ") {
+                    if desync.is_none() {
+                        desync = Some(frame.trim().parse().unwrap_or(0));
+                        lock(status).desync = desync;
+                    }
+                } else {
+                    wire.push_str(line);
+                    wire.push('\n');
+                }
+            }
+            if !wire.is_empty() {
+                send(writer, &Message::Lines(wire))?;
+            }
+        }
+
+        if Instant::now() >= next_ping {
+            next_ping += Duration::from_secs(1);
+            pings += 1;
+            send(writer, &Message::Ping { n: pings, t: start.elapsed().as_nanos() as i64 })?;
+        }
+        if Instant::now() >= next_status {
+            next_status += Duration::from_millis(500);
+            let mut s = lock(status);
+            s.playing = *playing;
+            s.text = if *playing {
+                let ping = rtt.map_or(String::new(), |ms| format!(" · ping {ms} ms"));
+                match desync {
+                    Some(f) => format!("Jogando com {peer}{ping} · os jogos se separaram no quadro {f}; pare e comece de novo"),
+                    None => format!("Jogando com {peer}{ping}"),
+                }
+            } else {
+                format!("Conectado a {peer}; esperando o jogo começar…")
+            };
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// SHA-256, for [`fingerprint`] (the phone's app computes the same).
+pub struct Sha256 {
+    h: [u32; 8],
+    block: [u8; 64],
+    filled: usize,
+    total: u64,
+}
+
+const K: [u32; 64] = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, //
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, //
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, //
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, //
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, //
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, //
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, //
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
+
+impl Default for Sha256 {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Sha256 {
+    pub fn new() -> Self {
+        Sha256 {
+            h: [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19],
+            block: [0; 64],
+            filled: 0,
+            total: 0,
+        }
+    }
+
+    pub fn update(&mut self, mut data: &[u8]) {
+        self.total += data.len() as u64;
+        while !data.is_empty() {
+            let take = (64 - self.filled).min(data.len());
+            self.block[self.filled..self.filled + take].copy_from_slice(&data[..take]);
+            self.filled += take;
+            data = &data[take..];
+            if self.filled == 64 {
+                let block = self.block;
+                self.compress(&block);
+                self.filled = 0;
+            }
+        }
+    }
+
+    pub fn finish(mut self) -> [u8; 32] {
+        let bits = self.total * 8;
+        let mut pad = vec![0x80u8];
+        // Room for the 8 length bytes at the end of a block.
+        let zeros = (119 - self.filled % 64) % 64;
+        pad.extend(std::iter::repeat_n(0u8, zeros));
+        pad.extend_from_slice(&bits.to_be_bytes());
+        self.update(&pad);
+        debug_assert_eq!(self.filled, 0);
+        let mut out = [0u8; 32];
+        for (chunk, word) in out.chunks_exact_mut(4).zip(self.h) {
+            chunk.copy_from_slice(&word.to_be_bytes());
+        }
+        out
+    }
+
+    fn compress(&mut self, block: &[u8; 64]) {
+        let mut w = [0u32; 64];
+        for (i, c) in block.chunks_exact(4).enumerate() {
+            w[i] = u32::from_be_bytes([c[0], c[1], c[2], c[3]]);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = self.h;
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ (!e & g);
+            let t1 = h.wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            h = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(t1);
+            d = c;
+            c = b;
+            b = a;
+            a = t1.wrapping_add(t2);
+        }
+        for (slot, v) in self.h.iter_mut().zip([a, b, c, d, e, f, g, h]) {
+            *slot = slot.wrapping_add(v);
+        }
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Which game this is, as the phone's app computes it: SHA-256 of the size (as text) followed by
+/// the first and the last MiB of the file. Both sides must have the same ROM.
+pub fn fingerprint(path: &Path) -> io::Result<String> {
+    const EDGE: u64 = 1 << 20;
+    let mut file = File::open(path)?;
+    let size = file.metadata()?.len();
+    let mut sha = Sha256::new();
+    sha.update(size.to_string().as_bytes());
+    let mut head = vec![0u8; size.min(EDGE) as usize];
+    file.read_exact(&mut head)?;
+    sha.update(&head);
+    if size > EDGE {
+        let tail_len = (size - EDGE).min(EDGE);
+        file.seek(SeekFrom::Start(size - tail_len))?;
+        let mut tail = vec![0u8; tail_len as usize];
+        file.read_exact(&mut tail)?;
+        sha.update(&tail);
+    }
+    Ok(hex(&sha.finish()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sha_hex(data: &[u8]) -> String {
+        let mut s = Sha256::new();
+        s.update(data);
+        hex(&s.finish())
+    }
+
+    #[test]
+    fn sha256_known_vectors() {
+        assert_eq!(sha_hex(b""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        assert_eq!(sha_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(
+            sha_hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+        );
+        // 55, 56 and 64 bytes: the padding changes how many blocks it needs.
+        assert_eq!(sha_hex(&[b'a'; 55]), "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318");
+        assert_eq!(sha_hex(&[b'a'; 56]), "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a");
+        assert_eq!(sha_hex(&[b'a'; 64]), "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb");
+    }
+
+    #[test]
+    fn sha256_in_pieces_equals_in_one() {
+        let data: Vec<u8> = (0..1000u32).map(|i| (i * 31 % 251) as u8).collect();
+        let mut s = Sha256::new();
+        for chunk in data.chunks(77) {
+            s.update(chunk);
+        }
+        assert_eq!(hex(&s.finish()), sha_hex(&data));
+    }
+
+    /// Values computed with the phone's recipe (see `docs/netplay-rollback.md`) in Python.
+    #[test]
+    fn fingerprint_matches_the_phone() {
+        let dir = std::env::temp_dir().join(format!("anyconsole-fp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cases = [
+            (100usize, "8261b01e0ea8d0f698de9b510114440779c9bd9964c8eec26ed2fffdaddad694"),
+            (3 << 19, "3e78001ca8ab2eaa5f6b1c0bb29cd73d43b36801bc723613140c799b008cea37"),
+            ((3 << 20) + 5, "2363e0befb841d82cc6229d7cc92700960eaa4b02824ad70c0262aa054b8ecfc"),
+        ];
+        for (n, want) in cases {
+            let data: Vec<u8> = (0..n).map(|i| ((i * 7 + i / 251) & 255) as u8).collect();
+            let path = dir.join(format!("rom{n}.bin"));
+            std::fs::write(&path, &data).unwrap();
+            assert_eq!(fingerprint(&path).unwrap(), want, "{n} bytes");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[derive(Default)]
+    struct Fake {
+        log: Mutex<Vec<String>>,
+        state_file: PathBuf,
+    }
+
+    impl Commands for Fake {
+        fn cmd(&self, line: &str) -> Result<String, String> {
+            lock(&self.log).push(line.to_string());
+            if line.starts_with("net-start") && line.contains(" host ") {
+                std::fs::write(&self.state_file, [1u8, 2, 3]).map_err(|e| e.to_string())?;
+            }
+            Ok("ok".into())
+        }
+    }
+
+    fn wait(what: &str, mut ok: impl FnMut() -> bool) {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !ok() {
+            assert!(Instant::now() < end, "tempo esgotado: {what}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Hosting with a hand-made "phone" on the other end of the socket.
+    #[test]
+    fn hosts_a_phone() {
+        let port = {
+            let l = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            l.local_addr().unwrap().port()
+        };
+        let dir = std::env::temp_dir().join(format!("anyconsole-online-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let state_file = dir.join("state.bin");
+        let fake = Arc::new(Fake { log: Mutex::default(), state_file: state_file.clone() });
+        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file, delay: 2, window: 8 };
+        let online = Online::start(link, fake.clone());
+
+        let mut phone = loop {
+            match TcpStream::connect(("127.0.0.1", port)) {
+                Ok(s) => break s,
+                Err(_) => std::thread::sleep(Duration::from_millis(20)),
+            }
+        };
+        phone.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        netlink::write(&mut phone, &Message::Hello { protocol: netlink::PROTOCOL, core: "core@1".into(), game: "G".into(), name: "Phone".into() }).unwrap();
+        let mut reader = BufReader::new(phone.try_clone().unwrap());
+        match netlink::read(&mut reader).unwrap() {
+            Message::Hello { core, game, name, .. } => assert_eq!((core.as_str(), game.as_str(), name.as_str()), ("core@1", "G", "PC")),
+            other => panic!("esperava o Hello, veio {other:?}"),
+        }
+        loop {
+            match netlink::read(&mut reader).unwrap() {
+                Message::Begin { players, input_delay, window, state } => {
+                    assert_eq!((players, input_delay, window, state), (2, 2, 8, vec![1, 2, 3]));
+                    break;
+                }
+                Message::Ping { .. } => {}
+                other => panic!("esperava o Begin, veio {other:?}"),
+            }
+        }
+        netlink::write(&mut phone, &Message::Lines("I 1 5 0 0 0 0 0 0\nC 60 abc\n".into())).unwrap();
+        wait("net-push", || lock(&fake.log).iter().any(|l| l == "net-push I 1 5 0 0 0 0 0 0;C 60 abc"));
+        assert!(lock(&fake.log).iter().any(|l| l.starts_with("net-start 2 0 2 8 host ")));
+        assert!(online.status().playing || !online.status().ended);
+
+        netlink::write(&mut phone, &Message::End).unwrap();
+        wait("fim", || online.status().ended);
+        assert!(online.status().text.contains("Phone"), "{:?}", online.status());
+        assert!(lock(&fake.log).iter().any(|l| l == "net-stop"));
+        online.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn refuses_another_game() {
+        let port = {
+            let l = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            l.local_addr().unwrap().port()
+        };
+        let fake = Arc::new(Fake::default());
+        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: 2, window: 8 };
+        let online = Online::start(link, fake.clone());
+        let mut phone = loop {
+            match TcpStream::connect(("127.0.0.1", port)) {
+                Ok(s) => break s,
+                Err(_) => std::thread::sleep(Duration::from_millis(20)),
+            }
+        };
+        netlink::write(&mut phone, &Message::Hello { protocol: netlink::PROTOCOL, core: "c".into(), game: "OTHER".into(), name: "Phone".into() }).unwrap();
+        wait("recusa", || online.status().ended);
+        assert!(online.status().text.contains("outro jogo"), "{:?}", online.status());
+        assert!(lock(&fake.log).is_empty(), "nada de começar o jogo: {:?}", lock(&fake.log));
+        online.stop();
+    }
+}
