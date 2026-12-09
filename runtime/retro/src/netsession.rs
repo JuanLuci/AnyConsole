@@ -12,10 +12,16 @@
 //! `I` and `C` lines go to the other device as they are and come back through
 //! `ICore.netplayPush` there; `D` is only for the shell (to tell the user).
 
+use std::time::{Duration, Instant};
+
 use crate::netplay::{AXES, AdvanceResult, Emulator, PadInput, Rollback};
+
+/// How often [`NetSession::report_due`] has something to say.
+const REPORT_EVERY: Duration = Duration::from_secs(2);
 
 pub struct NetSession {
     engine: Rollback,
+    report_at: Instant,
     local: usize,
     out: Vec<String>,
     desync_told: bool,
@@ -45,6 +51,7 @@ impl NetSession {
     pub fn new(players: usize, local: usize, input_delay: u32, window: u32) -> Self {
         NetSession {
             engine: Rollback::new(players, local, input_delay, window),
+            report_at: Instant::now() + REPORT_EVERY,
             local,
             out: Vec::new(),
             desync_told: false,
@@ -89,6 +96,27 @@ impl NetSession {
             text.push('\n');
         }
         text
+    }
+
+    /// Every couple of seconds: a line for the log with the counters since the last one
+    /// (frames, waits, rollbacks and the longest hitch), to find where a slow game loses its time.
+    pub fn report_due(&mut self) -> Option<String> {
+        if Instant::now() < self.report_at {
+            return None;
+        }
+        self.report_at = Instant::now() + REPORT_EVERY;
+        let s = self.engine.take_stats();
+        Some(format!(
+            "net: {} quadros, {} esperas, {} rollbacks ({} quadros refeitos, no máx. {}), quadro mais lento {:.1} ms, maior intervalo {:.1} ms, {} travadas >50 ms",
+            s.frames,
+            s.stalls,
+            s.rollbacks,
+            s.replayed,
+            s.deepest,
+            s.slowest_us as f64 / 1000.0,
+            s.longest_gap_us as f64 / 1000.0,
+            s.hitches
+        ))
     }
 
     /// One frame: takes this side's pad, then runs the engine on `emu`.

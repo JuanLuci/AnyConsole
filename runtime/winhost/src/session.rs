@@ -526,7 +526,16 @@ fn net_frame(s: &Session) -> bool {
             net.local_pad = to_input(channel.last());
         }
     }
-    matches!(net.step(&mut NetEmu { s }), AdvanceResult::Advanced(_))
+    let advanced = matches!(net.step(&mut NetEmu { s }), AdvanceResult::Advanced(_));
+    if let Some(line) = net.report_due() {
+        log(&line);
+        // The shell doesn't keep the core's log: this one stays on disk for whoever hunts a slow game.
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("anyconsole-net.log")) {
+            use std::io::Write;
+            let _ = writeln!(f, "{line}");
+        }
+    }
+    advanced
 }
 
 /// End of the process: stops emulation, writes the SRAM and unloads the game.

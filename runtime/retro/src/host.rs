@@ -797,7 +797,11 @@ fn net_frame(s: &Session) -> bool {
             net.local_pad = (*channel.last()).into_input();
         }
     }
-    matches!(net.step(&mut NetEmu { s }), AdvanceResult::Advanced(_))
+    let advanced = matches!(net.step(&mut NetEmu { s }), AdvanceResult::Advanced(_));
+    if let Some(line) = net.report_due() {
+        log(LOG_INFO, &line);
+    }
+    advanced
 }
 
 pub fn load_state(state: &[u8]) -> bool {

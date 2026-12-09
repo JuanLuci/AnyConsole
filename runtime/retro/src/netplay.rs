@@ -9,6 +9,7 @@
 //! per frame. See `docs/netplay-rollback.md` for how to wire it in.
 
 use std::collections::VecDeque;
+use std::time::Instant;
 
 /// Axes of one pad, the same as the shared input channel's.
 pub const AXES: usize = anyconsole_ipc::AXES;
@@ -78,6 +79,26 @@ pub fn fnv1a(data: &[u8]) -> u64 {
 
 const CHECKSUM_KEEP: usize = 64;
 
+/// What happened since the last [`Rollback::take_stats`], to find out where a slow game loses
+/// its time: waiting for the other side, replaying, or the frames themselves.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Stats {
+    pub frames: u32,
+    /// Calls that ran nothing (the other side was too far behind).
+    pub stalls: u32,
+    /// Frames that began by going back (a prediction was wrong).
+    pub rollbacks: u32,
+    /// Frames replayed by those rollbacks, in all.
+    pub replayed: u32,
+    pub deepest: u32,
+    /// Longest `advance` call that ran a frame (replays included), in microseconds.
+    pub slowest_us: u64,
+    /// Longest time between two frames that ran, in microseconds: what a player feels as a hitch.
+    pub longest_gap_us: u64,
+    /// Gaps between frames over 50 ms.
+    pub hitches: u32,
+}
+
 pub struct Rollback {
     players: usize,
     local_player: usize,
@@ -102,6 +123,8 @@ pub struct Rollback {
     /// The other side's, for frames this side hasn't confirmed yet.
     pending_remote: VecDeque<(u32, u64)>,
     desync: Option<u32>,
+    stats: Stats,
+    last_frame_at: Option<Instant>,
 }
 
 impl Rollback {
@@ -143,7 +166,14 @@ impl Rollback {
             history: VecDeque::new(),
             pending_remote: VecDeque::new(),
             desync: None,
+            stats: Stats::default(),
+            last_frame_at: None,
         }
+    }
+
+    /// The counters since the last call (and starts them again).
+    pub fn take_stats(&mut self) -> Stats {
+        std::mem::take(&mut self.stats)
     }
 
     /// Every `interval` frames a confirmed state's fingerprint is produced (60 by default).
@@ -219,13 +249,16 @@ impl Rollback {
             }
             let first_unknown = self.last_confirmed[p].map_or(0, |c| c + 1);
             if current >= first_unknown + self.max_window {
+                self.stats.stalls += 1;
                 return AdvanceResult::Stall;
             }
         }
         let local = self.inputs[self.local_player][current as usize & self.ring_mask];
         if local.frame != current || !local.confirmed {
+            self.stats.stalls += 1;
             return AdvanceResult::Stall;
         }
+        let began = Instant::now();
 
         let mut resimulated = 0;
         let mut saved_current = false;
@@ -257,6 +290,24 @@ impl Rollback {
         emu.advance(&inputs);
         self.current_frame += 1;
         self.update_checksums();
+
+        let done = Instant::now();
+        self.stats.frames += 1;
+        if resimulated > 0 {
+            self.stats.rollbacks += 1;
+            self.stats.replayed += resimulated;
+            self.stats.deepest = self.stats.deepest.max(resimulated);
+        }
+        let micros = |d: std::time::Duration| u64::try_from(d.as_micros()).unwrap_or(u64::MAX);
+        self.stats.slowest_us = self.stats.slowest_us.max(micros(done - began));
+        if let Some(prev) = self.last_frame_at {
+            let gap = micros(done - prev);
+            self.stats.longest_gap_us = self.stats.longest_gap_us.max(gap);
+            if gap > 50_000 {
+                self.stats.hitches += 1;
+            }
+        }
+        self.last_frame_at = Some(done);
         AdvanceResult::Advanced(resimulated)
     }
 
