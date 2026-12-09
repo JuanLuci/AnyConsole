@@ -1,25 +1,51 @@
-# Netplay Rollback Engine
+# Rollback netplay engine
 
-## Overview
-The rollback engine (`runtime/retro/src/netplay.rs`) enables lag-less multiplayer over the network. It maintains a circular buffer of states and inputs for each player. When a remote input arrives for a past frame and differs from the predicted input (which assumes the last known input is held), the engine restores the state at that past frame and silently re-simulates up to the current frame.
+`runtime/retro/src/netplay.rs` is the core of online play for the light consoles (up to the PS1 / N64 /
+Saturn generation, plus arcade). It knows nothing about libretro or the network. The game runs ahead on
+*predicted* pads for the other players (their last pad held); when the real pad arrives and differs, the
+engine loads the saved state of that frame and re-simulates up to the present, silently. Nobody waits
+for the network unless the other side is more than `max_window` frames behind.
 
-## Integrating with `host.rs`
-To use this in the host:
+## The contract
 
-1. **Initialization**: Create a `Rollback` instance configured with the number of players, local player index, input delay, and max window size. The host receives the initial saved state from the host player.
-2. **Input Loop**: Instead of immediately simulating the frame:
-   - Poll local inputs and pass them via `rollback.add_local_input(pad_state)`. The returned frame number is the frame where this input will actually be applied (taking input delay into account).
-   - Feed remote inputs arriving from the Kotlin shell via `rollback.add_remote_input(player, frame, pad_state)`.
-3. **Advancing Frame**: Call `rollback.advance(&mut emu)`.
-   - If it returns `AdvanceResult::Stall`, the remote player is lagging beyond the max rollback window. The host should skip audio/video presentation and wait (do not advance the emulator).
-   - If it returns `AdvanceResult::Advanced(n)`, `n` frames were re-simulated (with `FRAME_QUIET`). The last frame simulated is the current real frame and should be presented with video and audio.
-4. **Quiet Flag / Re-simulation**: The `Emulator` trait has a `set_quiet` method. In `host.rs`, map this to toggle `FRAME_QUIET` for `run_ahead` scenarios so that re-simulated frames do not produce audio or video artifacts.
-5. **Desync Detection**: Check `rollback.local_checksums()` to send local state hashes to peers. Receive remote hashes via `rollback.remote_checksum()`. If `rollback.desync()` returns `Some(frame)`, alert the players or trigger a resync.
+- `Rollback::new(players, local_player, input_delay, max_window)`: 2 to 4 players. **Both sides must use
+  the same `input_delay`** (frames between pressing a button and it counting; 0 to 8) and the same
+  `max_window` (8 is a good start).
+- Each frame, the host does, in order:
+  1. `add_remote_input(player, frame, pad)` for every pad that arrived. **In order per player, without
+     gaps** (TCP, or UDP with sequence numbers and resend).
+  2. `add_local_input(pad)`. It returns `Some(frame)`: send `(frame, pad)` to the other side. `None` means
+     this frame already had its pad (the call is a repeat after a `Stall`): don't send again.
+  3. `advance(&mut emulator)`.
+- `AdvanceResult::Stall`: nothing ran, the game just waits and the host tries again next tick (the
+  pad of step 2 is kept). `Advanced(n)`: one frame ran and is shown; `n` earlier frames were
+  re-simulated first (quietly, via `Emulator::set_quiet(true)`).
+- With `input_delay > 0` nobody sends frames `0..input_delay`: they are empty pads on every side.
 
-## Performance
-The cost of `save()` and `load()` per frame is critical, as a rollback window of 8 frames may require up to 8 back-to-back load/advance cycles. State payloads should be minimized and memory copying should be optimized.
+## Desync detection
 
-## What's missing / Next steps
-- **Host implementation**: Map the `Emulator` trait to the actual libretro core in `host.rs`.
-- **Network layer integration**: The Kotlin shell must bridge remote UDP packets (inputs, checksums) to the IPC channels for the Rust runtime.
-- **Resync mechanism**: Logic to recover from a desync event (e.g., pausing the game, fetching a full state payload from the host).
+`local_checksums()` returns, once each, `(frame, hash)` of states that can no longer change (every pad
+before them is real). Send them to the other side and feed what it sends to `remote_checksum(frame,
+hash)`. `desync()` returns the first frame where they disagree, or where a pad contradicted one already
+confirmed, or where this side could not repair a prediction. Interval: 60 frames by default
+(`with_checksum_interval`).
+
+## Wiring it into `host.rs` (next step)
+
+1. Implement `Emulator` over the libretro core: `save`/`load` are `serialize_into` and `retro_unserialize`
+   (see `host.rs`, the run-ahead code), `advance` is one `retro_run` with the pads written for all ports,
+   `set_quiet` maps to `env::FRAME_QUIET` (the same flag run-ahead uses; also mute audio).
+2. The shell (Kotlin) owns the socket, as in `shell/.../netplay/NetLink.kt` (cores have no internet
+   permission). Local pads go to the host through the existing input channel; remote pads and
+   checksums come back through a small new shared-memory channel with frame numbers.
+3. The game must start from the same state on both sides: the host sends its save state when the guest
+   joins (after the core and game check `NetLink` already does).
+4. A core is only fit if `serialize_size` is small and `retro_serialize` is fast: the engine saves one
+   state per frame and loads/replays up to `max_window` states on a wrong guess. Measure per core
+   (a PS1 state is ~3 MB: fine; a Dolphin or PS2 state is not, those use streaming).
+
+## Not done
+
+- The `Emulator` over the real core, the channel for remote pads, the initial state transfer.
+- What to do on `desync()`: pause and resend the host's state.
+- Spectators and more than one remote peer on separate sockets (the engine itself handles 2 to 4 players).
