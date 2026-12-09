@@ -270,6 +270,21 @@ abstract class LibretroCoreService : Service() {
             return RetroNative.netplayPull()
         }
 
+        override fun streamAudioStart(): Int {
+            caller.enforce()
+            return RetroNative.streamAudioStart()
+        }
+
+        override fun streamAudioPull(): ByteArray {
+            caller.enforce()
+            return RetroNative.streamAudioPull()
+        }
+
+        override fun streamAudioStop() {
+            caller.enforce()
+            RetroNative.streamAudioStop()
+        }
+
         override fun addFile(name: String?, file: ParcelFileDescriptor?) {
             caller.enforce()
             requireNotNull(file) { "arquivo ausente" }

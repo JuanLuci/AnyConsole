@@ -160,6 +160,21 @@ class TestPatternService : Service() {
             caller.enforce()
             return ""
         }
+
+        // No sound to stream.
+        override fun streamAudioStart(): Int {
+            caller.enforce()
+            return 0
+        }
+
+        override fun streamAudioPull(): ByteArray {
+            caller.enforce()
+            return ByteArray(0)
+        }
+
+        override fun streamAudioStop() {
+            caller.enforce()
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder = binder

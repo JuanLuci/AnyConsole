@@ -39,6 +39,13 @@ class GuestInput(
         lastPacketActive = false
     }
 
+    /** The guest is gone: a neutral pad for the port it had (so nothing stays held down), then forgets it. */
+    fun release(): StreamPacket.Input? {
+        val port = assignedPort ?: return null
+        disconnect()
+        return StreamPacket.Input(port, 0, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0)
+    }
+
     private fun assignPort(preferredPort: Int): Int? {
         val inUse = hostPortsInUse()
         if (preferredPort in 0 until maxPorts && !inUse.contains(preferredPort)) {

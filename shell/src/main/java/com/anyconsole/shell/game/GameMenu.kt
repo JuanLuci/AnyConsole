@@ -40,6 +40,7 @@ import com.anyconsole.shell.cheevos.Cheevos
 import com.anyconsole.shell.netplay.LocalAddresses
 import com.anyconsole.shell.netplay.Mismatch
 import com.anyconsole.shell.netplay.NetState
+import com.anyconsole.shell.netplay.stream.StreamState
 import com.anyconsole.shell.settings.GameView
 import com.anyconsole.shell.settings.alignLabel
 import com.anyconsole.shell.settings.aspectLabel
@@ -113,6 +114,9 @@ interface GameMenuActions {
     fun playNetplay()
     /** Stops playing together; the connection stays. */
     fun stopNetplayGame()
+    /** Streaming mode: this device keeps running the game and a guest watches it and plays as another player. */
+    fun startStream()
+    fun stopStream()
     fun cycleRunahead()
     /** Undoes the last save or load. */
     fun undo()
@@ -158,6 +162,10 @@ data class NetplayState(
     val last: String = "",
     val host: Boolean = false,
     val canPlay: Boolean = false,
+    /** Streaming mode (heavy consoles): independent of the connection above. */
+    val stream: StreamState = StreamState.Idle,
+    /** Whether this device can stream (the game has a picture to copy, and the core a sound tap). */
+    val canStream: Boolean = false,
 )
 
 /** Combo buttons of the on-screen controller: the existing ones and the console's buttons to build one. */
@@ -601,6 +609,7 @@ private fun NetplayPage(netplay: NetplayState, actions: GameMenuActions, first: 
     Text(stringResource(R.string.menu_netplay), style = AcTheme.type.title, color = c.text)
     AcButton(stringResource(R.string.menu_back), onClick = actions::back, style = AcButtonStyle.Primary, focusRequester = first)
     Text(stringResource(R.string.netplay_hint), style = AcTheme.type.label, color = c.textSecondary)
+    StreamSection(netplay, actions)
     val s = netplay.state
     val status = when (s) {
         NetState.Idle -> null
@@ -660,6 +669,40 @@ private fun NetplayPage(netplay: NetplayState, actions: GameMenuActions, first: 
         onClick = { actions.joinNetplay(target) },
         enabled = LocalAddresses.parseTarget(target) != null,
     )
+}
+
+/** Streaming mode, for consoles too heavy to run on both devices: the guest only watches and sends its pad. */
+@Composable
+private fun StreamSection(netplay: NetplayState, actions: GameMenuActions) {
+    val c = AcTheme.colors
+    if (!netplay.canStream) return
+    Text(stringResource(R.string.stream_section), style = AcTheme.type.body, color = c.text)
+    Text(stringResource(R.string.stream_host_hint), style = AcTheme.type.label, color = c.textSecondary)
+    when (val s = netplay.stream) {
+        StreamState.Idle, StreamState.Closed -> {
+            if (s == StreamState.Closed) Text(stringResource(R.string.stream_ended), color = c.text)
+            AcButton(stringResource(R.string.stream_start), onClick = actions::startStream)
+        }
+        is StreamState.Failed -> {
+            Text(stringResource(R.string.stream_failed, s.message), color = c.text)
+            AcButton(stringResource(R.string.stream_start), onClick = actions::startStream)
+        }
+        is StreamState.Waiting -> {
+            Text(stringResource(R.string.netplay_waiting), color = c.text)
+            if (s.addresses.isEmpty()) Text(stringResource(R.string.netplay_no_address), style = AcTheme.type.label, color = c.textSecondary)
+            for (a in s.addresses) {
+                Text(
+                    stringResource(if (a.tailscale) R.string.netplay_addr_tailscale else R.string.netplay_addr_lan, "${a.ip}:${s.port}"),
+                    color = c.text,
+                )
+            }
+            AcButton(stringResource(R.string.stream_stop), onClick = actions::stopStream, style = AcButtonStyle.Danger)
+        }
+        is StreamState.Streaming -> {
+            Text(stringResource(R.string.stream_streaming, s.guest), color = c.text)
+            AcButton(stringResource(R.string.stream_stop), onClick = actions::stopStream, style = AcButtonStyle.Danger)
+        }
+    }
 }
 
 @Composable

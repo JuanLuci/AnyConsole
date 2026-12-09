@@ -39,6 +39,14 @@
             android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.AnyConsole.Game" />
 
+        <!-- Streaming mode, guest side: watches another device's game and sends its pad back. -->
+        <activity
+            android:name=".netplay.stream.StreamViewerActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/Theme.AnyConsole.Game" />
+
         <!-- The app's storage (games folder) in the Files app. -->
         <provider
             android:name=".ShellFilesProvider"

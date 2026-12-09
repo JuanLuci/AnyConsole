@@ -34,6 +34,7 @@ class StreamTest {
             StreamPacket.Video(seq = 7, ptsUs = 123_456L, isKeyframe = true, data = byteArrayOf(1, 2, 3)),
             StreamPacket.Audio(ptsUs = 99L, data = byteArrayOf(4, 5)),
             StreamPacket.KeyframeRequest,
+            StreamPacket.Config(1280, 720, 48_000, "ps2"),
             StreamPacket.Input(
                 port = 1, bits = 0x1234, lx = 0.5f, ly = -0.5f, rx = 1f, ry = -1f, l2 = 0.25f, r2 = 0.75f,
                 pointerX = 0.1f, pointerY = 0.9f, pointerFlags = 1,
@@ -205,5 +206,29 @@ class StreamTest {
         assertTrue(policy.needsKeyframe())
         assertEquals(Decision.DROP, policy.video(1, key = false))
         assertEquals(Decision.RENDER, policy.video(2, key = true))
+    }
+
+    // ---- host ----
+
+    @Test
+    fun theEncodedPictureFitsAndStaysInMultiplesOf16() {
+        // A phone's full screen is scaled down to 1280 on the long side.
+        assertEquals(1280 to 576, StreamHost.encodedSize(2400, 1080))
+        // Smaller than the limit: only rounded down to a multiple of 16.
+        assertEquals(640 to 448, StreamHost.encodedSize(640, 455))
+        // Nothing to copy yet: the smallest picture the encoder takes.
+        assertEquals(16 to 16, StreamHost.encodedSize(0, 0))
+    }
+
+    @Test
+    fun releasingTheGuestSendsANeutralPadOnce() {
+        val guest = GuestInput(hostPortsInUse = { setOf(0) })
+        assertNull(guest.release())
+        guest.onGuestInput(pad(port = 1, bits = 0x20, lx = 1f), 0)
+        val neutral = guest.release()
+        assertEquals(1, neutral?.port)
+        assertEquals(0, neutral?.bits)
+        assertEquals(0f, neutral?.lx)
+        assertNull(guest.release())
     }
 }

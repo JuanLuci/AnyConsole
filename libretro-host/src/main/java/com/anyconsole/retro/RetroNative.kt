@@ -74,4 +74,11 @@ internal object RetroNative {
 
     /** Lines for the other device and the shell (see ICore.netplayPull). */
     @JvmStatic external fun netplayPull(): String
+
+    /** The game's sound for a stream (see ICore.streamAudioStart). */
+    @JvmStatic external fun streamAudioStart(): Int
+
+    @JvmStatic external fun streamAudioStop()
+
+    @JvmStatic external fun streamAudioPull(): ByteArray
 }

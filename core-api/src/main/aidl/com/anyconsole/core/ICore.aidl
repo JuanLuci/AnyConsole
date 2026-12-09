@@ -275,5 +275,20 @@ interface ICore {
     //   D <frame>                                   the sides disagree from here (only for the shell)
     // The shell polls this every few milliseconds while a session is on.
     String netplayPull();
+
+    // Streaming mode, for consoles too heavy for rollback (GameCube, Wii, PS2): the shell
+    // sends the game's picture (it reads the Surface itself) and sound to another device,
+    // which only shows them and sends its pad back. The picture needs nothing from the core;
+    // the sound does, because only the core holds it.
+    //
+    // Starts copying the game's sound and returns its sample rate in Hz; 0 if there is no
+    // game or the core has no sound. The format is always 16-bit little-endian stereo.
+    int streamAudioStart();
+
+    // The sound since the last call (interleaved stereo, 4 bytes per frame); empty if none.
+    // At most about a second is kept if nobody asks.
+    byte[] streamAudioPull();
+
+    void streamAudioStop();
 }
 

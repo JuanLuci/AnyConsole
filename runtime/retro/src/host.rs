@@ -1063,9 +1063,45 @@ fn flush_pending_audio() {
     }
 }
 
+// ---- The game's sound for a stream (ICore.streamAudio*) ----
+
+/// A stream is on: the sound is also copied into [`STREAM_AUDIO`].
+static STREAM_AUDIO_ON: AtomicBool = AtomicBool::new(false);
+/// Samples (interleaved stereo i16) not yet taken by the shell.
+static STREAM_AUDIO: Mutex<Vec<i16>> = Mutex::new(Vec::new());
+/// The most it keeps if the shell stops taking them: a second of sound at 48 kHz.
+const STREAM_AUDIO_MAX: usize = 48_000 * 2;
+
+/// Starts copying the sound; returns its sample rate (0 if there is no game).
+pub fn stream_audio_start() -> i32 {
+    let rate = lock(&SESSION).as_ref().map_or(0.0, |s| s.av.timing.sample_rate);
+    lock(&STREAM_AUDIO).clear();
+    STREAM_AUDIO_ON.store(rate > 0.0, Release);
+    rate.round() as i32
+}
+
+pub fn stream_audio_stop() {
+    STREAM_AUDIO_ON.store(false, Release);
+    lock(&STREAM_AUDIO).clear();
+}
+
+/// The sound since the last call, as little-endian i16 bytes (stereo, interleaved).
+pub fn stream_audio_pull() -> Vec<u8> {
+    let samples = std::mem::take(&mut *lock(&STREAM_AUDIO));
+    samples.iter().flat_map(|s| s.to_le_bytes()).collect()
+}
+
 fn write_audio(samples: &[i16]) {
     if env::FRAME_QUIET.load(Relaxed) {
         return;
+    }
+    if STREAM_AUDIO_ON.load(Acquire) {
+        let mut buf = lock(&STREAM_AUDIO);
+        buf.extend_from_slice(samples);
+        if buf.len() > STREAM_AUDIO_MAX {
+            let extra = buf.len() - STREAM_AUDIO_MAX;
+            buf.drain(..extra);
+        }
     }
     if let Some(audio) = lock(&IO.audio).as_mut() {
         if FAST_SOUND.load(Relaxed) {

@@ -52,6 +52,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import com.anyconsole.shell.touch.TouchSettings
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import com.anyconsole.shell.netplay.stream.StreamViewerActivity
+import com.anyconsole.shell.ui.appearance.AcTextField
 import com.anyconsole.shell.ui.appearance.ThemeScreen
 import com.anyconsole.shell.ui.components.AcButton
 import com.anyconsole.shell.ui.components.AcButtonStyle
@@ -263,6 +266,26 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
                         autoCovers = settings.autoCovers
                         if (autoCovers) {
                             coverScope.launch(Dispatchers.IO) { runCatching { GameLibrary.get(context).fetchCovers(games) } }
+                        }
+                    }
+                }
+                item(key = "stream") { SectionTitle(stringResource(R.string.stream_section)) }
+                item(key = "stream-join") {
+                    var target by rememberSaveable { mutableStateOf("") }
+                    Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.stream_hint), style = AcTheme.type.label, color = c.textSecondary)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            AcTextField(
+                                target,
+                                { target = it },
+                                Modifier.weight(1f),
+                                placeholder = stringResource(R.string.stream_address_hint),
+                                capitalization = KeyboardCapitalization.None,
+                            )
+                            val bad = stringResource(R.string.stream_bad_address)
+                            AcButton(stringResource(R.string.stream_watch), onClick = {
+                                if (!StreamViewerActivity.open(context, target)) onMessage(bad)
+                            })
                         }
                     }
                 }

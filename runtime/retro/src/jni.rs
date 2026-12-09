@@ -283,6 +283,30 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_netplayPull(
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_anyconsole_retro_RetroNative_streamAudioStart(_: *mut JNIEnv, _: jclass) -> jint {
+    host::stream_audio_start()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_anyconsole_retro_RetroNative_streamAudioStop(_: *mut JNIEnv, _: jclass) {
+    host::stream_audio_stop();
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_streamAudioPull(env: *mut JNIEnv, _: jclass) -> jbyteArray {
+    let bytes = host::stream_audio_pull();
+    // SAFETY: env valid during the call; the array is copied from `bytes`, which lives until it ends.
+    unsafe {
+        let (Some(new), Some(set)) = ((**env).NewByteArray, (**env).SetByteArrayRegion) else { return core::ptr::null_mut() };
+        let array = new(env, bytes.len() as jint);
+        if !array.is_null() && !bytes.is_empty() {
+            set(env, array, 0, bytes.len() as jint, bytes.as_ptr().cast());
+        }
+        array
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_anyconsole_retro_RetroNative_unload(_: *mut JNIEnv, _: jclass) {
     host::unload();
 }

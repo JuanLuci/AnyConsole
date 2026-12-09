@@ -28,11 +28,11 @@ object LocalAddresses {
     }
 
     /** "1.2.3.4" or "1.2.3.4:5000" typed by the player: host and port, or null if empty or the port is wrong. */
-    fun parseTarget(text: String): Pair<String, Int>? {
+    fun parseTarget(text: String, defaultPort: Int = DEFAULT_PORT): Pair<String, Int>? {
         val t = text.trim()
         if (t.isEmpty()) return null
         val colon = t.lastIndexOf(':')
-        if (colon < 0) return t to DEFAULT_PORT
+        if (colon < 0) return t to defaultPort
         val port = t.substring(colon + 1).toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
         val host = t.substring(0, colon).trim()
         return if (host.isEmpty()) null else host to port

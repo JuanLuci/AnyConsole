@@ -28,7 +28,14 @@ sealed class StreamPacket {
     }
     
     data object KeyframeRequest : StreamPacket()
-    
+
+    /**
+     * Right after the [Hello], host to guest: the picture's size, the sound's sample rate in Hz
+     * (0: no sound; always 16-bit stereo) and the console the game is for (which on-screen
+     * controller the guest shows).
+     */
+    data class Config(val width: Int, val height: Int, val sampleRate: Int, val console: String) : StreamPacket()
+
     data class Input(
         val port: Int, val bits: Int,
         val lx: Float, val ly: Float, val rx: Float, val ry: Float, val l2: Float, val r2: Float,
@@ -64,6 +71,7 @@ sealed class StreamPacket {
                     input.readFloat(), input.readFloat(),
                     input.readFloat(), input.readFloat(), input.readInt()
                 )
+                5 -> Config(input.readInt(), input.readInt(), input.readInt(), input.readUTF())
                 else -> throw IOException("Unknown packet type: $type")
             }
         }
@@ -104,6 +112,13 @@ sealed class StreamPacket {
                     output.writeFloat(packet.pointerX)
                     output.writeFloat(packet.pointerY)
                     output.writeInt(packet.pointerFlags)
+                }
+                is Config -> {
+                    output.writeByte(5)
+                    output.writeInt(packet.width)
+                    output.writeInt(packet.height)
+                    output.writeInt(packet.sampleRate)
+                    output.writeUTF(packet.console.take(64))
                 }
             }
         }

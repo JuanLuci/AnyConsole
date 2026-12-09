@@ -102,6 +102,10 @@ import com.anyconsole.shell.netplay.NetIdentity
 import com.anyconsole.shell.netplay.NetLink
 import com.anyconsole.shell.netplay.NetState
 import com.anyconsole.shell.netplay.PlayBridge
+import com.anyconsole.shell.netplay.stream.StreamHost
+import com.anyconsole.shell.netplay.stream.StreamPacket
+import com.anyconsole.shell.netplay.stream.StreamSource
+import com.anyconsole.shell.netplay.stream.StreamState
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ExecutorService
@@ -209,6 +213,39 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         netIsHost = asHost
         netState = NetState.Idle
         go(link)
+    }
+
+    // ---- Streaming mode, host side (see netplay/stream/StreamHost): a guest watches this game and plays as another player ----
+    private var stream: StreamHost? = null
+    private var streamState by mutableStateOf<StreamState>(StreamState.Idle)
+
+    /** What the stream takes from this game: the picture from the view, the sound from the core, the guest's pad as a player. */
+    private val streamSource = object : StreamSource {
+        override val viewWidth get() = surfaceView.width
+        override val viewHeight get() = surfaceView.height
+        override val console get() = intent.getStringExtra(EXTRA_CONSOLE).orEmpty()
+
+        override fun grab(bitmap: Bitmap, handler: Handler, done: (Boolean) -> Unit) {
+            if (surface == null) return done(false)
+            runCatching { PixelCopy.request(surfaceView, bitmap, { done(it == PixelCopy.SUCCESS) }, handler) }
+                .onFailure { done(false) }
+        }
+
+        override fun audioStart(): Int = runCatching { core?.streamAudioStart() }.getOrNull() ?: 0
+        override fun audioPull(): ByteArray = runCatching { core?.streamAudioPull() }.getOrNull() ?: ByteArray(0)
+        override fun audioStop() {
+            runCatching { core?.streamAudioStop() }
+        }
+
+        // Player 1 is always this device's own (the on-screen controller), whatever controllers are connected.
+        override fun portsInUse(): Set<Int> = (listOf(0) + ports.players().map { it.second }).toSet()
+
+        override fun writeInput(pad: StreamPacket.Input) {
+            input?.write(
+                pad.port, pad.bits, pad.lx, pad.ly, pad.rx, pad.ry, pad.l2, pad.r2,
+                pad.pointerX, pad.pointerY, if (pad.pointerFlags != 0) InputChannel.POINTER_DOWN else 0,
+            )
+        }
     }
 
     /** The running core, as the link plays through it (ICore.netplayStart and its lines). */
@@ -489,7 +526,14 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                             extras = extras,
                             cheevosAvailable = cheevosOn,
                             achievements = achievements,
-                            netplay = NetplayState(netState, netPrefs.getString(NET_LAST, null).orEmpty(), netIsHost, apiVersion >= 9),
+                            netplay = NetplayState(
+                                netState,
+                                netPrefs.getString(NET_LAST, null).orEmpty(),
+                                netIsHost,
+                                apiVersion >= 9,
+                                streamState,
+                                canStream = apiVersion >= 9,
+                            ),
                         )
                     }
                 }
@@ -1292,6 +1336,21 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             net?.stopPlaying()
         }
 
+        override fun startStream() {
+            stream?.stop()
+            lateinit var host: StreamHost
+            host = StreamHost(streamSource) { s -> runOnUiThread { if (stream === host) streamState = s } }
+            stream = host
+            streamState = StreamState.Idle
+            host.start()
+        }
+
+        override fun stopStream() {
+            stream?.stop()
+            stream = null
+            streamState = StreamState.Idle
+        }
+
         override fun leaveNetplay() {
             net?.close()
             net = null
@@ -1551,6 +1610,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     override fun onDestroy() {
         net?.close()
+        stream?.stop()
         fpsHandler.removeCallbacks(fpsTick)
         rumble.stop()
         getSystemService(InputManager::class.java)?.unregisterInputDeviceListener(deviceListener)
