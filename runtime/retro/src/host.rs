@@ -748,7 +748,14 @@ struct NetEmu<'a> {
 impl Emulator for NetEmu<'_> {
     fn save(&mut self, buf: &mut Vec<u8>) -> bool {
         // SAFETY: on the emulation thread, between frames, with the session lock.
-        unsafe { serialize_into(self.s, buf) }
+        unsafe {
+            // A core rebases some counters when it loads a state (mGBA's cycle counts), so a game that
+            // was rolled back holds other bytes than one that wasn't, though both play the same.
+            // Loading every state back before keeping it makes the fingerprints depend on the game only.
+            serialize_into(self.s, buf)
+                && (self.s.lib.unserialize)(buf.as_ptr().cast(), buf.len())
+                && serialize_into(self.s, buf)
+        }
     }
 
     fn load(&mut self, buf: &[u8]) -> bool {

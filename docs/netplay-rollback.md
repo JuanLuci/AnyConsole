@@ -73,3 +73,12 @@ anyconsole-headless --core mgba_libretro.dll --rom game.gba --net-host 55435 --n
 
 The fingerprint is `GameFingerprint.of` (SHA-256 of the size as text, the first and the last MiB). The PC
 presses a different button every 0.3 s and writes the last frame to `<out>/net-final.png`.
+
+## Fingerprints and loading a state
+
+A core may rebase some counters when it loads a state (mGBA's cycle counts change 8 bytes on the first
+load, and stay put after). A game that was rolled back then holds other bytes than one that wasn't, though both
+play the same, and the two sides roll back at different frames. Measured with a phone and a PC: the same
+mGBA state, taken from ARM and from x86, is identical byte for byte, yet the fingerprints disagreed at the
+first check. So `Emulator::save` serializes, loads the state back and serializes again, and the host loads
+its own starting state back too.
