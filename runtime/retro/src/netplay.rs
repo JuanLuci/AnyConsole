@@ -192,7 +192,10 @@ impl Rollback {
         }
         // The window keeps a saved state for every frame this old; older than
         // that (or absurdly ahead) can't be repaired.
-        if self.current_frame > frame + self.max_window || frame >= self.current_frame + self.ring_size as u32 {
+        // (`frame` comes off the network: no arithmetic that can overflow on a hostile value.)
+        if self.current_frame > frame.saturating_add(self.max_window)
+            || frame >= self.current_frame.saturating_add(self.ring_size as u32)
+        {
             self.flag_desync(frame);
             return;
         }
@@ -525,6 +528,13 @@ mod tests {
         assert_eq!(rb.desync(), None);
         rb.add_remote_input(1, 0, pad(6));
         assert_eq!(rb.desync(), Some(0));
+    }
+
+    #[test]
+    fn a_frame_number_off_the_wire_cannot_overflow_anything() {
+        let mut rb = Rollback::new(2, 0, 0, 8);
+        rb.add_remote_input(1, u32::MAX, pad(1));
+        assert_eq!(rb.desync(), Some(u32::MAX));
     }
 
     #[test]
