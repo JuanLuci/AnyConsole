@@ -665,6 +665,13 @@ pub fn load_state_from(fd: c_int) -> bool {
 // ---- Online play (rollback), see netplay.rs / netsession.rs ----
 
 static NET: Mutex<Option<NetSession>> = Mutex::new(None);
+/// The binder threads' side of the session: lines from the other device waiting for the next frame
+/// ([`net_push`]) and lines for it waiting to be fetched ([`net_pull`]). `NET` itself is held by the
+/// emulation thread for a whole frame step (the audio write inside paces it), and a mutex is not fair:
+/// the loop took it again before a binder thread woke up, so a push or pull waited 100 to 400 ms
+/// and the pads, and the shell's pings behind them, went late.
+static NET_IN: Mutex<String> = Mutex::new(String::new());
+static NET_OUT: Mutex<String> = Mutex::new(String::new());
 /// A netplay session is on: the emulation thread runs frames through the engine.
 static NET_ON: AtomicBool = AtomicBool::new(false);
 /// Most frames the game may run on guessed pads before waiting for the other side.
@@ -706,6 +713,8 @@ pub fn net_start(players: usize, local: usize, input_delay: u32, window: u32, fd
     let mut net = NetSession::new(players, local, input_delay, window.clamp(1, NET_MAX_WINDOW));
     // The pad the shell last wrote for this device, until the next frame reads a newer one.
     net.local_pad = lock(&IO.pads)[0].into_input();
+    lock(&NET_IN).clear();
+    lock(&NET_OUT).clear();
     *lock(&NET) = Some(net);
     NET_ON.store(true, Release);
     true
@@ -714,20 +723,27 @@ pub fn net_start(players: usize, local: usize, input_delay: u32, window: u32, fd
 pub fn net_stop() {
     NET_ON.store(false, Release);
     *lock(&NET) = None;
+    lock(&NET_IN).clear();
+    lock(&NET_OUT).clear();
     env::FRAME_QUIET.store(false, Relaxed);
     env::FRAME_HIDDEN.store(false, Relaxed);
 }
 
 /// Lines from the other device (see netsession.rs).
 pub fn net_push(text: &str) {
-    if let Some(net) = lock(&NET).as_mut() {
-        net.push(text);
+    if !NET_ON.load(Acquire) {
+        return;
+    }
+    let mut inbox = lock(&NET_IN);
+    inbox.push_str(text);
+    if !text.ends_with('\n') {
+        inbox.push('\n');
     }
 }
 
 /// What the core has to tell the other device and the shell since the last call.
 pub fn net_pull() -> String {
-    lock(&NET).as_mut().map(NetSession::pull).unwrap_or_default()
+    std::mem::take(&mut *lock(&NET_OUT))
 }
 
 trait IntoInput {
@@ -797,9 +813,17 @@ fn net_frame(s: &Session) -> bool {
             net.local_pad = (*channel.last()).into_input();
         }
     }
+    let incoming = std::mem::take(&mut *lock(&NET_IN));
+    if !incoming.is_empty() {
+        net.push(&incoming);
+    }
     let advanced = matches!(net.step(&mut NetEmu { s }), AdvanceResult::Advanced(_));
     if let Some(line) = net.report_due() {
         log(LOG_INFO, &line);
+    }
+    let outgoing = net.pull();
+    if !outgoing.is_empty() {
+        lock(&NET_OUT).push_str(&outgoing);
     }
     advanced
 }
