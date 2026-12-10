@@ -122,8 +122,7 @@ ROMs are in [docs/development.md](docs/development.md).
 Most retro cores run on a phone. Not checked on a device yet: the 11 newest
 retro cores, save backup restore and RetroAchievements with a real account.
 Known problems: Dolphin crashes in the Adreno driver, and the PS2 cores run at
-30–50 % speed. What is missing, and the plan for it, is in
-[docs/cores-plan.md](docs/cores-plan.md).
+30–50 % speed.
 
 ## License
 

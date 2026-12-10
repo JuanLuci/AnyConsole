@@ -225,5 +225,4 @@ their own UI (a `NativeLibrary` class with "open game", "the
 Surface changed", "button pressed"). The adapter is a service that receives the
 `ICore` calls and forwards them to that layer. Since JNI functions have the
 Java class name in the symbol, the class with the `native` methods needs to
-exist in the plugin with the same package and name as in the original app. The plans for
-each one are in [`cores-plan.md`](cores-plan.md).
+exist in the plugin with the same package and name as in the original app.
