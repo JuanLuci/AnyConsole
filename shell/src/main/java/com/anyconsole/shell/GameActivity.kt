@@ -238,6 +238,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         link = NetLink(::netIdentity) { s -> runOnUiThread { if (net === link) { netState = s; updateNetBadge() } } }
         // An older core has no rollback: the link only checks the connection then.
         if (apiVersion >= 9) link.bridge = playBridge
+        link.onTimings = { Log.i(TAG, it) }
         net = link
         netIsHost = asHost
         netState = NetState.Idle

@@ -139,6 +139,46 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
         }
     }
 
+    /**
+     * Playing: every two seconds, the longest time each step took in that span ("pull" asking the
+     * core for pads, "send" writing to the socket, "push" handing the other side's pads to the
+     * core, "gap" between two messages read). Tells a slow core call from a slow link when the
+     * other side's pads arrive late. Called from the link's threads.
+     */
+    var onTimings: ((String) -> Unit)? = null
+
+    private val timings = Timings()
+
+    private class Timings {
+        private var pullMs = 0L
+        private var sendMs = 0L
+        private var pushMs = 0L
+        private var gapMs = 0L
+        private var lastRead = 0L
+        private var reportAt = 0L
+
+        @Synchronized fun pull(ms: Long) { pullMs = maxOf(pullMs, ms) }
+        @Synchronized fun send(ms: Long) { sendMs = maxOf(sendMs, ms) }
+        @Synchronized fun push(ms: Long) { pushMs = maxOf(pushMs, ms) }
+
+        @Synchronized fun read(nowMs: Long) {
+            if (lastRead != 0L) gapMs = maxOf(gapMs, nowMs - lastRead)
+            lastRead = nowMs
+        }
+
+        /** The text for the last span if it is time, and the counters start over. */
+        @Synchronized fun due(nowMs: Long): String? {
+            if (reportAt == 0L) reportAt = nowMs + TIMINGS_EVERY_MS
+            if (nowMs < reportAt) return null
+            reportAt = nowMs + TIMINGS_EVERY_MS
+            val text = "net link: pull ${pullMs} ms, send ${sendMs} ms, push ${pushMs} ms, maior intervalo entre mensagens lidas ${gapMs} ms"
+            pullMs = 0; sendMs = 0; pushMs = 0; gapMs = 0
+            return text
+        }
+    }
+
+    private fun nowMs() = System.nanoTime() / 1_000_000
+
     /** Stops playing (the other side is told); the connection stays. */
     fun stopPlaying() {
         if (!playing) return
@@ -208,7 +248,9 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
             }
         }
         while (!closed) {
-            when (val m = NetMessage.read(input)) {
+            val message = NetMessage.read(input)
+            if (playing) timings.read(nowMs())
+            when (val m = message) {
                 is NetMessage.Ping -> send(NetMessage.Pong(m.n, m.t))
                 is NetMessage.Pong -> {
                     val rtt = ((System.nanoTime() - m.t) / 1_000_000).toInt().coerceAtLeast(0)
@@ -221,7 +263,11 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
                 }
                 is NetMessage.Hello -> Unit
                 is NetMessage.Begin -> onBegin(m)
-                is NetMessage.Lines -> if (playing) bridge?.push(m.text)
+                is NetMessage.Lines -> if (playing) {
+                    val t0 = nowMs()
+                    bridge?.push(m.text)
+                    timings.push(nowMs() - t0)
+                }
                 NetMessage.End -> if (playing) {
                     endPlay()
                     report(current())
@@ -267,8 +313,11 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
         thread(name = "netplay-pump", isDaemon = true) {
             try {
                 while (playing && !closed) {
+                    val t0 = nowMs()
                     val text = b.pull()
+                    timings.pull(nowMs() - t0)
                     if (text.isNotEmpty()) forward(text)
+                    timings.due(nowMs())?.let { onTimings?.invoke(it) }
                     Thread.sleep(PUMP_EVERY_MS)
                 }
             } catch (_: Exception) {
@@ -289,7 +338,11 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
                 line.isNotEmpty() -> wire.append(line).append('\n')
             }
         }
-        if (wire.isNotEmpty()) send(NetMessage.Lines(wire.toString()))
+        if (wire.isNotEmpty()) {
+            val t0 = nowMs()
+            send(NetMessage.Lines(wire.toString()))
+            timings.send(nowMs() - t0)
+        }
     }
 
     private fun endPlay() {
@@ -304,6 +357,7 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
         /** Nothing heard for this long (pings come every second): the other side is gone. */
         const val READ_TIMEOUT_MS = 5_000
         const val PING_EVERY_MS = 1_000L
+        private const val TIMINGS_EVERY_MS = 2_000L
 
         /** How often the pump asks the core for pads to send (a binder call each). */
         const val PUMP_EVERY_MS = 3L
