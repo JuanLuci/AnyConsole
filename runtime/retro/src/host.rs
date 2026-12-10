@@ -29,6 +29,8 @@ use crate::android::*;
 use crate::audio::Audio;
 use crate::env::{self, Level, cstr_or, rom_id, sram_name, with_options};
 use crate::hw::{self, Hw};
+use crate::netplay::{AdvanceResult, Emulator, PadInput};
+use crate::netsession::NetSession;
 use crate::options::*;
 use crate::rewind::Rewind;
 use crate::retro::*;
@@ -264,6 +266,8 @@ static IO: Io = Io {
 };
 
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
+/// Fast forward with sound this frame: the audio is queued without waiting.
+static FAST_SOUND: AtomicBool = AtomicBool::new(false);
 /// Extra files for the next game (`ICore.addFile`), consumed by the load.
 static EXTRAS: Mutex<Vec<(String, std::fs::File)>> = Mutex::new(Vec::new());
 static THREAD: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
@@ -390,8 +394,9 @@ pub fn load(
         let mut av: SystemAvInfo = core::mem::zeroed();
         (lib.get_system_av_info)(&mut av);
         crate::video::set_core_aspect(av.geometry.aspect_ratio);
+        let (device, _) = port_setup();
         for port in 0..PORTS as c_uint {
-            (lib.set_controller_port_device)(port, DEVICE_JOYPAD);
+            (lib.set_controller_port_device)(port, device);
         }
 
         let sram_path = PathBuf::from(save_dir.to_string_lossy().as_ref())
@@ -447,6 +452,8 @@ pub fn unload() {
 }
 
 fn stop_session() {
+    // An online game ends with the session it was played in.
+    net_stop();
     RUNNING.store(false, Release);
     if let Some(t) = lock(&THREAD).take() {
         let _ = t.join();
@@ -625,6 +632,178 @@ pub fn set_cheats(codes: &str) -> bool {
     true
 }
 
+/// A file of its own over the binder's fd (the caller keeps and closes its own).
+fn dup_file(fd: c_int) -> Option<std::fs::File> {
+    // SAFETY: fd from the binder, valid during the call; the duplicate becomes the File's.
+    unsafe {
+        let own = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+        (own >= 0).then(|| std::fs::File::from_raw_fd(own))
+    }
+}
+
+/// [`save_state`] straight into a file: a Wii or PS2 state is hundreds of MB,
+/// more than the Java heap of the core's process takes.
+pub fn save_state_to(fd: c_int) -> bool {
+    use std::io::Write;
+    let Some(state) = save_state() else { return false };
+    let Some(mut file) = dup_file(fd) else { return false };
+    file.write_all(&state).and_then(|()| file.flush()).is_ok()
+}
+
+/// [`load_state`] straight from a file (see [`save_state_to`]).
+pub fn load_state_from(fd: c_int) -> bool {
+    use std::io::Read;
+    let Some(mut file) = dup_file(fd) else { return false };
+    let mut state = Vec::new();
+    if let Err(e) = file.read_to_end(&mut state) {
+        log(LOG_ERROR, &format!("estado ilegível: {e}"));
+        return false;
+    }
+    load_state(&state)
+}
+
+// ---- Online play (rollback), see netplay.rs / netsession.rs ----
+
+static NET: Mutex<Option<NetSession>> = Mutex::new(None);
+/// A netplay session is on: the emulation thread runs frames through the engine.
+static NET_ON: AtomicBool = AtomicBool::new(false);
+/// Most frames the game may run on guessed pads before waiting for the other side.
+const NET_MAX_WINDOW: u32 = 12;
+/// The game (the same on both devices) must be on the same state when the session
+/// starts: [`net_start`] writes this device's state to `fd` (`send_state`) or
+/// loads the one the other device sent from it.
+pub fn net_start(players: usize, local: usize, input_delay: u32, window: u32, fd: c_int, send_state: bool) -> bool {
+    if !(2..=PORTS).contains(&players) || local >= players || input_delay > 8 {
+        return false;
+    }
+    // Achievements in hardcore forbid loading states and would be cheated by the rollback.
+    if crate::cheevos::hardcore() {
+        return false;
+    }
+    // The session lock: the emulation thread is between frames while this runs.
+    let guard = lock(&SESSION);
+    let Some(s) = guard.as_ref() else { return false };
+    let Some(mut file) = dup_file(fd) else { return false };
+    // SAFETY: between frames (session lock); the core validates the contents.
+    let synced = unsafe {
+        if send_state {
+            use std::io::Write;
+            let mut state = Vec::new();
+            // The host loads its own state back: a core rebases some counters when it loads one
+            // (mGBA's cycle counts), and the guest's fingerprints would never match the host's raw ones.
+            serialize_into(s, &mut state)
+                && file.write_all(&state).and_then(|()| file.flush()).is_ok()
+                && (s.lib.unserialize)(state.as_ptr().cast(), state.len())
+        } else {
+            use std::io::Read;
+            let mut state = Vec::new();
+            file.read_to_end(&mut state).is_ok() && (s.lib.unserialize)(state.as_ptr().cast(), state.len())
+        }
+    };
+    if !synced {
+        return false;
+    }
+    let mut net = NetSession::new(players, local, input_delay, window.clamp(1, NET_MAX_WINDOW));
+    // The pad the shell last wrote for this device, until the next frame reads a newer one.
+    net.local_pad = lock(&IO.pads)[0].into_input();
+    *lock(&NET) = Some(net);
+    NET_ON.store(true, Release);
+    true
+}
+
+pub fn net_stop() {
+    NET_ON.store(false, Release);
+    *lock(&NET) = None;
+    env::FRAME_QUIET.store(false, Relaxed);
+    env::FRAME_HIDDEN.store(false, Relaxed);
+}
+
+/// Lines from the other device (see netsession.rs).
+pub fn net_push(text: &str) {
+    if let Some(net) = lock(&NET).as_mut() {
+        net.push(text);
+    }
+}
+
+/// What the core has to tell the other device and the shell since the last call.
+pub fn net_pull() -> String {
+    lock(&NET).as_mut().map(NetSession::pull).unwrap_or_default()
+}
+
+trait IntoInput {
+    fn into_input(self) -> PadInput;
+}
+
+impl IntoInput for PadState {
+    fn into_input(self) -> PadInput {
+        PadInput { buttons: self.buttons, axes: self.axes }
+    }
+}
+
+/// The running game as the rollback engine sees it.
+struct NetEmu<'a> {
+    s: &'a Session,
+}
+
+impl Emulator for NetEmu<'_> {
+    fn save(&mut self, buf: &mut Vec<u8>) -> bool {
+        // SAFETY: on the emulation thread, between frames, with the session lock.
+        unsafe {
+            // A core rebases some counters when it loads a state (mGBA's cycle counts), so a game that
+            // was rolled back holds other bytes than one that wasn't, though both play the same.
+            // Loading every state back before keeping it makes the fingerprints depend on the game only.
+            serialize_into(self.s, buf)
+                && (self.s.lib.unserialize)(buf.as_ptr().cast(), buf.len())
+                && serialize_into(self.s, buf)
+        }
+    }
+
+    fn load(&mut self, buf: &[u8]) -> bool {
+        // SAFETY: same as above; the state was made by `save` of this very game.
+        unsafe { (self.s.lib.unserialize)(buf.as_ptr().cast(), buf.len()) }
+    }
+
+    fn advance(&mut self, inputs: &[PadInput]) {
+        {
+            let mut pads = lock(&IO.pads);
+            for (pad, input) in pads.iter_mut().zip(inputs) {
+                *pad = PadState { buttons: input.buttons, axes: input.axes, ..EMPTY_PAD };
+            }
+        }
+        // SAFETY: same as above.
+        unsafe { (self.s.lib.run)() };
+    }
+
+    fn set_quiet(&mut self, quiet: bool) {
+        // A replayed frame is neither shown nor heard (same as run-ahead's).
+        env::FRAME_QUIET.store(quiet, Relaxed);
+        env::FRAME_HIDDEN.store(quiet, Relaxed);
+    }
+}
+
+/// One frame of an online game. False if it didn't run (the other side is too
+/// far behind): the loop waits a moment and tries again.
+fn net_frame(s: &Session) -> bool {
+    let mut guard = lock(&NET);
+    let Some(net) = guard.as_mut() else {
+        // Ended between the check and here: an ordinary frame.
+        // SAFETY: game loaded; only this thread calls retro_run.
+        unsafe { (s.lib.run)() };
+        return true;
+    };
+    // This device's pad is the shell's port 0, whatever player it is in the game.
+    if let Some(channel) = lock(&IO.input).as_mut() {
+        if channel.poll(0) {
+            net.local_pad = (*channel.last()).into_input();
+        }
+    }
+    let advanced = matches!(net.step(&mut NetEmu { s }), AdvanceResult::Advanced(_));
+    if let Some(line) = net.report_due() {
+        log(LOG_INFO, &line);
+    }
+    advanced
+}
+
 pub fn load_state(state: &[u8]) -> bool {
     // Achievements in hardcore: no loading states.
     if crate::cheevos::hardcore() {
@@ -667,6 +846,7 @@ fn emu_loop() {
     let mut scratch = Vec::new();
     let mut next = Instant::now();
     let mut last_shown = Instant::now();
+    let mut ports = port_setup();
     while RUNNING.load(Acquire) {
         if lock(&IO.window).is_none() {
             // No screen (app in the background): pause the emulation and drop the EGL surface.
@@ -678,18 +858,30 @@ fn emu_loop() {
             next = Instant::now();
             continue;
         }
-        let (view, mut speed, mut rewind_on, rewinding, runahead) =
-            with_options(|o| (o.view, o.speed, o.rewind, o.rewinding, o.runahead));
+        let (view, mut speed, mut rewind_on, rewinding, runahead, fast_audio) =
+            with_options(|o| (o.view, o.speed, o.rewind, o.rewinding, o.runahead, o.fast_audio));
         // Achievements in hardcore: no rewind or slow motion.
         if crate::cheevos::hardcore() {
             rewind_on = false;
             speed = speed.max(1.0);
         }
+        // Online: both devices run the same frames at the same pace. No rewind,
+        // slow motion, fast forward or run-ahead (the engine already hides the lag).
+        let net = NET_ON.load(Acquire);
+        let runahead = if net { 0 } else { runahead };
+        if net {
+            rewind_on = false;
+            speed = 1.0;
+        }
         let rewinding = rewind_on && rewinding;
         // In fast forward, slow motion or rewind the sound is muted (as in
         // RetroArch): played at the right pace it would be just hiss or echo.
         let normal = speed == 1.0 && !rewinding;
-        env::FRAME_QUIET.store(!normal, Relaxed);
+        // Unless the shell asked for sound in fast forward: what fits plays
+        // (Audio::write_now), and the pace stays on the clock.
+        let fast_sound = fast_audio && speed > 1.0 && !rewinding;
+        FAST_SOUND.store(fast_sound, Relaxed);
+        env::FRAME_QUIET.store(!normal && !fast_sound, Relaxed);
         let skip = speed > 1.0 && last_shown.elapsed() < FAST_PRESENT_EVERY;
         SKIP_PRESENT.store(skip, Relaxed);
         if !skip {
@@ -697,11 +889,21 @@ fn emu_loop() {
         }
         WAIT_NS.store(0, Relaxed);
         let work = Instant::now();
+        let setup = port_setup();
+        let mut stalled = false;
         let fps = {
             let guard = lock(&SESSION);
             let Some(s) = guard.as_ref() else { break };
             // SAFETY: game loaded; only this thread calls retro_run.
             unsafe {
+                if setup != ports {
+                    // Controller type or motion changed in the menu: the core
+                    // sets the ports up again (Dolphin rebinds the sensors then).
+                    ports = setup;
+                    for port in 0..PORTS as c_uint {
+                        (s.lib.set_controller_port_device)(port, setup.0);
+                    }
+                }
                 if rewinding {
                     // One step back per frame; at the start of the tape, stays put.
                     if let Some(state) = tape.step_back() {
@@ -709,6 +911,8 @@ fn emu_loop() {
                             (s.lib.run)();
                         }
                     }
+                } else if net {
+                    stalled = !net_frame(s);
                 } else {
                     if runahead > 0 {
                         run_ahead(s, runahead, &mut scratch);
@@ -721,9 +925,15 @@ fn emu_loop() {
                 }
             }
             // Achievements: only frames that move forward count.
-            if rewinding { crate::cheevos::idle() } else { crate::cheevos::frame() }
+            if rewinding || stalled { crate::cheevos::idle() } else { crate::cheevos::frame() }
             s.av.timing.fps
         };
+        if stalled {
+            // The other side is more than the window behind: the game waits for its pad.
+            std::thread::sleep(Duration::from_millis(1));
+            next = Instant::now();
+            continue;
+        }
         if !rewind_on && !tape.is_empty() {
             tape.clear();
         }
@@ -755,6 +965,12 @@ fn emu_loop() {
     if let Some(hw) = hw {
         stop_hw(hw);
     }
+}
+
+/// The ports' controller type (the shell's `anyconsole.device`, else the joypad)
+/// and whether the phone's motion is on.
+fn port_setup() -> (c_uint, bool) {
+    with_options(|o| (if o.device == 0 { DEVICE_JOYPAD } else { o.device }, o.motion))
 }
 
 /// Memory for the rewind tape (the deltas; the current state is not counted).
@@ -862,11 +1078,51 @@ fn flush_pending_audio() {
     }
 }
 
+// ---- The game's sound for a stream (ICore.streamAudio*) ----
+
+/// A stream is on: the sound is also copied into [`STREAM_AUDIO`].
+static STREAM_AUDIO_ON: AtomicBool = AtomicBool::new(false);
+/// Samples (interleaved stereo i16) not yet taken by the shell.
+static STREAM_AUDIO: Mutex<Vec<i16>> = Mutex::new(Vec::new());
+/// The most it keeps if the shell stops taking them: a second of sound at 48 kHz.
+const STREAM_AUDIO_MAX: usize = 48_000 * 2;
+
+/// Starts copying the sound; returns its sample rate (0 if there is no game).
+pub fn stream_audio_start() -> i32 {
+    let rate = lock(&SESSION).as_ref().map_or(0.0, |s| s.av.timing.sample_rate);
+    lock(&STREAM_AUDIO).clear();
+    STREAM_AUDIO_ON.store(rate > 0.0, Release);
+    rate.round() as i32
+}
+
+pub fn stream_audio_stop() {
+    STREAM_AUDIO_ON.store(false, Release);
+    lock(&STREAM_AUDIO).clear();
+}
+
+/// The sound since the last call, as little-endian i16 bytes (stereo, interleaved).
+pub fn stream_audio_pull() -> Vec<u8> {
+    let samples = std::mem::take(&mut *lock(&STREAM_AUDIO));
+    samples.iter().flat_map(|s| s.to_le_bytes()).collect()
+}
+
 fn write_audio(samples: &[i16]) {
     if env::FRAME_QUIET.load(Relaxed) {
         return;
     }
+    if STREAM_AUDIO_ON.load(Acquire) {
+        let mut buf = lock(&STREAM_AUDIO);
+        buf.extend_from_slice(samples);
+        if buf.len() > STREAM_AUDIO_MAX {
+            let extra = buf.len() - STREAM_AUDIO_MAX;
+            buf.drain(..extra);
+        }
+    }
     if let Some(audio) = lock(&IO.audio).as_mut() {
+        if FAST_SOUND.load(Relaxed) {
+            audio.write_now(samples);
+            return;
+        }
         let t = Instant::now();
         audio.write(samples);
         WAIT_NS.fetch_add(u64::try_from(t.elapsed().as_nanos()).unwrap_or(0), Relaxed);
@@ -945,12 +1201,20 @@ unsafe extern "C" fn audio_sample_batch(data: *const i16, frames: usize) -> usiz
 }
 
 unsafe extern "C" fn input_poll() {
+    // Online: the engine put every player's pad in `IO.pads` for this frame
+    // (and read this device's one from the channel itself): leave them alone.
+    if NET_ON.load(Acquire) {
+        return;
+    }
     let mut input = lock(&IO.input);
     let Some(channel) = input.as_mut() else { return };
     let mut pads = lock(&IO.pads);
     for (port, pad) in pads.iter_mut().enumerate() {
         if channel.poll(port) {
             *pad = *channel.last();
+        }
+        if let Some(m) = channel.read_motion(port) {
+            env::set_motion(port, m.accel, m.gyro);
         }
     }
 }

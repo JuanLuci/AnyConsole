@@ -6,7 +6,7 @@
 
 use core::ffi::c_void;
 
-use crate::{AXES, Channel, PadState, now_ns};
+use crate::{AXES, Channel, MotionState, PadState, now_ns};
 
 type Env = *mut c_void;
 type Class = *mut c_void;
@@ -60,6 +60,25 @@ pub extern "system" fn Java_com_anyconsole_core_InputNative_write(
         pointer_flags: pointer_flags as u32,
     };
     c.write(port as usize, &state) as JBoolean
+}
+
+/// Accelerometer in g and gyroscope in rad/s, on the axes the core expects.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn Java_com_anyconsole_core_InputNative_writeMotion(
+    _: Env,
+    _: Class,
+    handle: i64,
+    port: i32,
+    ax: f32,
+    ay: f32,
+    az: f32,
+    gx: f32,
+    gy: f32,
+    gz: f32,
+) -> JBoolean {
+    let Some(c) = channel(handle) else { return 0 };
+    c.write_motion(port as usize, &MotionState { accel: [ax, ay, az], gyro: [gx, gy, gz] }) as JBoolean
 }
 
 #[unsafe(no_mangle)]

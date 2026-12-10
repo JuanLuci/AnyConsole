@@ -52,6 +52,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import com.anyconsole.shell.touch.TouchSettings
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import com.anyconsole.shell.netplay.stream.StreamViewerActivity
+import com.anyconsole.shell.ui.appearance.AcTextField
 import com.anyconsole.shell.ui.appearance.ThemeScreen
 import com.anyconsole.shell.ui.components.AcButton
 import com.anyconsole.shell.ui.components.AcButtonStyle
@@ -147,6 +150,7 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
     val activeDriver by drivers.active.collectAsState()
     val strDriverAdded = stringResource(R.string.gpu_added)
     val strNotDriver = stringResource(R.string.gpu_not_driver)
+    val strCannotLoad = stringResource(R.string.gpu_cannot_load)
     val pickDriver = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         coverScope.launch {
@@ -154,7 +158,13 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
             val entry = withContext(Dispatchers.IO) {
                 runCatching { context.contentResolver.openInputStream(uri)?.use { drivers.add(it, name) } }.getOrNull()
             }
-            onMessage(if (entry != null) strDriverAdded.format(entry.name) else strNotDriver.format(name))
+            onMessage(
+                when {
+                    entry == null -> strNotDriver.format(name)
+                    entry.missing.isNotEmpty() -> strCannotLoad.format(entry.name, entry.missing.joinToString())
+                    else -> strDriverAdded.format(entry.name)
+                },
+            )
         }
     }
     val cheevosAccount = remember { Cheevos.Account(context) }
@@ -174,6 +184,7 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
     var fpsDetail by remember { mutableStateOf(settings.fpsDetail) }
     var rumble by remember { mutableStateOf(settings.rumble) }
     var rewind by remember { mutableStateOf(settings.rewind) }
+    var fastAudio by remember { mutableStateOf(settings.fastAudio) }
     var autoSave by remember { mutableStateOf(settings.autoSave) }
     var runahead by remember { mutableStateOf(settings.runahead) }
     var opacity by remember { mutableStateOf(touch.opacity) }
@@ -255,6 +266,26 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
                         autoCovers = settings.autoCovers
                         if (autoCovers) {
                             coverScope.launch(Dispatchers.IO) { runCatching { GameLibrary.get(context).fetchCovers(games) } }
+                        }
+                    }
+                }
+                item(key = "stream") { SectionTitle(stringResource(R.string.stream_section)) }
+                item(key = "stream-join") {
+                    var target by rememberSaveable { mutableStateOf("") }
+                    Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.stream_hint), style = AcTheme.type.label, color = c.textSecondary)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            AcTextField(
+                                target,
+                                { target = it },
+                                Modifier.weight(1f),
+                                placeholder = stringResource(R.string.stream_address_hint),
+                                capitalization = KeyboardCapitalization.None,
+                            )
+                            val bad = stringResource(R.string.stream_bad_address)
+                            AcButton(stringResource(R.string.stream_watch), onClick = {
+                                if (!StreamViewerActivity.open(context, target)) onMessage(bad)
+                            })
                         }
                     }
                 }
@@ -355,6 +386,9 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
                                     style = AcTheme.type.label,
                                     color = c.textSecondary,
                                 )
+                                if (d.missing.isNotEmpty()) {
+                                    Text(stringResource(R.string.gpu_missing, d.missing.joinToString()), style = AcTheme.type.label, color = c.textSecondary)
+                                }
                             }
                             if (d.id == activeDriver) {
                                 Text(stringResource(R.string.gpu_in_use), style = AcTheme.type.label, color = c.textSecondary)
@@ -409,6 +443,12 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
                     Setting(stringResource(R.string.options_rewind), stringResource(if (rewind) R.string.options_on else R.string.options_off)) {
                         settings.rewind = !settings.rewind
                         rewind = settings.rewind
+                    }
+                }
+                item(key = "fast-audio") {
+                    Setting(stringResource(R.string.options_fast_audio), stringResource(if (fastAudio) R.string.options_on else R.string.options_off)) {
+                        settings.fastAudio = !settings.fastAudio
+                        fastAudio = settings.fastAudio
                     }
                 }
                 item(key = "runahead") {
@@ -472,7 +512,7 @@ private fun LazyListScope.padItems(keys: Map<Int, Int>, capturing: Int?, onCaptu
             Text(stringResource(R.string.pad_hint), style = AcTheme.type.label, color = AcTheme.colors.textSecondary)
         }
     }
-    for (bit in PadMapping.BUTTONS) {
+    for (bit in PadMapping.EDITABLE) {
         item(key = "pad/$bit") {
             val key = keys.entries.firstOrNull { it.value == bit }?.key
             val value = when {

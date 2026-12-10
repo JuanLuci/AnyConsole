@@ -20,7 +20,8 @@ jobs:
   windows:
     name: runtime and shell (windows)
     runs-on: windows-latest
-    timeout-minutes: 45
+    # A hung test once held this for 34 minutes; the whole job takes about 7.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -48,12 +49,18 @@ jobs:
         working-directory: runtime
         run: cargo build --release -p anyconsole-winhost --bins
 
+      # The shell itself, to try on a PC that doesn't build anything.
+      - name: Windows shell (release)
+        working-directory: windows/shell
+        run: cargo build --release
+
       - uses: actions/upload-artifact@v4
         with:
           name: winhost
           path: |
             runtime/target/release/anyconsole-corehost.exe
             runtime/target/release/anyconsole-headless.exe
+            windows/shell/target/release/anyconsole.exe
           retention-days: 14
 
   android:

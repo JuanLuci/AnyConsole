@@ -1,7 +1,7 @@
 //! The game in the window and the pause menu (with save state slots and core
 //! switching opening to the right of the menu).
 
-use iced::widget::{Space, button, column, container, image, row, stack};
+use iced::widget::{Space, button, column, container, image, row, stack, text_input};
 use iced::{Alignment, ContentFit, Length, Padding};
 
 use super::{El, alpha, label, ring};
@@ -32,17 +32,65 @@ pub fn view(app: &App) -> El<'_> {
     };
     let pad = Padding { top: 48.0 * t, bottom: 48.0 * t, left: (PANEL + 40.0) * t, right: 32.0 * t };
     let frame = container(container(screen).center(Length::Fill).padding(pad)).width(Length::Fill).height(Length::Fill).style(style::black);
+    // Playing online: what is going on, in the corner of the picture.
+    let base: El = match &r.online {
+        Some(o) => {
+            let c = app.colors;
+            let badge = container(label(o.status().text, size::CAPTION, MEDIUM, c.text)).padding([6, 10]).style(style::toast(c));
+            stack![frame, container(badge).padding(12)].into()
+        }
+        None => frame.into(),
+    };
     if r.menu.is_none() {
-        return frame.into();
+        return base;
     }
     let mut layer = row![menu_panel(app, r)].spacing(12).height(Length::Fill);
     if let Some(m) = r.expanded {
         layer = layer.push(match m {
             MenuItem::SwitchCore => cores_panel(app, r),
+            MenuItem::Online => online_panel(app, r),
             _ => slots_panel(app, r, m),
         });
     }
-    stack![frame, container(layer).padding(16).height(Length::Fill)].into()
+    stack![base, container(layer).padding(16).height(Length::Fill)].into()
+}
+
+fn net_button<'a>(app: &App, t: Target, name: &'static str) -> El<'a> {
+    let c = app.colors;
+    let b = button(label(name, size::LABEL, BOLD, c.text)).on_press(Message::Click(t.clone())).padding([10, 14]).style(style::chip(c, false));
+    ring(app, &t, style::RADIUS_BUTTON, b)
+}
+
+/// "Jogar online": host or join another AnyConsole (a phone, or another PC) with the same core and game.
+fn online_panel<'a>(app: &'a App, r: &'a Running) -> El<'a> {
+    let c = app.colors;
+    let status = match &r.online {
+        Some(o) => o.status().text,
+        None => "Dois aparelhos, mesmo core e mesmo jogo. Quem hospeda começa o jogo pros dois.".to_string(),
+    };
+    let address = text_input("Endereço do anfitrião (ex.: 192.168.1.13)", &app.net_addr)
+        .id("net-addr")
+        .on_input(Message::NetAddr)
+        .font(style::font(MEDIUM))
+        .size(size::BODY)
+        .padding([10, 12])
+        .style(style::text_field(c));
+    container(
+        column![
+            label("Jogar online", size::HEADING, BOLD, c.text),
+            label("Hospedar: você é o jogador 1 e o outro aparelho entra neste PC (porta 55435).", size::CAPTION, MEDIUM, c.text_secondary),
+            net_button(app, Target::NetHost, "Hospedar"),
+            label("Ou entre no jogo de outro aparelho (você será o jogador 2; em jogo de um jogador só, quem joga é o 1):", size::CAPTION, MEDIUM, c.text_secondary),
+            address,
+            row![net_button(app, Target::NetJoin, "Entrar"), net_button(app, Target::NetStop, "Parar")].spacing(4),
+            label(status, size::BODY, MEDIUM, alpha(c.text, 0.9)),
+        ]
+        .spacing(10)
+        .width(380),
+    )
+    .padding(20)
+    .style(style::panel(c))
+    .into()
 }
 
 fn ease(t: f32) -> f32 {

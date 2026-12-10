@@ -37,6 +37,10 @@ import androidx.compose.ui.unit.dp
 import com.anyconsole.core.ICore
 import com.anyconsole.shell.R
 import com.anyconsole.shell.cheevos.Cheevos
+import com.anyconsole.shell.netplay.LocalAddresses
+import com.anyconsole.shell.netplay.Mismatch
+import com.anyconsole.shell.netplay.NetState
+import com.anyconsole.shell.netplay.stream.StreamState
 import com.anyconsole.shell.settings.GameView
 import com.anyconsole.shell.settings.alignLabel
 import com.anyconsole.shell.settings.aspectLabel
@@ -93,7 +97,26 @@ interface GameMenuActions {
     fun toggleRumble()
     /** Pointing with the finger on this console (Wii, light gun). */
     fun togglePointer()
+    /** Wii: next way of holding the remote (upright, sideways, Nunchuk, Classic), for this game. */
+    fun cycleWiiRemote()
+    /** Wii: the phone's motion as the remote's. */
+    fun toggleWiiMotion()
     fun toggleRewind()
+    /** Sound while fast-forwarding (pieces of it) or muted. */
+    fun toggleFastAudio()
+    /** Online multiplayer page: host, or join by address. */
+    fun openNetplay()
+    fun hostNetplay()
+    /** "ip" or "ip:port". */
+    fun joinNetplay(target: String)
+    fun leaveNetplay()
+    /** Host, connected: starts the game together from this device's state. */
+    fun playNetplay()
+    /** Stops playing together; the connection stays. */
+    fun stopNetplayGame()
+    /** Streaming mode: this device keeps running the game and a guest watches it and plays as another player. */
+    fun startStream()
+    fun stopStream()
     fun cycleRunahead()
     /** Undoes the last save or load. */
     fun undo()
@@ -128,7 +151,22 @@ interface GameMenuActions {
 data class SlotConfirm(val slot: Int, val load: Boolean, val savedAt: Long)
 
 /** Menu page: main, options, physical controller, discs or cheats. */
-enum class MenuPage { MAIN, OPTIONS, PAD, DISCS, CHEATS, EXTRAS, CHEEVOS }
+enum class MenuPage { MAIN, OPTIONS, PAD, DISCS, CHEATS, EXTRAS, CHEEVOS, NETPLAY }
+
+/**
+ * The online multiplayer page: the connection, the last address typed, whether this
+ * device is the host and whether its core can play online (an old one only checks the connection).
+ */
+data class NetplayState(
+    val state: NetState = NetState.Idle,
+    val last: String = "",
+    val host: Boolean = false,
+    val canPlay: Boolean = false,
+    /** Streaming mode (heavy consoles): independent of the connection above. */
+    val stream: StreamState = StreamState.Idle,
+    /** Whether this device can stream (the game has a picture to copy, and the core a sound tap). */
+    val canStream: Boolean = false,
+)
 
 /** Combo buttons of the on-screen controller: the existing ones and the console's buttons to build one. */
 data class ExtrasState(
@@ -174,10 +212,15 @@ data class OptionsState(
     val aim: AimPrefs = AimPrefs(),
     /** Current game speed (1 is normal). Not saved: each game starts at normal. */
     val speed: Float = 1f,
+    /** Sound while fast-forwarding. */
+    val fastAudio: Boolean = false,
     val rumble: Boolean = true,
     val rewind: Boolean = false,
     val runahead: Int = 0,
     val pointer: Boolean = false,
+    /** Wii only (null elsewhere): how this game's remote is held. */
+    val wiiRemote: WiiRemote? = null,
+    val wiiMotion: Boolean = true,
     /** Size of the on-screen controller. */
     val touchSize: Float = 1f,
     val fade: Boolean = false,
@@ -225,6 +268,7 @@ fun GameMenu(
     cheevosAvailable: Boolean = false,
     /** The achievements page list; null while loading. */
     achievements: Cheevos.Achievements? = null,
+    netplay: NetplayState = NetplayState(),
 ) {
     val c = AcTheme.colors
     val first = remember(page, confirm) { FocusRequester() }
@@ -253,6 +297,7 @@ fun GameMenu(
                 MenuPage.CHEATS -> return@Column CheatsPage(cheats, actions, first)
                 MenuPage.EXTRAS -> return@Column ExtrasPage(extras, actions, first)
                 MenuPage.CHEEVOS -> return@Column CheevosPage(achievements, actions, first)
+                MenuPage.NETPLAY -> return@Column NetplayPage(netplay, actions, first)
                 MenuPage.MAIN -> Unit
             }
             if (confirm != null) return@Column ConfirmSlot(confirm, actions, first)
@@ -286,6 +331,7 @@ fun GameMenu(
                     if (cheevosAvailable) AcButton(stringResource(R.string.menu_cheevos), onClick = actions::openCheevos)
                 }
             }
+            AcButton(stringResource(R.string.menu_netplay), onClick = actions::openNetplay)
             AcButton(stringResource(R.string.menu_options), onClick = actions::openOptions)
             AcButton(stringResource(R.string.menu_exit), onClick = actions::exit, style = AcButtonStyle.Danger)
         }
@@ -334,6 +380,11 @@ private fun OptionsPage(options: OptionsState, actions: GameMenuActions, first: 
     }
     OptionRow(stringResource(R.string.options_speed), speedLabel(options.speed), actions::cycleSpeed)
     OptionRow(
+        stringResource(R.string.options_fast_audio),
+        stringResource(if (options.fastAudio) R.string.options_on else R.string.options_off),
+        actions::toggleFastAudio,
+    )
+    OptionRow(
         stringResource(R.string.options_rewind),
         stringResource(if (options.rewind) R.string.options_on else R.string.options_off),
         actions::toggleRewind,
@@ -357,6 +408,26 @@ private fun OptionsPage(options: OptionsState, actions: GameMenuActions, first: 
         stringResource(if (options.pointer) R.string.options_on else R.string.options_off),
         actions::togglePointer,
     )
+    options.wiiRemote?.let { remote ->
+        val held = when (remote) {
+            WiiRemote.UPRIGHT -> R.string.wii_remote_upright
+            WiiRemote.SIDEWAYS -> R.string.wii_remote_sideways
+            WiiRemote.NUNCHUK -> R.string.wii_remote_nunchuk
+            WiiRemote.CLASSIC -> R.string.wii_remote_classic
+        }
+        OptionRow(stringResource(R.string.wii_remote), stringResource(held), actions::cycleWiiRemote)
+        OptionRow(
+            stringResource(R.string.wii_motion),
+            stringResource(
+                when {
+                    !options.wiiMotion -> R.string.options_off
+                    remote.takesMotion -> R.string.options_on
+                    else -> R.string.wii_motion_not_here
+                },
+            ),
+            actions::toggleWiiMotion,
+        )
+    }
     OptionRow(stringResource(R.string.options_touch_size), "${(options.touchSize * 100).roundToInt()}%", actions::cycleTouchSize)
     OptionRow(
         stringResource(R.string.options_touch_fade),
@@ -430,7 +501,7 @@ private fun PadPage(pad: PadState, actions: GameMenuActions, first: FocusRequest
         OptionRow(stringResource(R.string.pad_scope), padScopeLabel(pad.scope), actions::cyclePadScope)
     }
     Text(stringResource(R.string.pad_hint), style = AcTheme.type.label, color = c.textSecondary)
-    for (bit in PadMapping.BUTTONS) {
+    for (bit in PadMapping.EDITABLE) {
         val key = pad.map.entries.firstOrNull { it.value == bit }?.key
         val value = when {
             pad.capturing == bit -> stringResource(R.string.pad_press)
@@ -533,6 +604,108 @@ private fun CheatsPage(cheats: CheatsState, actions: GameMenuActions, first: Foc
 }
 
 @Composable
+private fun NetplayPage(netplay: NetplayState, actions: GameMenuActions, first: FocusRequester) {
+    val c = AcTheme.colors
+    Text(stringResource(R.string.menu_netplay), style = AcTheme.type.title, color = c.text)
+    AcButton(stringResource(R.string.menu_back), onClick = actions::back, style = AcButtonStyle.Primary, focusRequester = first)
+    Text(stringResource(R.string.netplay_hint), style = AcTheme.type.label, color = c.textSecondary)
+    StreamSection(netplay, actions)
+    val s = netplay.state
+    val status = when (s) {
+        NetState.Idle -> null
+        is NetState.Waiting -> stringResource(R.string.netplay_waiting)
+        is NetState.Connecting -> stringResource(R.string.netplay_connecting, s.target)
+        is NetState.Connected -> stringResource(R.string.netplay_connected, s.peer) + " · " +
+            (s.pingMs?.let { stringResource(R.string.netplay_ping, it) } ?: stringResource(R.string.netplay_ping_wait))
+        is NetState.Playing -> stringResource(R.string.netplay_playing, s.peer) + " · " +
+            (s.pingMs?.let { stringResource(R.string.netplay_ping, it) } ?: stringResource(R.string.netplay_ping_wait))
+        NetState.Unsupported -> stringResource(R.string.netplay_unsupported)
+        is NetState.Refused -> stringResource(
+            when (s.reason) {
+                Mismatch.PROTOCOL -> R.string.netplay_refused_protocol
+                Mismatch.CORE -> R.string.netplay_refused_core
+                Mismatch.GAME -> R.string.netplay_refused_game
+            },
+            s.peer,
+        )
+        is NetState.Failed -> stringResource(R.string.netplay_failed, s.message)
+        NetState.Closed -> stringResource(R.string.netplay_closed)
+    }
+    if (status != null) Text(status, color = c.text)
+    if (s is NetState.Waiting) {
+        if (s.addresses.isEmpty()) Text(stringResource(R.string.netplay_no_address), style = AcTheme.type.label, color = c.textSecondary)
+        for (a in s.addresses) {
+            val where = "${a.ip}:${s.port}"
+            Text(
+                stringResource(if (a.tailscale) R.string.netplay_addr_tailscale else R.string.netplay_addr_lan, where),
+                color = c.text,
+            )
+        }
+    }
+    if (s is NetState.Playing && s.desyncFrame != null) {
+        Text(stringResource(R.string.netplay_desync, s.desyncFrame), color = c.text)
+    }
+    if (s is NetState.Connected) {
+        when {
+            !netplay.canPlay -> Text(stringResource(R.string.netplay_core_old), style = AcTheme.type.label, color = c.textSecondary)
+            netplay.host -> AcButton(stringResource(R.string.netplay_play), onClick = actions::playNetplay, style = AcButtonStyle.Primary)
+            else -> Text(stringResource(R.string.netplay_wait_host), style = AcTheme.type.label, color = c.textSecondary)
+        }
+    }
+    if (s is NetState.Playing) {
+        AcButton(stringResource(R.string.netplay_stop), onClick = actions::stopNetplayGame)
+    }
+    val busy = s is NetState.Waiting || s is NetState.Connecting || s is NetState.Connected ||
+        s is NetState.Playing || s is NetState.Unsupported
+    if (busy) {
+        AcButton(stringResource(R.string.netplay_leave), onClick = actions::leaveNetplay, style = AcButtonStyle.Danger)
+        return
+    }
+    AcButton(stringResource(R.string.netplay_host), onClick = actions::hostNetplay)
+    var target by remember(netplay.last) { mutableStateOf(netplay.last) }
+    AcTextField(target, { target = it }, Modifier.fillMaxWidth(), placeholder = stringResource(R.string.netplay_address))
+    AcButton(
+        stringResource(R.string.netplay_join),
+        onClick = { actions.joinNetplay(target) },
+        enabled = LocalAddresses.parseTarget(target) != null,
+    )
+}
+
+/** Streaming mode, for consoles too heavy to run on both devices: the guest only watches and sends its pad. */
+@Composable
+private fun StreamSection(netplay: NetplayState, actions: GameMenuActions) {
+    val c = AcTheme.colors
+    if (!netplay.canStream) return
+    Text(stringResource(R.string.stream_section), style = AcTheme.type.body, color = c.text)
+    Text(stringResource(R.string.stream_host_hint), style = AcTheme.type.label, color = c.textSecondary)
+    when (val s = netplay.stream) {
+        StreamState.Idle, StreamState.Closed -> {
+            if (s == StreamState.Closed) Text(stringResource(R.string.stream_ended), color = c.text)
+            AcButton(stringResource(R.string.stream_start), onClick = actions::startStream)
+        }
+        is StreamState.Failed -> {
+            Text(stringResource(R.string.stream_failed, s.message), color = c.text)
+            AcButton(stringResource(R.string.stream_start), onClick = actions::startStream)
+        }
+        is StreamState.Waiting -> {
+            Text(stringResource(R.string.netplay_waiting), color = c.text)
+            if (s.addresses.isEmpty()) Text(stringResource(R.string.netplay_no_address), style = AcTheme.type.label, color = c.textSecondary)
+            for (a in s.addresses) {
+                Text(
+                    stringResource(if (a.tailscale) R.string.netplay_addr_tailscale else R.string.netplay_addr_lan, "${a.ip}:${s.port}"),
+                    color = c.text,
+                )
+            }
+            AcButton(stringResource(R.string.stream_stop), onClick = actions::stopStream, style = AcButtonStyle.Danger)
+        }
+        is StreamState.Streaming -> {
+            Text(stringResource(R.string.stream_streaming, s.guest), color = c.text)
+            AcButton(stringResource(R.string.stream_stop), onClick = actions::stopStream, style = AcButtonStyle.Danger)
+        }
+    }
+}
+
+@Composable
 private fun CheevosPage(list: Cheevos.Achievements?, actions: GameMenuActions, first: FocusRequester) {
     val c = AcTheme.colors
     Text(stringResource(R.string.menu_cheevos), style = AcTheme.type.title, color = c.text)
@@ -578,6 +751,7 @@ internal fun padLabel(bit: Int): String = when (bit) {
     ICore.BUTTON_L3 -> "L3"
     ICore.BUTTON_R3 -> "R3"
     ICore.BUTTON_START -> "Start"
+    PadMapping.FAST_FORWARD -> stringResource(R.string.pad_fast_forward)
     else -> "Select"
 }
 

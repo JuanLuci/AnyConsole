@@ -30,6 +30,8 @@ use anyconsole_ipc::frame::{FORMAT_XRGB8888, SharedFrames};
 use anyconsole_ipc::shm::Event;
 use anyconsole_ipc::{Channel, PORTS, PadState};
 use anyconsole_retro::env::{self, Level, cstr_or, rom_id, sram_name};
+use anyconsole_retro::netplay::{AdvanceResult, Emulator, PadInput};
+use anyconsole_retro::netsession::NetSession;
 use anyconsole_retro::options::Options as CoreOptions;
 use anyconsole_retro::retro::*;
 
@@ -178,6 +180,20 @@ pub fn handle(cmd: Command) -> String {
             RUNNING.load(Acquire) as u8,
             lock(&SESSION).is_some() as u8
         )),
+        Command::NetStart { players, local, delay, window, host, file } => {
+            net_start(players, local, delay, window, host, Path::new(file))
+        }
+        Command::NetStop => {
+            net_stop();
+            Ok(String::new())
+        }
+        Command::NetPush(text) => {
+            if let Some(net) = lock(&NET).as_mut() {
+                net.push(&text.replace(';', "\n"));
+            }
+            Ok(String::new())
+        }
+        Command::NetPull => Ok(lock(&NET).as_mut().map(NetSession::pull).unwrap_or_default().trim_end().replace('\n', ";")),
         Command::Quit => {
             shutdown();
             Ok(String::new())
@@ -379,6 +395,149 @@ fn load_state(path: &Path) -> Result<String, String> {
     })
 }
 
+// ---- Online play (rollback), see netplay.rs / netsession.rs ----
+
+static NET: Mutex<Option<NetSession>> = Mutex::new(None);
+/// A netplay session is on: the emulation thread runs frames through the engine.
+static NET_ON: AtomicBool = AtomicBool::new(false);
+/// Most frames the game may run on guessed pads before waiting for the other side.
+const NET_MAX_WINDOW: u32 = 12;
+
+fn to_input(p: &PadState) -> PadInput {
+    PadInput { buttons: p.buttons, axes: p.axes }
+}
+
+/// The game (the same on both devices) must be on the same state when the session
+/// starts: the host writes its state to `file`, the guest loads the one the host sent.
+fn net_start(players: usize, local: usize, delay: u32, window: u32, host: bool, file: &Path) -> Result<String, String> {
+    if !(2..=PORTS).contains(&players) || local >= players || delay > 8 {
+        return Err("net-start: jogadores, local ou atraso fora do limite".into());
+    }
+    let guard = lock(&SESSION);
+    let s = guard.as_ref().ok_or("nenhum jogo carregado")?;
+    {
+        let _gl = hw::bind();
+        if host {
+            let mut state = Vec::new();
+            // SAFETY: between frames (session lock), with the context current.
+            if !unsafe { serialize_into(s, &mut state) } {
+                return Err("o core não consegue salvar o estado (sem rollback)".into());
+            }
+            write_atomic(file, &state)?;
+            // The host loads its own state back: a core rebases some counters when it loads one
+            // (mGBA's cycle counts), and the guest's fingerprints would never match the host's raw ones.
+            // SAFETY: same as above.
+            if !unsafe { (s.lib.unserialize)(state.as_ptr().cast(), state.len()) } {
+                return Err("o core recusou o próprio estado".into());
+            }
+        } else {
+            let state = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+            // SAFETY: same as above; the core validates the contents.
+            if !unsafe { (s.lib.unserialize)(state.as_ptr().cast(), state.len()) } {
+                return Err("o core recusou o estado do host".into());
+            }
+        }
+    }
+    let mut net = NetSession::new(players, local, delay, window.clamp(1, NET_MAX_WINDOW));
+    // The pad the shell last wrote, until the next frame reads a newer one.
+    net.local_pad = to_input(&lock(&IO.pads)[0]);
+    *lock(&NET) = Some(net);
+    NET_ON.store(true, Release);
+    Ok(String::new())
+}
+
+fn net_stop() {
+    NET_ON.store(false, Release);
+    *lock(&NET) = None;
+    env::FRAME_QUIET.store(false, Relaxed);
+    env::FRAME_HIDDEN.store(false, Relaxed);
+}
+
+/// The core's state into `buf`.
+///
+/// # Safety
+/// Between frames, with the session lock and the GL context current.
+unsafe fn serialize_into(s: &Session, buf: &mut Vec<u8>) -> bool {
+    // SAFETY: guaranteed by the caller; buffer of the size the core asked for.
+    unsafe {
+        let size = (s.lib.serialize_size)();
+        if size == 0 {
+            return false;
+        }
+        buf.resize(size, 0);
+        (s.lib.serialize)(buf.as_mut_ptr().cast(), size)
+    }
+}
+
+/// The running game as the rollback engine sees it.
+struct NetEmu<'a> {
+    s: &'a Session,
+}
+
+impl Emulator for NetEmu<'_> {
+    fn save(&mut self, buf: &mut Vec<u8>) -> bool {
+        // SAFETY: on the emulation thread, between frames, with the session lock and the context.
+        unsafe {
+            // A core rebases some counters when it loads a state (mGBA's cycle counts), so a game that
+            // was rolled back holds other bytes than one that wasn't, though both play the same.
+            // Loading every state back before keeping it makes the fingerprints depend on the game only.
+            serialize_into(self.s, buf)
+                && (self.s.lib.unserialize)(buf.as_ptr().cast(), buf.len())
+                && serialize_into(self.s, buf)
+        }
+    }
+
+    fn load(&mut self, buf: &[u8]) -> bool {
+        // SAFETY: same as above; the state was made by `save` of this very game.
+        unsafe { (self.s.lib.unserialize)(buf.as_ptr().cast(), buf.len()) }
+    }
+
+    fn advance(&mut self, inputs: &[PadInput]) {
+        {
+            let mut pads = lock(&IO.pads);
+            for (pad, input) in pads.iter_mut().zip(inputs) {
+                *pad = PadState { buttons: input.buttons, axes: input.axes, ..EMPTY_PAD };
+            }
+        }
+        // SAFETY: same as above.
+        unsafe { (self.s.lib.run)() };
+    }
+
+    fn set_quiet(&mut self, quiet: bool) {
+        // A replayed frame is neither shown nor heard.
+        env::FRAME_QUIET.store(quiet, Relaxed);
+        env::FRAME_HIDDEN.store(quiet, Relaxed);
+    }
+}
+
+/// One frame of an online game. False if it didn't run (the other side is too
+/// far behind): the loop waits a moment and tries again.
+fn net_frame(s: &Session) -> bool {
+    let mut guard = lock(&NET);
+    let Some(net) = guard.as_mut() else {
+        // Ended between the check and here: an ordinary frame.
+        // SAFETY: game loaded; only the emulation thread calls retro_run.
+        unsafe { (s.lib.run)() };
+        return true;
+    };
+    // This device's pad is the shell's port 0, whatever player it is in the game.
+    if let Some(channel) = lock(&IO.input).as_mut() {
+        if channel.poll(0) {
+            net.local_pad = to_input(channel.last());
+        }
+    }
+    let advanced = matches!(net.step(&mut NetEmu { s }), AdvanceResult::Advanced(_));
+    if let Some(line) = net.report_due() {
+        log(&line);
+        // The shell doesn't keep the core's log: this one stays on disk for whoever hunts a slow game.
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("anyconsole-net.log")) {
+            use std::io::Write;
+            let _ = writeln!(f, "{line}");
+        }
+    }
+    advanced
+}
+
 /// End of the process: stops emulation, writes the SRAM and unloads the game.
 pub fn shutdown() {
     RUNNING.store(false, Release);
@@ -417,19 +576,35 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
 
 /// Runs one frame (if there is a game). Returns the core's fps.
 fn run_frame() -> Option<f64> {
+    let mut stalled = false;
     let fps = {
         let guard = lock(&SESSION);
         let s = guard.as_ref()?;
         let _gl = hw::bind();
-        // SAFETY: game loaded; the session lock serializes retro_run.
-        unsafe { (s.lib.run)() };
+        if NET_ON.load(Acquire) {
+            stalled = !net_frame(s);
+        } else {
+            // SAFETY: game loaded; the session lock serializes retro_run.
+            unsafe { (s.lib.run)() };
+        }
         hw::end_frame();
-        FRAME.fetch_add(1, AcqRel);
+        if !stalled {
+            FRAME.fetch_add(1, AcqRel);
+        }
         s.av.timing.fps
     };
     let samples = std::mem::take(&mut *lock(&IO.pending));
     if !samples.is_empty() {
         write_audio(&samples);
+    }
+    if stalled {
+        // Online and ahead of the other side: wait a moment for its pads.
+        std::thread::sleep(Duration::from_millis(1));
+    } else if NET_ON.load(Acquire) {
+        // The pace of an online game, with no lock held (see `write_audio`).
+        if let Some(audio) = lock(&IO.audio).as_ref() {
+            audio.pace();
+        }
     }
     Some(fps)
 }
@@ -475,8 +650,18 @@ fn sleep_until(deadline: Instant) {
 }
 
 fn write_audio(samples: &[i16]) {
+    // A replayed frame (rollback) makes no sound.
+    if env::FRAME_QUIET.load(Relaxed) {
+        return;
+    }
     if let Some(audio) = lock(&IO.audio).as_mut() {
-        audio.write(samples);
+        if NET_ON.load(Acquire) {
+            // Online, the frame runs with the net session locked: the wait for the queue
+            // happens after it (`run_frame`), so the other side's pads get through meanwhile.
+            audio.queue(samples);
+        } else {
+            audio.write(samples);
+        }
     }
 }
 
@@ -521,7 +706,7 @@ unsafe extern "C" fn environment(cmd: c_uint, data: *mut c_void) -> bool {
 
 unsafe extern "C" fn video_refresh(data: *const c_void, width: c_uint, height: c_uint, pitch: usize) {
     // data == NULL: repeated frame (GET_CAN_DUPE); the region already holds the previous one.
-    if data.is_null() || width == 0 || height == 0 {
+    if data.is_null() || width == 0 || height == 0 || env::FRAME_HIDDEN.load(Relaxed) {
         return;
     }
     let mut frames = lock(&IO.frames);
@@ -565,6 +750,11 @@ unsafe extern "C" fn audio_sample_batch(data: *const i16, frames: usize) -> usiz
 }
 
 unsafe extern "C" fn input_poll() {
+    // Online: the engine put every player's pad in `IO.pads` for this frame
+    // (and read this device's one from the channel itself): leave them alone.
+    if NET_ON.load(Acquire) {
+        return;
+    }
     let mut input = lock(&IO.input);
     let Some(channel) = input.as_mut() else { return };
     let mut pads = lock(&IO.pads);

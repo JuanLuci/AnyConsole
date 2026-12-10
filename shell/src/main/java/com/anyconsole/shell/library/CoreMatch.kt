@@ -10,7 +10,14 @@ object CoreMatch {
     fun extensionOf(fileName: String): String = fileName.substringAfterLast('.', "").lowercase()
 
     /** Extensions used by more than one console: only these go through [sniff]. */
-    val AMBIGUOUS = setOf("exe", "iso", "pbp", "elf", "zip", "cue", "pkg")
+    val AMBIGUOUS = setOf("exe", "iso", "pbp", "elf", "zip", "cue", "pkg", "rvz", "wia", "gcz", "ciso")
+
+    /**
+     * Dolphin's compressed formats, GameCube or Wii by content. They were
+     * taken as GameCube before (a Wii .rvz opened as a GameCube game), so
+     * games already in the library get checked again.
+     */
+    val RECHECK = setOf("rvz", "wia", "gcz", "ciso")
 
     private fun ByteArray.text(n: Int) = if (size >= n) String(this, 0, n, Charsets.ISO_8859_1) else ""
     private fun ByteArray.u16le(i: Int) = (this[i].toInt() and 0xff) or ((this[i + 1].toInt() and 0xff) shl 8)
@@ -79,13 +86,24 @@ object CoreMatch {
                     else -> null
                 }
             }
+            // WIA and RVZ keep a copy of the disc header at 0x58.
+            "rvz", "wia" -> nintendoDisc(read, 0x58)
+            // GCZ: the header says it (sub type 0 GameCube, 1 Wii).
+            "gcz" -> {
+                val h = read(0, 8) ?: return null
+                if (h.u32le(0) != 0xB10BC001L) return null
+                when (h.u32le(4)) {
+                    0L -> "gc"
+                    1L -> "wii"
+                    else -> null
+                }
+            }
+            // CISO: a 0x8000-byte block map, then the disc from its first block.
+            "ciso" -> nintendoDisc(read, 0x8000)
             "iso" -> {
                 segaDisc(read)?.let { return it }
                 // A GameCube/Wii disc isn't ISO 9660: magic number in the header.
-                read(0x18, 8)?.let { h ->
-                    if (h.u32le(4) == 0x3D9F33C2L) return "gc"
-                    if (h.u32le(0) == 0xA39E1C5DL) return "wii"
-                }
+                nintendoDisc(read, 0)?.let { return it }
                 xbox(read)?.let { return it }
                 if (read(0x800, 12)?.text(12) == "PlayStation3") return "ps3"
                 val id = read(0x8008, 11) ?: return null
@@ -147,6 +165,16 @@ object CoreMatch {
     private fun playstation(read: (Long, Int) -> ByteArray?): String {
         val cnf = isoFile(read, "SYSTEM.CNF")
         return if (cnf != null && "BOOT2" in String(cnf, Charsets.ISO_8859_1)) "ps2" else "ps1"
+    }
+
+    /** GameCube or Wii by the magic number of a disc header at [at] (Wii at 0x18, GameCube at 0x1C). */
+    private fun nintendoDisc(read: (Long, Int) -> ByteArray?, at: Long): String? {
+        val h = read(at + 0x18, 8) ?: return null
+        return when {
+            h.u32le(4) == 0x3D9F33C2L -> "gc"
+            h.u32le(0) == 0xA39E1C5DL -> "wii"
+            else -> null
+        }
     }
 
     /** Mega CD and Saturn: sector 0 of the disc starts with the system name. */

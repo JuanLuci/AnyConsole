@@ -24,9 +24,11 @@ internal object RetroNative {
     /** fd of the shell's input region. The fd is duplicated. */
     @JvmStatic external fun setInputChannel(fd: Int): Boolean
 
-    @JvmStatic external fun saveState(): ByteArray?
+    /** The game's state written to [fd] (kept open: the caller closes it). */
+    @JvmStatic external fun saveStateTo(fd: Int): Boolean
 
-    @JvmStatic external fun loadState(state: ByteArray): Boolean
+    /** The game's state read from [fd] (kept open: the caller closes it). */
+    @JvmStatic external fun loadStateFrom(fd: Int): Boolean
 
     /** Shell option or core variable; applies from the next load on. */
     @JvmStatic external fun setOption(key: String, value: String)
@@ -61,4 +63,22 @@ internal object RetroNative {
 
     /** List of the game's achievements (see ICore.getCheevos). */
     @JvmStatic external fun getCheevos(): String
+
+    /** Online play (see ICore.netplayStart). The fd is duplicated. */
+    @JvmStatic external fun netplayStart(players: Int, local: Int, inputDelay: Int, window: Int, fd: Int, sendState: Boolean): Boolean
+
+    @JvmStatic external fun netplayStop()
+
+    /** Lines from the other device (see ICore.netplayPush). */
+    @JvmStatic external fun netplayPush(lines: String)
+
+    /** Lines for the other device and the shell (see ICore.netplayPull). */
+    @JvmStatic external fun netplayPull(): String
+
+    /** The game's sound for a stream (see ICore.streamAudioStart). */
+    @JvmStatic external fun streamAudioStart(): Int
+
+    @JvmStatic external fun streamAudioStop()
+
+    @JvmStatic external fun streamAudioPull(): ByteArray
 }

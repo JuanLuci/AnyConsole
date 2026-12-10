@@ -224,6 +224,7 @@ object TouchLayout {
             select = Btn("−", ICore.BUTTON_SELECT),
             start = Btn("+", ICore.BUTTON_START),
         )
+        // 3DS: Nintendo positions, L and R are L1 and R1, ZL and ZR (New 3DS) are
         // L2 and R2, the Circle Pad is the left stick and the C-Stick the right one.
         // The touch screen is the finger anywhere outside the controls.
         "3ds" -> Spec(
@@ -235,6 +236,7 @@ object TouchLayout {
             ),
             sticks = 2,
         )
+        // Wii U: buttons by position, L and R are L1 and R1, ZL and ZR are L2 and R2.
         "switch", "wiiu" -> Spec(
             Face.DIAMOND,
             NINTENDO,

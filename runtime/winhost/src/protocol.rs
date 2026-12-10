@@ -42,6 +42,10 @@
 //! | `save-sram` | `ok` or `ok sram=none` | Writes the battery save now. |
 //! | `reset` | `ok` | `retro_reset`. |
 //! | `status` | `ok frame=<n> running=<0/1> loaded=<0/1>` | |
+//! | `net-start <players> <local> <delay> <window> <host/guest> <file>` | `ok` | Online play (rollback, see `netsession.rs`): the host writes its state to `<file>`, the guest loads the one the host sent from it; then every frame goes through the engine. Needs the game running (`resume`). |
+//! | `net-stop` | `ok` | Back to ordinary frames. |
+//! | `net-push <lines>` | `ok` | Lines from the other device (`;` stands for a line break). |
+//! | `net-pull` | `ok <lines>` | What the core has to say to the other device since the last call (`;` between lines; `D <frame>` means a desync). |
 //! | `quit` | `ok` | Writes the SRAM, unloads the game and exits with code 0. |
 //!
 //! Values of `core=` and `version=` have spaces replaced by `_`.
@@ -65,6 +69,10 @@ pub enum Command<'a> {
     SaveSram,
     Reset,
     Status,
+    NetStart { players: usize, local: usize, delay: u32, window: u32, host: bool, file: &'a str },
+    NetStop,
+    NetPush(&'a str),
+    NetPull,
     Quit,
 }
 
@@ -92,6 +100,24 @@ pub fn parse(line: &str) -> Result<Command<'_>, String> {
         "save-sram" => Command::SaveSram,
         "reset" => Command::Reset,
         "status" => Command::Status,
+        "net-start" => {
+            let bad = || format!("net-start: use <jogadores> <local> <atraso> <janela> <host/guest> <arquivo>, recebi '{arg}'");
+            let mut words = arg.splitn(6, ' ');
+            let mut number = || words.next().and_then(|w| w.parse::<u32>().ok()).ok_or_else(bad);
+            let (players, local, delay, window) = (number()? as usize, number()? as usize, number()?, number()?);
+            let host = match words.next() {
+                Some("host") => true,
+                Some("guest") => false,
+                _ => return Err(bad()),
+            };
+            match words.next().map(str::trim).filter(|f| !f.is_empty()) {
+                Some(file) => Command::NetStart { players, local, delay, window, host, file },
+                None => return Err(bad()),
+            }
+        }
+        "net-stop" => Command::NetStop,
+        "net-push" => Command::NetPush(arg),
+        "net-pull" => Command::NetPull,
         "quit" | "exit" => Command::Quit,
         "" => return Err("linha vazia".into()),
         other => return Err(format!("comando desconhecido: {other}")),
@@ -129,6 +155,23 @@ mod tests {
         assert!(parse("load").is_err());
         assert!(parse("step x").is_err());
         assert!(parse("dance").is_err());
+    }
+
+    #[test]
+    fn parses_net_commands() {
+        assert_eq!(
+            parse("net-start 2 1 2 8 guest C:\\tmp\\a b.state"),
+            Ok(Command::NetStart { players: 2, local: 1, delay: 2, window: 8, host: false, file: "C:\\tmp\\a b.state" })
+        );
+        assert_eq!(
+            parse("net-start 2 0 2 8 host s.state"),
+            Ok(Command::NetStart { players: 2, local: 0, delay: 2, window: 8, host: true, file: "s.state" })
+        );
+        assert!(parse("net-start 2 0 2 8 maybe s.state").is_err());
+        assert!(parse("net-start 2 0 2 8 host").is_err());
+        assert_eq!(parse("net-push I 1 0 5;C 3 9"), Ok(Command::NetPush("I 1 0 5;C 3 9")));
+        assert_eq!(parse("net-pull"), Ok(Command::NetPull));
+        assert_eq!(parse("net-stop"), Ok(Command::NetStop));
     }
 
     #[test]

@@ -70,12 +70,50 @@ pub fn rumble(port: usize) -> Option<u32> {
     RUMBLE.get(port).map(|r| r.load(Relaxed))
 }
 
+/// Motion of each port as the core reads it (GET_SENSOR_INTERFACE): accelerometer
+/// x, y, z in g, then gyroscope x, y, z in rad/s (f32 bits). The session copies
+/// it from the input channel each frame ([`set_motion`]).
+static MOTION: [[AtomicU32; 6]; 4] = [const { [const { AtomicU32::new(0) }; 6] }; 4];
+
+/// The latest motion of `port`, read from the shell.
+pub fn set_motion(port: usize, accel: [f32; 3], gyro: [f32; 3]) {
+    let Some(slot) = MOTION.get(port) else { return };
+    for (s, v) in slot.iter().zip(accel.into_iter().chain(gyro)) {
+        s.store(v.to_bits(), Relaxed);
+    }
+}
+
+/// Only the phone (player 1) has sensors, and only while the shell turned motion
+/// on: a core that gets a sensor binds it in place of the stick (Dolphin's tilt).
+unsafe extern "C" fn set_sensor_state(port: c_uint, action: c_uint, _rate: c_uint) -> bool {
+    match action {
+        SENSOR_ACCELEROMETER_ENABLE | SENSOR_GYROSCOPE_ENABLE => port == 0 && with_options(|o| o.motion),
+        // Turning off, and the light sensor: nothing to do.
+        _ => action % 2 == 1,
+    }
+}
+
+unsafe extern "C" fn get_sensor_input(port: c_uint, id: c_uint) -> f32 {
+    let Some(motion) = MOTION.get(port as usize) else { return 0.0 };
+    let Some(value) = motion.get(id as usize) else { return 0.0 };
+    // Before the first reading (all zero): at rest, gravity along +z.
+    if id == SENSOR_ID_GYROSCOPE_X - 1 && motion.iter().all(|v| v.load(Relaxed) == 0) {
+        return 1.0;
+    }
+    f32::from_bits(value.load(Relaxed))
+}
+
 /// New game: the core hands over the interfaces (rumble, disks) again if it wants.
 pub fn reset_session_interfaces() {
     *DISK.lock().unwrap_or_else(|e| e.into_inner()) = None;
     RUMBLE_USED.store(false, Relaxed);
     for r in &RUMBLE {
         r.store(0, Relaxed);
+    }
+    for port in &MOTION {
+        for v in port {
+            v.store(0, Relaxed);
+        }
     }
 }
 
@@ -261,6 +299,12 @@ pub unsafe fn environment(cmd: c_uint, data: *mut c_void, pixel_format: &AtomicU
             ENV_GET_RUMBLE_INTERFACE if !data.is_null() => {
                 (*(data as *mut RumbleInterface)).set_rumble_state = Some(set_rumble_state);
                 RUMBLE_USED.store(true, Relaxed);
+                true
+            }
+            ENV_GET_SENSOR_INTERFACE if !data.is_null() => {
+                let sensors = &mut *(data as *mut SensorInterface);
+                sensors.set_sensor_state = Some(set_sensor_state);
+                sensors.get_sensor_input = Some(get_sensor_input);
                 true
             }
             // Files through our VFS: on Android, the ROM comes from the fd with no copy (vfs.rs).

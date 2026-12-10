@@ -141,14 +141,24 @@ abstract class LibretroCoreService : Service() {
             channel?.use { RetroNative.setInputChannel(it.fd) }
         }
 
+        // Older shells pass the state whole through the binder; it goes by a
+        // file in the cache, as saveStateTo / loadStateFrom do.
         override fun saveState(): ByteArray? {
             caller.enforce()
-            return RetroNative.saveState()
+            return throughFile { f ->
+                val ok = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE)
+                    .use { RetroNative.saveStateTo(it.fd) }
+                if (ok) f.readBytes() else null
+            }
         }
 
         override fun loadState(state: ByteArray?) {
             caller.enforce()
-            if (state != null) RetroNative.loadState(state)
+            if (state == null) return
+            throughFile { f ->
+                f.writeBytes(state)
+                ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY).use { RetroNative.loadStateFrom(it.fd) }
+            }
         }
 
         override fun setOption(key: String?, value: String?) {
@@ -225,18 +235,54 @@ abstract class LibretroCoreService : Service() {
         override fun saveStateTo(file: ParcelFileDescriptor?): Boolean {
             caller.enforce()
             requireNotNull(file) { "arquivo ausente" }
-            ParcelFileDescriptor.AutoCloseOutputStream(file).use { out ->
-                val state = RetroNative.saveState() ?: return false
-                out.write(state)
-            }
-            return true
+            // Straight from native code to the file: a Wii state (~180 MB) does
+            // not fit the Java heap twice.
+            return file.use { RetroNative.saveStateTo(it.fd) }
         }
 
         override fun loadStateFrom(file: ParcelFileDescriptor?): Boolean {
             caller.enforce()
             requireNotNull(file) { "arquivo ausente" }
-            val state = ParcelFileDescriptor.AutoCloseInputStream(file).use { it.readBytes() }
-            return RetroNative.loadState(state)
+            return file.use { RetroNative.loadStateFrom(it.fd) }
+        }
+
+        override fun netplayStart(
+            players: Int, localPlayer: Int, inputDelay: Int, window: Int,
+            state: ParcelFileDescriptor?, sendState: Boolean,
+        ): Boolean {
+            caller.enforce()
+            requireNotNull(state) { "arquivo ausente" }
+            return state.use { RetroNative.netplayStart(players, localPlayer, inputDelay, window, it.fd, sendState) }
+        }
+
+        override fun netplayStop() {
+            caller.enforce()
+            RetroNative.netplayStop()
+        }
+
+        override fun netplayPush(lines: String?) {
+            caller.enforce()
+            if (lines != null) RetroNative.netplayPush(lines)
+        }
+
+        override fun netplayPull(): String {
+            caller.enforce()
+            return RetroNative.netplayPull()
+        }
+
+        override fun streamAudioStart(): Int {
+            caller.enforce()
+            return RetroNative.streamAudioStart()
+        }
+
+        override fun streamAudioPull(): ByteArray {
+            caller.enforce()
+            return RetroNative.streamAudioPull()
+        }
+
+        override fun streamAudioStop() {
+            caller.enforce()
+            RetroNative.streamAudioStop()
         }
 
         override fun addFile(name: String?, file: ParcelFileDescriptor?) {
@@ -258,6 +304,16 @@ abstract class LibretroCoreService : Service() {
      * connected"): the image froze about 20 s after pausing from the menu.
      */
     @Synchronized
+    /** [use] with a scratch file in the cache, deleted after. */
+    private fun <T> throughFile(use: (File) -> T): T {
+        val f = File.createTempFile("state", ".tmp", cacheDir)
+        try {
+            return use(f)
+        } finally {
+            f.delete()
+        }
+    }
+
     private fun replaceSurface(surface: Surface?) {
         val old = currentSurface
         RetroNative.setSurface(surface)

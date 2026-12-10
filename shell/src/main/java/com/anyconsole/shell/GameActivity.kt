@@ -74,6 +74,7 @@ import com.anyconsole.shell.game.GameMenuActions
 import com.anyconsole.shell.game.ExtrasState
 import com.anyconsole.shell.touch.TouchLayout
 import com.anyconsole.shell.game.MenuPage
+import com.anyconsole.shell.game.NetplayState
 import com.anyconsole.shell.game.OptionsState
 import com.anyconsole.shell.game.Hotkey
 import com.anyconsole.shell.game.PadMapping
@@ -81,6 +82,10 @@ import com.anyconsole.shell.game.PadPorts
 import com.anyconsole.shell.game.PadState
 import com.anyconsole.shell.game.SaveStates
 import com.anyconsole.shell.game.SlotConfirm
+import com.anyconsole.shell.game.WiiAim
+import com.anyconsole.shell.game.WiiMotion
+import com.anyconsole.shell.game.WiiRemote
+import com.anyconsole.shell.game.WiiRemoteStore
 import com.anyconsole.shell.settings.AppSettings
 import com.anyconsole.shell.settings.GameOverrides
 import com.anyconsole.shell.settings.GameView
@@ -91,6 +96,17 @@ import com.anyconsole.shell.touch.TouchSettings
 import com.anyconsole.shell.ui.theme.AnyConsoleTheme
 import com.anyconsole.shell.ui.theme.ThemeStore
 import com.anyconsole.shell.touch.TouchTracker
+import com.anyconsole.shell.netplay.GameFingerprint
+import com.anyconsole.shell.netplay.LocalAddresses
+import com.anyconsole.shell.netplay.NetIdentity
+import com.anyconsole.shell.netplay.NetLink
+import com.anyconsole.shell.netplay.NetState
+import com.anyconsole.shell.netplay.PlayBridge
+import com.anyconsole.shell.netplay.stream.StreamHost
+import com.anyconsole.shell.netplay.stream.StreamPacket
+import com.anyconsole.shell.netplay.stream.StreamSource
+import com.anyconsole.shell.netplay.stream.StreamState
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -179,6 +195,126 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     private var cheevosOn by mutableStateOf(false)
     /** The achievements page list; null while loading. */
     private var achievements by mutableStateOf<Cheevos.Achievements?>(null)
+
+    // ---- Online multiplayer (see netplay/NetLink): the connection, then playing together by rollback ----
+    private var net: NetLink? = null
+    private var netState by mutableStateOf<NetState>(NetState.Idle)
+    private var netIsHost by mutableStateOf(false)
+    private val netPrefs by lazy { getSharedPreferences("netplay", MODE_PRIVATE) }
+
+    /** Starts a new connection, dropping the one before; only the current one's states reach the menu. */
+    private fun startNet(asHost: Boolean, go: (NetLink) -> Unit) {
+        net?.close()
+        lateinit var link: NetLink
+        link = NetLink(::netIdentity) { s -> runOnUiThread { if (net === link) netState = s } }
+        // An older core has no rollback: the link only checks the connection then.
+        if (apiVersion >= 9) link.bridge = playBridge
+        net = link
+        netIsHost = asHost
+        netState = NetState.Idle
+        go(link)
+    }
+
+    // ---- Streaming mode, host side (see netplay/stream/StreamHost): a guest watches this game and plays as another player ----
+    private var stream: StreamHost? = null
+    private var streamState by mutableStateOf<StreamState>(StreamState.Idle)
+
+    /** What the stream takes from this game: the picture from the view, the sound from the core, the guest's pad as a player. */
+    private val streamSource = object : StreamSource {
+        override val viewWidth get() = surfaceView.width
+        override val viewHeight get() = surfaceView.height
+        override val console get() = intent.getStringExtra(EXTRA_CONSOLE).orEmpty()
+
+        override fun grab(bitmap: Bitmap, handler: Handler, done: (Boolean) -> Unit) {
+            if (surface == null) return done(false)
+            runCatching { PixelCopy.request(surfaceView, bitmap, { done(it == PixelCopy.SUCCESS) }, handler) }
+                .onFailure { done(false) }
+        }
+
+        override fun audioStart(): Int = runCatching { core?.streamAudioStart() }.getOrNull() ?: 0
+        override fun audioPull(): ByteArray = runCatching { core?.streamAudioPull() }.getOrNull() ?: ByteArray(0)
+        override fun audioStop() {
+            runCatching { core?.streamAudioStop() }
+        }
+
+        // Player 1 is always this device's own (the on-screen controller), whatever controllers are connected.
+        override fun portsInUse(): Set<Int> = (listOf(0) + ports.players().map { it.second }).toSet()
+
+        override fun writeInput(pad: StreamPacket.Input) {
+            input?.write(
+                pad.port, pad.bits, pad.lx, pad.ly, pad.rx, pad.ry, pad.l2, pad.r2,
+                pad.pointerX, pad.pointerY, if (pad.pointerFlags != 0) InputChannel.POINTER_DOWN else 0,
+            )
+        }
+    }
+
+    /** The running core, as the link plays through it (ICore.netplayStart and its lines). */
+    private val playBridge = object : PlayBridge {
+        override fun startHost(players: Int, inputDelay: Int, window: Int): ByteArray? =
+            withStateFile { file ->
+                val c = core ?: return@withStateFile null
+                val started = ParcelFileDescriptor.open(
+                    file, ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_TRUNCATE,
+                ).use { c.netplayStart(players, 0, inputDelay, window, it, true) }
+                if (started && file.length() > 0) file.readBytes() else null
+            }
+
+        override fun startGuest(players: Int, inputDelay: Int, window: Int, state: ByteArray): Boolean =
+            withStateFile { file ->
+                val c = core ?: return@withStateFile false
+                file.writeBytes(state)
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                    .use { c.netplayStart(players, 1, inputDelay, window, it, false) }
+            }
+
+        override fun push(lines: String) {
+            core?.netplayPush(lines)
+        }
+
+        override fun pull(): String = core?.netplayPull().orEmpty()
+
+        // Off the caller's thread: it can be the main one (leaving from the menu).
+        override fun stop() {
+            val c = core ?: return
+            coreThread.execute { runCatching { c.netplayStop() } }
+        }
+
+        /** A scratch file in the cache for the state, gone after. */
+        private fun <T> withStateFile(use: (File) -> T): T {
+            val file = File.createTempFile("netplay", ".state", cacheDir)
+            try {
+                return use(file)
+            } finally {
+                file.delete()
+            }
+        }
+    }
+
+    /** The core with its version and the game file's fingerprint. On the connection thread (reads the file). */
+    private fun netIdentity(): NetIdentity {
+        val pkg = intent.getStringExtra(EXTRA_PACKAGE)
+        val version = pkg?.let { p ->
+            runCatching {
+                val info = packageManager.getPackageInfo(p, 0)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
+            }.getOrNull()
+        }
+        val game = contentResolver.openFileDescriptor(intent.data!!, "r")?.use { pfd ->
+            java.io.FileInputStream(pfd.fileDescriptor).channel.use { ch ->
+                GameFingerprint.of(ch.size()) { at, n ->
+                    val buf = java.nio.ByteBuffer.allocate(n)
+                    var pos = at
+                    while (buf.hasRemaining()) {
+                        val r = ch.read(buf, pos)
+                        if (r <= 0) break
+                        pos += r
+                    }
+                    buf.array().copyOf(buf.position())
+                }
+            }
+        } ?: throw IOException("can't read the game")
+        return NetIdentity("$coreKey@${version ?: 0}", game, Build.MODEL)
+    }
     private lateinit var banner: TextView
     private val bannerQueue = ArrayDeque<String>()
     private var bannerShowing = false
@@ -285,6 +421,32 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
     }
 
+    // ---- Wii Remote: how this game holds it, and the phone's motion as its own ----
+    private val isWii by lazy { intent.getStringExtra(EXTRA_CONSOLE) == "wii" }
+    private val wiiRemotes by lazy { WiiRemoteStore(this) }
+    /** This game's remote, known on the core thread (it reads the disc id) before the load. */
+    @Volatile private var wiiRemote = WiiRemote.UPRIGHT
+    @Volatile private var wiiReady = false
+    private val wiiMotion = WiiMotion()
+    private var motionListening = false
+    private val motionListener = object : SensorEventListener {
+        override fun onSensorChanged(e: SensorEvent) {
+            val (x, y) = screenAxes(e.values[0], e.values[1])
+            val z = e.values[2]
+            val changed = when (e.sensor.type) {
+                Sensor.TYPE_ACCELEROMETER -> wiiMotion.onAccel(x, y, z)
+                Sensor.TYPE_GYROSCOPE -> wiiMotion.onGyro(x, y, z)
+                else -> false
+            }
+            if (!changed) return
+            val a = wiiMotion.accel
+            val g = wiiMotion.gyro
+            input?.writeMotion(0, a[0], a[1], a[2], g[0], g[1], g[2])
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
+
     private val deathRecipient = IBinder.DeathRecipient { runOnUiThread { fail(getString(R.string.core_crashed)) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -364,6 +526,14 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                             extras = extras,
                             cheevosAvailable = cheevosOn,
                             achievements = achievements,
+                            netplay = NetplayState(
+                                netState,
+                                netPrefs.getString(NET_LAST, null).orEmpty(),
+                                netIsHost,
+                                apiVersion >= 9,
+                                streamState,
+                                canStream = apiVersion >= 9,
+                            ),
                         )
                     }
                 }
@@ -563,6 +733,26 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     }
 
     private var fastForward = false
+
+    /** When the controller's fast-forward key turned it on, or 0 if that press didn't. */
+    private var fastKeyOnAt = 0L
+
+    /** The controller's fast-forward key ([PadMapping.FAST_FORWARD]): a press turns it on or off. */
+    private fun fastKeyDown(t: Long) {
+        if (fastForward) {
+            setFastForward(false)
+            fastKeyOnAt = 0L
+        } else {
+            setFastForward(true)
+            fastKeyOnAt = t
+        }
+    }
+
+    /** Held for longer than a tap: it only lasted while held. */
+    private fun fastKeyUp(t: Long) {
+        if (fastKeyOnAt != 0L && t - fastKeyOnAt >= FAST_KEY_HOLD_MS) setFastForward(false)
+        fastKeyOnAt = 0L
+    }
 
     /** Fast-forward while the hotkey is held; releasing goes back to the speed chosen in the menu. */
     private fun setFastForward(on: Boolean) {
@@ -794,6 +984,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     private fun syncPlayers() {
         rumble.pads = IntArray(InputChannel.PORTS) { ports.deviceAt(it) ?: -1 }
         if (menuOpen && menuPage == MenuPage.PAD) pad = padState(pad.capturing)
+        // A controller became player 1 (or left): the phone's motion goes off (or back on).
+        updateMotion()
     }
 
     /** Gyro and vibration: only with the game running. */
@@ -805,6 +997,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     /** Gyro and tilt only listen with the option on and the game running. */
     private fun updateGyro() {
         updateTilt()
+        updateMotion()
         val want = aimPrefs.gyro && !menuOpen && !isFinishing && core != null
         if (want == gyroListening) return
         if (want) {
@@ -834,6 +1027,57 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             sendInput()
         }
     }
+
+    /**
+     * Wii: the accelerometer and gyroscope go to the core as the remote's, with
+     * the game running. Each start sets the pose at rest again ([WiiMotion]).
+     */
+    private fun updateMotion() {
+        if (isWii && wiiReady) {
+            val on = phoneMoves
+            if (on != motionSent) {
+                motionSent = on
+                onCore { it.setOption(ICore.OPTION_MOTION, if (on) "on" else "off") }
+            }
+        }
+        val want = isWii && wiiReady && phoneMoves && wiiRemote.takesMotion && !menuOpen && !isFinishing && core != null
+        if (want == motionListening) return
+        if (want) {
+            val accel = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+            wiiMotion.sideways = wiiRemote == WiiRemote.SIDEWAYS
+            wiiMotion.reset()
+            motionListening = sensors.registerListener(motionListener, accel, SensorManager.SENSOR_DELAY_GAME)
+            sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE)?.let {
+                sensors.registerListener(motionListener, it, SensorManager.SENSOR_DELAY_GAME)
+            }
+        } else {
+            sensors.unregisterListener(motionListener)
+            motionListening = false
+        }
+    }
+
+    /**
+     * The phone moves the remote only while no controller plays player 1: with
+     * a gamepad in the hands the phone's own motion is noise, and the core then
+     * tilts the remote with the left stick instead.
+     */
+    private val phoneMoves: Boolean get() = wiiRemotes.motion && ports.deviceAt(0) == null
+    /** The motion option the core has (null: not sent yet). */
+    @Volatile private var motionSent: Boolean? = null
+
+    /** First bytes of the disc image: the game id picks how the remote is held by default. */
+    private fun readDiscId(rom: Uri): String? = runCatching {
+        contentResolver.openInputStream(rom)?.use { s ->
+            val head = ByteArray(WiiRemote.HEAD_SIZE)
+            var n = 0
+            while (n < head.size) {
+                val r = s.read(head, n, head.size - n)
+                if (r < 0) break
+                n += r
+            }
+            WiiRemote.discId(head.copyOf(n))
+        }
+    }.getOrNull()
 
     /** The device's X and Y axes mapped to the screen axes (X right, Y up), by rotation. */
     private fun screenAxes(x: Float, y: Float): Pair<Float, Float> {
@@ -1047,6 +1291,22 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             options = options.copy(pointer = on)
         }
 
+        override fun cycleWiiRemote() {
+            val next = wiiRemote.next()
+            wiiRemote = next
+            wiiRemotes.set(gameId, next)
+            options = options.copy(wiiRemote = next)
+            val device = next.device.toString()
+            onCore { it.setOption(ICore.OPTION_DEVICE, device) }
+        }
+
+        override fun toggleWiiMotion() {
+            val on = !wiiRemotes.motion
+            wiiRemotes.motion = on
+            options = options.copy(wiiMotion = on)
+            updateMotion()
+        }
+
         override fun toggleRewind() {
             if (blockedByHardcore()) return
             appSettings.rewind = !appSettings.rewind
@@ -1054,6 +1314,54 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             updateTouchActions()
             val on = appSettings.rewind.toString()
             onCore { it.setOption(ICore.OPTION_REWIND, on) }
+        }
+
+        override fun openNetplay() {
+            menuPage = MenuPage.NETPLAY
+        }
+
+        override fun hostNetplay() = startNet(asHost = true) { it.host() }
+
+        override fun joinNetplay(target: String) {
+            val (host, port) = LocalAddresses.parseTarget(target) ?: return
+            netPrefs.edit().putString(NET_LAST, target.trim()).apply()
+            startNet(asHost = false) { it.join(host, port) }
+        }
+
+        override fun playNetplay() {
+            net?.play()
+        }
+
+        override fun stopNetplayGame() {
+            net?.stopPlaying()
+        }
+
+        override fun startStream() {
+            stream?.stop()
+            lateinit var host: StreamHost
+            host = StreamHost(streamSource) { s -> runOnUiThread { if (stream === host) streamState = s } }
+            stream = host
+            streamState = StreamState.Idle
+            host.start()
+        }
+
+        override fun stopStream() {
+            stream?.stop()
+            stream = null
+            streamState = StreamState.Idle
+        }
+
+        override fun leaveNetplay() {
+            net?.close()
+            net = null
+            netState = NetState.Idle
+        }
+
+        override fun toggleFastAudio() {
+            appSettings.fastAudio = !appSettings.fastAudio
+            options = options.copy(fastAudio = appSettings.fastAudio)
+            val on = appSettings.fastAudio.toString()
+            onCore { it.setOption(ICore.OPTION_FAST_AUDIO, on) }
         }
 
         override fun cycleRunahead() {
@@ -1188,10 +1496,13 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 fpsDetail = appSettings.fpsDetail,
                 aim = aimPrefs,
                 speed = speed,
+                fastAudio = appSettings.fastAudio,
                 rumble = appSettings.rumble,
                 rewind = appSettings.rewind,
                 runahead = appSettings.runahead,
                 pointer = touchSettings.pointer(touchControls.console),
+                wiiRemote = wiiRemote.takeIf { isWii },
+                wiiMotion = wiiRemotes.motion,
                 touchSize = touchSettings.size,
                 fade = touchSettings.fade,
                 ownLayout = touchSettings.ownLayout(gameId),
@@ -1298,11 +1609,14 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     }
 
     override fun onDestroy() {
+        net?.close()
+        stream?.stop()
         fpsHandler.removeCallbacks(fpsTick)
         rumble.stop()
         getSystemService(InputManager::class.java)?.unregisterInputDeviceListener(deviceListener)
         sensors.unregisterListener(gyroListener)
         sensors.unregisterListener(tiltListener)
+        sensors.unregisterListener(motionListener)
         core?.asBinder()?.unlinkToDeath(deathRecipient, 0)
         core = null
         if (bound) {
@@ -1352,6 +1666,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                     if (version >= 7) {
                         c.setOption(ICore.OPTION_REWIND, appSettings.rewind.toString())
                         c.setOption(ICore.OPTION_RUNAHEAD, appSettings.runahead.toString())
+                        c.setOption(ICore.OPTION_FAST_AUDIO, appSettings.fastAudio.toString())
                         // Achievements: the account goes before the load (the core identifies the game during it).
                         val user = cheevosAccount.user
                         val token = cheevosAccount.token
@@ -1365,6 +1680,20 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                             c.setOption(ICore.OPTION_CHEEVOS_CONSOLE, console.toString())
                             runOnUiThread { startCheevos(c) }
                         }
+                    }
+                    // Wii: how this game holds the remote, the phone's motion and the
+                    // finger as the pointer (before the user's own core options).
+                    if (isWii) {
+                        wiiRemote = wiiRemotes.get(gameId, readDiscId(rom))
+                        c.setOption(ICore.OPTION_DEVICE, wiiRemote.device.toString())
+                        val moves = phoneMoves
+                        motionSent = moves
+                        c.setOption(ICore.OPTION_MOTION, if (moves) "on" else "off")
+                        // The pointer always comes from us: the finger, or the right stick moved like a mouse.
+                        c.setOption(DOLPHIN_IR_MODE, "2")
+                        c.setOption(DOLPHIN_SIDEWAYS_HOTKEY, "Disabled")
+                        wiiReady = true
+                        runOnUiThread { updateLive() }
                     }
                     // What the user picked in this core's options (wins over the plugin's
                     // defaults), and on top of that what changed just for this game.
@@ -1597,6 +1926,10 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         physicalInput(event)
         val port = portFor(event) ?: return true
         if (event.repeatCount != 0) return true
+        if (bit == PadMapping.FAST_FORWARD) {
+            fastKeyDown(event.eventTime)
+            return true
+        }
         val p = ports.pad(port)
         val hotkey = Hotkey.of(bit)
         if (hotkeysOn && hotkey != null && p.buttons and Hotkey.BUTTON != 0) {
@@ -1614,6 +1947,10 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         val bit = keyMap[keyCode] ?: return super.onKeyUp(keyCode, event)
+        if (bit == PadMapping.FAST_FORWARD) {
+            fastKeyUp(event.eventTime)
+            return true
+        }
         val port = portFor(event, assign = false) ?: return true
         val p = ports.pad(port)
         p.buttons = p.buttons and bit.inv()
@@ -1652,26 +1989,83 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
      */
     private fun sendInput(port: Int = 0) {
         val p = ports.pad(port)
+        // Wii (but the Classic Controller): the right stick moves the remote's
+        // pointer ([WiiAim]) instead of reaching the core.
+        val aim = stickAims
+        val (sx, sy) = rightStick(port)
+        if (aim && WiiAim.moving(sx, sy)) startAimTicks()
+        val bits = if (isWii) WiiAim.buttons(p.buttons or p.axisDpad, wiiRemote) else p.buttons or p.axisDpad
         if (port != 0) {
-            input?.write(port, p.buttons or p.axisDpad, p.lx, p.ly, p.rx, p.ry, p.l2, p.r2)
+            if (aim) {
+                input?.write(port, bits, p.lx, p.ly, 0f, 0f, p.l2, p.r2, aims[port][0], aims[port][1], 0)
+            } else {
+                input?.write(port, bits, p.lx, p.ly, p.rx, p.ry, p.l2, p.r2)
+            }
             return
         }
         val t = touch
         val left = t.lx != 0f || t.ly != 0f
-        val right = t.rx != 0f || t.ry != 0f
+        if (t.pointerDown) {
+            aims[0][0] = t.px
+            aims[0][1] = t.py
+        }
+        // Wii, as Starling's virtual mouse: a tap on the trackpad is the remote's A
+        // at the pointer, a long still press its B.
+        val click = if (!isWii) 0 else (if (t.tap) ICore.BUTTON_A else 0) or (if (t.longTap) ICore.BUTTON_B else 0)
         input?.write(
             0,
-            p.buttons or p.axisDpad or t.bits,
+            bits or t.bits or click,
             ((if (left) t.lx else p.lx) + tiltX).coerceIn(-1f, 1f),
             if (left) t.ly else p.ly,
-            ((if (right) t.rx else p.rx) + gyroX).coerceIn(-1f, 1f),
-            ((if (right) t.ry else p.ry) + gyroY).coerceIn(-1f, 1f),
+            if (aim) 0f else (sx + gyroX).coerceIn(-1f, 1f),
+            if (aim) 0f else (sy + gyroY).coerceIn(-1f, 1f),
             p.l2,
             p.r2,
-            t.px,
-            t.py,
+            if (isWii) aims[0][0] else t.px,
+            if (isWii) aims[0][1] else t.py,
             if (t.pointerDown) InputChannel.POINTER_DOWN else 0,
         )
+    }
+
+    /** The right stick of player [port]: for player 1 the on-screen one while in use. */
+    private fun rightStick(port: Int): Pair<Float, Float> {
+        val p = ports.pad(port)
+        if (port == 0 && (touch.rx != 0f || touch.ry != 0f)) return touch.rx to touch.ry
+        return p.rx to p.ry
+    }
+
+    // ---- Wii pointer on the right stick, like a mouse ----
+    private val stickAims: Boolean get() = isWii && wiiRemote != WiiRemote.CLASSIC
+    /** Each player's pointer, 0 to 1 across the screen. */
+    private val aims = Array(InputChannel.PORTS) { floatArrayOf(0.5f, 0.5f) }
+    private var aimTicking = false
+    private var aimLast = 0L
+    private val aimTick = object : Runnable {
+        override fun run() {
+            val now = SystemClock.uptimeMillis()
+            val dt = (now - aimLast).coerceIn(1L, 50L) / 1000f
+            aimLast = now
+            var moving = false
+            for (port in 0 until InputChannel.PORTS) {
+                val (x, y) = rightStick(port)
+                if (!WiiAim.moving(x, y)) continue
+                moving = true
+                val h = surfaceView.height
+                WiiAim.step(aims[port], x, y, dt, if (h > 0) surfaceView.width.toFloat() / h else 16f / 9f)
+                if (port == 0) touchControls.pointAt(aims[0][0], aims[0][1])
+                sendInput(port)
+            }
+            aimTicking = moving && !menuOpen && !isFinishing
+            if (aimTicking) fpsHandler.postDelayed(this, AIM_TICK_MS)
+        }
+    }
+
+    /** The stick left the dead zone: the pointer moves every frame until it comes back. */
+    private fun startAimTicks() {
+        if (aimTicking || menuOpen) return
+        aimTicking = true
+        aimLast = SystemClock.uptimeMillis()
+        fpsHandler.postDelayed(aimTick, AIM_TICK_MS)
     }
 
     private fun sendAll() {
@@ -1697,6 +2091,10 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         private const val TAG = "AnyConsole"
         /** Speed of the fast-forward hotkey (Select + R1). */
         private const val FAST_FORWARD_SPEED = 3f
+        /** The last address typed to join (netplay prefs). */
+        private const val NET_LAST = "last"
+        /** The fast-forward key held this long works as hold, not as an on/off tap. */
+        private const val FAST_KEY_HOLD_MS = 400L
         /** How long each achievement notice stays on screen. */
         private const val BANNER_MS = 4000L
         private const val PROGRESS_MS = 1500L
@@ -1706,6 +2104,11 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         private const val GYRO_NOISE = 0.03f
         /** Gravity on the screen axis (m/s²) that means a fully pushed stick: ~25° of tilt. */
         private const val TILT_FULL = 4.15f
+        /** Dolphin's pointer: "1" the right stick, "2" the pointer device (the finger, and the stick through [WiiAim]). */
+        private const val DOLPHIN_IR_MODE = "dolphin_ir_mode"
+        /** Dolphin flips the remote sideways on L3 by default; the menu picks it per game instead. */
+        private const val DOLPHIN_SIDEWAYS_HOTKEY = "dolphin_hotkey_sideways_toggle"
+        private const val AIM_TICK_MS = 16L
         /** Below this (about 2°) it's the hand, not steering. */
         private const val TILT_DEADZONE = 0.08f
         private const val EXTRA_PACKAGE = "com.anyconsole.extra.CORE_PACKAGE"

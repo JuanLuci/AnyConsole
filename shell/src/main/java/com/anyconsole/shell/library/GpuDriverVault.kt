@@ -1,6 +1,7 @@
 package com.anyconsole.shell.library
 
 import android.content.Context
+import com.anyconsole.core.GpuDriverCheck
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,6 +36,8 @@ class GpuDriverVault private constructor(context: Context) {
         /** meta.json "driverVersion" (e.g. "Vulkan 1.3.284"), may be empty. */
         val version: String,
         val size: Long,
+        /** Libraries it needs that this phone lacks ([GpuDriverCheck]); empty if it should load. */
+        val missing: List<String> = emptyList(),
     )
 
     private val _entries = MutableStateFlow(load())
@@ -55,8 +58,9 @@ class GpuDriverVault private constructor(context: Context) {
     }
 
     /**
-     * Stores the driver zip read from [input] and puts it in use. Null if it is
-     * not a driver (no meta.json with a library that is in the zip).
+     * Stores the driver zip read from [input] and puts it in use, unless it
+     * cannot load on this phone ([Entry.missing]). Null if it is not a driver
+     * (no meta.json with a library that is in the zip).
      */
     @Synchronized
     fun add(input: InputStream, fileName: String): Entry? {
@@ -72,7 +76,10 @@ class GpuDriverVault private constructor(context: Context) {
                 out.write(buf, 0, n)
             }
         }
-        val meta = runCatching { ZipFile(tmp).use(::readMeta) }.getOrNull()
+        var missing = emptyList<String>()
+        val meta = runCatching {
+            ZipFile(tmp).use { zip -> readMeta(zip)?.also { missing = missingLibraries(zip, it) } }
+        }.getOrNull()
         if (meta == null) {
             tmp.delete()
             return null
@@ -88,9 +95,10 @@ class GpuDriverVault private constructor(context: Context) {
             name = meta.optString("name").ifBlank { fileName.substringBeforeLast('.') },
             version = meta.optString("driverVersion"),
             size = target.length(),
+            missing = missing,
         )
         save(_entries.value.filterNot { it.id == id } + entry)
-        use(id)
+        if (missing.isEmpty()) use(id)
         return entry
     }
 
@@ -105,14 +113,17 @@ class GpuDriverVault private constructor(context: Context) {
         val arr = JSONArray(prefs.getString(ENTRIES, null) ?: return emptyList())
         (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
-            Entry(o.getString("id"), o.getString("name"), o.optString("version"), o.getLong("size"))
+            val missing = o.optJSONArray("missing")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty()
+            Entry(o.getString("id"), o.getString("name"), o.optString("version"), o.getLong("size"), missing)
         }.filter { file(it.id).isFile }
     }.getOrDefault(emptyList())
 
     private fun save(list: List<Entry>) {
         _entries.value = list.sortedBy { it.name.lowercase() }
         val arr = JSONArray()
-        for (e in list) arr.put(JSONObject().put("id", e.id).put("name", e.name).put("version", e.version).put("size", e.size))
+        for (e in list) {
+            arr.put(JSONObject().put("id", e.id).put("name", e.name).put("version", e.version).put("size", e.size).put("missing", JSONArray(e.missing)))
+        }
         prefs.edit().putString(ENTRIES, arr.toString()).apply()
     }
 
@@ -161,6 +172,15 @@ class GpuDriverVault private constructor(context: Context) {
             val lib = meta.optString("libraryName")
             if (lib.isEmpty() || !lib.endsWith(".so") || '/' in lib) return false
             return metaName.substringBeforeLast(META) + lib in names
+        }
+
+        /** [GpuDriverCheck] on the zip: the libraries sit next to meta.json. */
+        private fun missingLibraries(zip: ZipFile, meta: JSONObject): List<String> {
+            val names = zip.entries().asSequence().map { it.name }.toList()
+            val folder = metaPath(names)?.substringBeforeLast(META).orEmpty()
+            return GpuDriverCheck.missing(meta.optString("libraryName")) { lib ->
+                zip.getEntry(folder + lib)?.let { e -> zip.getInputStream(e).use { it.readBytes() } }
+            }
         }
 
         private fun safe(name: String) = !name.startsWith("/") && name.split('/', '\\').none { it == ".." }

@@ -36,6 +36,16 @@ class PadMappingTest {
     }
 
     @Test
+    fun fastForwardIsAKeyOfItsOwn() {
+        assertTrue(PadMapping.FAST_FORWARD !in PadMapping.DEFAULT.values)
+        assertTrue(PadMapping.FAST_FORWARD in PadMapping.EDITABLE)
+        assertTrue("outside the core's bits", PadMapping.BUTTONS.none { it and PadMapping.FAST_FORWARD != 0 })
+        val m = PadMapping.assigned(PadMapping.DEFAULT, PadMapping.FAST_FORWARD, KeyEvent.KEYCODE_BUTTON_THUMBR)
+        assertEquals(PadMapping.FAST_FORWARD, m[KeyEvent.KEYCODE_BUTTON_THUMBR])
+        assertEquals(m, PadMapping.decode(PadMapping.encode(m)))
+    }
+
+    @Test
     fun keyNameIsShort() {
         assertEquals("L1", PadMapping.keyName(0, "KEYCODE_BUTTON_L1"))
         assertEquals("SPACE", PadMapping.keyName(0, "KEYCODE_SPACE"))

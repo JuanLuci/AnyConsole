@@ -92,7 +92,15 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
   --max-size <LxA>      tamanho máximo do frame na shared memory (padrão: 1024x1024)
   --port <n>            porta do controle (padrão: 0)
   --timeout <s>         tempo máximo por comando (padrão: 60)
-  -q                    menos log";
+  -q                    menos log
+online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames e o roteiro):
+  --net-host <porta>    espera o outro aparelho nessa porta e começa a jogar (é o jogador 1)
+  --net-join <end:porta>  conecta no host (é o jogador 2; ele começa o jogo)
+  --net-game <id>       impressão digital do jogo (a mesma dos dois lados)
+  --net-core <id>       identidade do core (padrão: a do outro lado)
+  --net-seconds <n>     quanto tempo jogar (padrão: 30)
+  --net-delay <n>, --net-window <n>   atraso de entrada e janela do rollback (padrão: 2 e 8)
+  O botão apertado muda sozinho a cada 0,3 s; o PNG do último frame vai em <out>/net-final.png.";
 
     #[derive(Debug)]
     enum Action {
@@ -126,6 +134,13 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
         port: usize,
         timeout: Duration,
         quiet: bool,
+        net_host: Option<u16>,
+        net_join: Option<String>,
+        net_core: Option<String>,
+        net_game: String,
+        net_seconds: u64,
+        net_delay: u32,
+        net_window: u32,
     }
 
     fn parse_frame(s: &str) -> Result<u64, String> {
@@ -221,6 +236,13 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
             port: 0,
             timeout: Duration::from_secs(60),
             quiet: false,
+            net_host: None,
+            net_join: None,
+            net_core: None,
+            net_game: String::new(),
+            net_seconds: 30,
+            net_delay: 2,
+            net_window: 8,
         };
         let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
         let mut args = std::env::args().skip(1);
@@ -272,6 +294,13 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
                     cfg.timeout = Duration::from_secs(value()?.parse().map_err(|_| "--timeout inválido".to_string())?)
                 }
                 "-q" | "--quiet" => cfg.quiet = true,
+                "--net-host" => cfg.net_host = Some(value()?.parse().map_err(|_| "--net-host inválido".to_string())?),
+                "--net-join" => cfg.net_join = Some(value()?),
+                "--net-core" => cfg.net_core = Some(value()?),
+                "--net-game" => cfg.net_game = value()?,
+                "--net-seconds" => cfg.net_seconds = value()?.parse().map_err(|_| "--net-seconds inválido".to_string())?,
+                "--net-delay" => cfg.net_delay = value()?.parse().map_err(|_| "--net-delay inválido".to_string())?,
+                "--net-window" => cfg.net_window = value()?.parse().map_err(|_| "--net-window inválido".to_string())?,
                 "-h" | "--help" => return Err(USAGE.into()),
                 other => return Err(format!("argumento desconhecido: {other}\n{USAGE}")),
             }
@@ -281,6 +310,12 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
         }
         if cfg.port >= anyconsole_ipc::PORTS {
             return Err(format!("--port vai de 0 a {}", anyconsole_ipc::PORTS - 1));
+        }
+        if cfg.net_host.is_some() && cfg.net_join.is_some() {
+            return Err("--net-host e --net-join são alternativos".into());
+        }
+        if (cfg.net_host.is_some() || cfg.net_join.is_some()) && cfg.net_game.is_empty() {
+            return Err(format!("online precisa de --net-game\n{USAGE}"));
         }
         Ok(cfg)
     }
@@ -500,6 +535,10 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
         };
         write_pad(0);
 
+        if cfg.net_host.is_some() || cfg.net_join.is_some() {
+            return netplay(&cfg, &mut core, &mut frames, &channel);
+        }
+
         for ev in &events {
             if ev.frame > current {
                 let reply = step(&mut core, &mut frames, ev.frame - current)?;
@@ -580,6 +619,216 @@ uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
         }
         println!("{total} frames rodados; {failures} comparação(ões) falharam");
         Ok(failures)
+    }
+
+    /// Plays online with another AnyConsole (a phone, or another PC): the game runs in real
+    /// time, the cores trade pads through the corehost's `net-*` commands and this side
+    /// carries them over TCP (`netlink.rs`). The button pressed changes by itself.
+    fn netplay(cfg: &Config, core: &mut Core, frames: &mut SharedFrames, channel: &Channel) -> Result<u32, String> {
+        use anyconsole_winhost::netlink::{self, Message};
+        use std::net::{TcpListener, TcpStream};
+        use std::time::Instant;
+
+        core.cmd("resume")?;
+        core.quiet = true; // a command every few milliseconds from here on
+
+        let stream = if let Some(port) = cfg.net_host {
+            let listener = TcpListener::bind(("0.0.0.0", port)).map_err(|e| format!("porta {port}: {e}"))?;
+            println!("esperando o outro aparelho na porta {port}...");
+            listener.accept().map_err(|e| e.to_string())?.0
+        } else {
+            let addr = cfg.net_join.as_deref().unwrap_or_default();
+            println!("conectando em {addr}...");
+            TcpStream::connect(addr).map_err(|e| format!("{addr}: {e}"))?
+        };
+        stream.set_nodelay(true).map_err(|e| e.to_string())?;
+        let mut writer = stream.try_clone().map_err(|e| e.to_string())?;
+        let (tx, rx) = mpsc::channel::<Result<Message, String>>();
+        std::thread::spawn(move || {
+            let mut reader = BufReader::new(stream);
+            loop {
+                let m = netlink::read(&mut reader).map_err(|e| e.to_string());
+                let failed = m.is_err();
+                if tx.send(m).is_err() || failed {
+                    break;
+                }
+            }
+        });
+        let send = |writer: &mut TcpStream, m: &Message| netlink::write(writer, m).map_err(|e| format!("conexão: {e}"));
+
+        // Who is on the other side. A phone sends first and then reads; with `--net-core` this
+        // side can do the same (two harnesses on one PC: one of them has to speak first).
+        let mut sent_hello = false;
+        if let Some(core_id) = &cfg.net_core {
+            send(&mut writer, &Message::Hello { protocol: netlink::PROTOCOL, core: core_id.clone(), game: cfg.net_game.clone(), name: "PC".into() })?;
+            sent_hello = true;
+        }
+        let hello = match rx.recv_timeout(Duration::from_secs(10)) {
+            Ok(Ok(m @ Message::Hello { .. })) => m,
+            Ok(Ok(other)) => return Err(format!("esperava o Hello, veio {other:?}")),
+            Ok(Err(e)) => return Err(format!("o outro lado fechou: {e}")),
+            Err(_) => return Err("o outro lado não se apresentou em 10 s".into()),
+        };
+        let Message::Hello { protocol, core: peer_core, game: peer_game, name } = hello else { unreachable!() };
+        println!("outro aparelho: {name} (protocolo {protocol}, core {peer_core}, jogo {peer_game})");
+        if peer_game != cfg.net_game {
+            println!("aviso: o jogo do outro lado é outro; ele deve recusar");
+        }
+        if !sent_hello {
+            send(&mut writer, &Message::Hello { protocol: netlink::PROTOCOL, core: peer_core, game: cfg.net_game.clone(), name: "PC".into() })?;
+        }
+
+        let state_file = std::path::absolute(cfg.out.join("net-state.bin")).map_err(|e| e.to_string())?;
+        let buttons_cycle: Vec<u32> = ["RIGHT", "B", "LEFT", "A", "UP", "DOWN"].iter().map(|n| buttons::mask(n).unwrap_or(0)).collect();
+        let write_pad = |held: u32| {
+            channel.write(0, &PadState { time_ns: now_ns(), buttons: held, axes: [0.0; 6], ..Default::default() });
+        };
+
+        let start = Instant::now();
+        let mut playing = false;
+        let mut started = false;
+        let (mut lines_in, mut lines_out, mut pings) = (0u32, 0u32, 0i32);
+        let mut desync: Option<String> = None;
+        let mut rtt_ms = None;
+        let mut next_ping = Instant::now();
+        let mut next_report = Instant::now() + Duration::from_secs(5);
+        let mut last_button = usize::MAX;
+        let mut closed = false;
+
+        'play: while start.elapsed() < Duration::from_secs(cfg.net_seconds) {
+            // What came from the other side.
+            loop {
+                match rx.try_recv() {
+                    Ok(Ok(Message::Ping { n, t })) => send(&mut writer, &Message::Pong { n, t })?,
+                    Ok(Ok(Message::Pong { t, .. })) => {
+                        rtt_ms = Some(((start.elapsed().as_nanos() as i64 - t) / 1_000_000).max(0));
+                    }
+                    Ok(Ok(Message::Hello { .. })) => {}
+                    Ok(Ok(Message::Begin { players, input_delay, window, state })) => {
+                        if playing {
+                            continue;
+                        }
+                        std::fs::write(&state_file, &state).map_err(|e| format!("{}: {e}", state_file.display()))?;
+                        let reply = core.cmd(&format!(
+                            "net-start {players} 1 {input_delay} {window} guest {}",
+                            state_file.display()
+                        ));
+                        match reply {
+                            Ok(_) => {
+                                playing = true;
+                                println!("jogando como jogador 2 (estado de {} bytes, atraso {input_delay}, janela {window})", state.len());
+                            }
+                            Err(e) => {
+                                println!("não consegui entrar: {e}");
+                                send(&mut writer, &Message::End)?;
+                            }
+                        }
+                    }
+                    Ok(Ok(Message::Lines(text))) => {
+                        if playing {
+                            lines_in += 1;
+                            core.cmd(&format!("net-push {}", text.trim_end().replace('\n', ";")))?;
+                        }
+                    }
+                    Ok(Ok(Message::End)) => {
+                        if playing {
+                            core.cmd("net-stop")?;
+                            playing = false;
+                            println!("o outro lado parou de jogar");
+                        }
+                    }
+                    Ok(Err(e)) => {
+                        println!("conexão encerrada: {e}");
+                        closed = true;
+                        break 'play;
+                    }
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        closed = true;
+                        break 'play;
+                    }
+                }
+            }
+
+            // Listening side: starts the game together once the other one has introduced itself.
+            if cfg.net_host.is_some() && !playing && !started {
+                started = true;
+                core.cmd(&format!("net-start 2 0 {} {} host {}", cfg.net_delay, cfg.net_window, state_file.display()))?;
+                let state = std::fs::read(&state_file).map_err(|e| format!("{}: {e}", state_file.display()))?;
+                println!("começando como jogador 1 (estado de {} bytes)", state.len());
+                playing = true;
+                send(
+                    &mut writer,
+                    &Message::Begin { players: 2, input_delay: cfg.net_delay as i32, window: cfg.net_window as i32, state },
+                )?;
+            }
+
+            if playing {
+                let reply = core.cmd("net-pull")?;
+                let text = reply.strip_prefix("ok").unwrap_or("").trim();
+                if !text.is_empty() {
+                    let mut wire = String::new();
+                    for line in text.split(';').filter(|l| !l.is_empty()) {
+                        if line.starts_with("D ") {
+                            if desync.is_none() {
+                                println!("DESSINCRONIA: {line}");
+                            }
+                            desync.get_or_insert_with(|| line.to_owned());
+                        } else {
+                            wire.push_str(line);
+                            wire.push('\n');
+                        }
+                    }
+                    if !wire.is_empty() {
+                        lines_out += 1;
+                        send(&mut writer, &Message::Lines(wire))?;
+                    }
+                }
+            }
+
+            let slot = (start.elapsed().as_millis() / 300) as usize % buttons_cycle.len();
+            if slot != last_button {
+                last_button = slot;
+                write_pad(buttons_cycle[slot]);
+            }
+            if Instant::now() >= next_ping {
+                next_ping += Duration::from_secs(1);
+                pings += 1;
+                send(&mut writer, &Message::Ping { n: pings, t: start.elapsed().as_nanos() as i64 })?;
+            }
+            if Instant::now() >= next_report {
+                next_report += Duration::from_secs(5);
+                let status = core.cmd("status")?;
+                println!(
+                    "{:>3} s: {status}; pads enviados {lines_out}, recebidos {lines_in}, ping {} ms",
+                    start.elapsed().as_secs(),
+                    rtt_ms.map_or("?".to_string(), |v| v.to_string())
+                );
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+
+        write_pad(0);
+        let status = core.cmd("status")?;
+        let frame = protocol::field(&status, "frame").and_then(|f| f.parse::<u64>().ok()).unwrap_or(0);
+        if let Ok(img) = grab(frames, frame) {
+            let path = cfg.out.join("net-final.png");
+            write_png(&path, &img)?;
+            println!("último frame ({frame}): {}", path.display());
+        }
+        if playing && !closed {
+            let _ = send(&mut writer, &Message::End);
+        }
+        core.cmd("quit")?;
+        let code = core.process.wait().map_err(|e| e.to_string())?;
+        if code != 0 {
+            return Err(format!("corehost saiu com o código {code}"));
+        }
+        println!(
+            "{frame} frames; pads enviados {lines_out}, recebidos {lines_in}; {}",
+            desync.as_deref().unwrap_or("sem dessincronia")
+        );
+        Ok(u32::from(desync.is_some()))
     }
 
     fn log(cfg: &Config, msg: &str) {

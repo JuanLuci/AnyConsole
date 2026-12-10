@@ -121,42 +121,13 @@ pub extern "system" fn Java_com_anyconsole_retro_RetroNative_setInputChannel(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_saveState(
-    env: *mut JNIEnv,
-    _: jclass,
-) -> jbyteArray {
-    let Some(state) = host::save_state() else { return core::ptr::null_mut() };
-    // SAFETY: env valid; array created with the state's exact size.
-    unsafe {
-        let (Some(new), Some(set)) = ((**env).NewByteArray, (**env).SetByteArrayRegion) else {
-            return core::ptr::null_mut();
-        };
-        let array = new(env, state.len() as i32);
-        if !array.is_null() {
-            set(env, array, 0, state.len() as i32, state.as_ptr().cast());
-        }
-        array
-    }
+pub extern "system" fn Java_com_anyconsole_retro_RetroNative_saveStateTo(_: *mut JNIEnv, _: jclass, fd: jint) -> jboolean {
+    host::save_state_to(fd) as jboolean
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_loadState(
-    env: *mut JNIEnv,
-    _: jclass,
-    state: jbyteArray,
-) -> jboolean {
-    if state.is_null() {
-        return 0;
-    }
-    // SAFETY: env valid; copy of the Java array into a Vec of the same size.
-    let bytes = unsafe {
-        let (Some(len), Some(get)) = ((**env).GetArrayLength, (**env).GetByteArrayRegion) else { return 0 };
-        let n = len(env, state);
-        let mut buf = vec![0u8; n.max(0) as usize];
-        get(env, state, 0, n, buf.as_mut_ptr().cast());
-        buf
-    };
-    host::load_state(&bytes) as jboolean
+pub extern "system" fn Java_com_anyconsole_retro_RetroNative_loadStateFrom(_: *mut JNIEnv, _: jclass, fd: jint) -> jboolean {
+    host::load_state_from(fd) as jboolean
 }
 
 #[unsafe(no_mangle)]
@@ -274,6 +245,65 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_answerCheevo
         }
     };
     crate::cheevos::answer(id as u32, status, &bytes);
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_anyconsole_retro_RetroNative_netplayStart(
+    _: *mut JNIEnv,
+    _: jclass,
+    players: jint,
+    local: jint,
+    input_delay: jint,
+    window: jint,
+    fd: jint,
+    send_state: jboolean,
+) -> jboolean {
+    if players < 0 || local < 0 || input_delay < 0 || window < 0 {
+        return 0;
+    }
+    host::net_start(players as usize, local as usize, input_delay as u32, window as u32, fd, send_state != 0) as jboolean
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_anyconsole_retro_RetroNative_netplayStop(_: *mut JNIEnv, _: jclass) {
+    host::net_stop();
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_netplayPush(env: *mut JNIEnv, _: jclass, lines: jstring) {
+    // SAFETY: argument of the JNI call.
+    let Some(lines) = (unsafe { to_cstring(env, lines) }) else { return };
+    host::net_push(&lines.to_string_lossy());
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_netplayPull(env: *mut JNIEnv, _: jclass) -> jstring {
+    // SAFETY: env of the JNI call.
+    unsafe { to_jstring(env, &host::net_pull()) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_anyconsole_retro_RetroNative_streamAudioStart(_: *mut JNIEnv, _: jclass) -> jint {
+    host::stream_audio_start()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_anyconsole_retro_RetroNative_streamAudioStop(_: *mut JNIEnv, _: jclass) {
+    host::stream_audio_stop();
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_streamAudioPull(env: *mut JNIEnv, _: jclass) -> jbyteArray {
+    let bytes = host::stream_audio_pull();
+    // SAFETY: env valid during the call; the array is copied from `bytes`, which lives until it ends.
+    unsafe {
+        let (Some(new), Some(set)) = ((**env).NewByteArray, (**env).SetByteArrayRegion) else { return core::ptr::null_mut() };
+        let array = new(env, bytes.len() as jint);
+        if !array.is_null() && !bytes.is_empty() {
+            set(env, array, 0, bytes.len() as jint, bytes.as_ptr().cast());
+        }
+        array
+    }
 }
 
 #[unsafe(no_mangle)]

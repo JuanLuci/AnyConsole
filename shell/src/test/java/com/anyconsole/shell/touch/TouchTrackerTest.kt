@@ -2,6 +2,7 @@ package com.anyconsole.shell.touch
 
 import com.anyconsole.core.ICore
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -157,6 +158,48 @@ class TouchTrackerTest {
         val cross = t.control("✕")
         t.down(2, cross.cx, cross.cy, 20)
         assertTrue(!t.output(20).pointerDown)
+    }
+
+    @Test
+    fun trackpadMovesByTheFingerTapClicksLongPressClicksTwo() {
+        val t = fps().apply {
+            height = h
+            config = config.copy(pointer = true, trackpad = true)
+        }
+        val (x, y) = freeRight
+        // Touching down doesn't move the point; sliding moves it 1:1 across the screen.
+        t.down(1, x, y, 0)
+        assertEquals(0.5f, t.output(0).px, 0.001f)
+        t.move(1, x + w * 0.1f, y, 20)
+        t.move(1, x + w * 0.1f, y + h * 0.1f, 40)
+        var o = t.output(40)
+        assertEquals(0.6f, o.px, 0.001f)
+        assertEquals(0.6f, o.py, 0.001f)
+        // Moved: lifting leaves the point there and doesn't click.
+        t.up(1, 60)
+        o = t.output(70)
+        assertFalse(o.tap)
+        assertEquals(0.6f, o.px, 0.001f)
+        // A tap clicks at the point, which stays put (not where the finger is).
+        t.down(2, x, y, 1000)
+        assertFalse(t.output(1050).tap)
+        t.up(2, 1100)
+        o = t.output(1110)
+        assertTrue(o.tap)
+        assertEquals(0.6f, o.px, 0.001f)
+        assertTrue(t.needsTick())
+        assertFalse(t.output(1100 + TouchTracker.CLICK_MS).tap)
+        assertFalse(t.needsTick())
+        // Held still: the second click, once, and no click on lifting.
+        t.down(3, x, y, 2000)
+        assertFalse(t.output(2000 + TouchTracker.LONG_MS - 1).longTap)
+        assertTrue(t.output(2000 + TouchTracker.LONG_MS).longTap)
+        assertFalse(t.output(2000 + TouchTracker.LONG_MS + TouchTracker.CLICK_MS).longTap)
+        t.up(3, 2700)
+        assertFalse(t.output(2710).tap)
+        // A controller's stick moved it: the trackpad goes on from there.
+        t.pointAt(0.2f, 0.3f)
+        assertEquals(0.2f, t.output(3000).px, 0.001f)
     }
 
     @Test

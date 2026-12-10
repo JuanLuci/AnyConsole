@@ -14,6 +14,8 @@
 #![allow(clippy::missing_safety_doc)]
 
 pub mod buttons;
+pub mod netlink;
+pub mod online;
 pub mod pixels;
 pub mod png;
 pub mod protocol;

@@ -141,6 +141,8 @@
     <string name="gpu_remove">Remover</string>
     <string name="gpu_added">Driver de vídeo adicionado e em uso: %1$s</string>
     <string name="gpu_not_driver">%1$s não é um driver de vídeo (falta o meta.json com a biblioteca)</string>
+    <string name="gpu_cannot_load">%1$s adicionado, mas não carrega neste celular (precisa de %2$s). O driver em uso não mudou.</string>
+    <string name="gpu_missing">Não carrega neste celular: precisa de %1$s</string>
     <string name="bios_title">BIOS</string>
     <string name="bios_hint">Adicione BIOS pelo Adicionar (arquivo solto, pasta ou .zip). Elas ficam guardadas no app e vão sozinhas pros cores que você instalar depois.</string>
     <string name="bios_missing">Ainda sem BIOS: %1$s (os jogos não abrem sem ela)</string>

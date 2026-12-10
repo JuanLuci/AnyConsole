@@ -5,7 +5,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use crate::sys::android::*;
-use crate::{InputBlock, PORTS, PadState, REGION_SIZE};
+use crate::{InputBlock, MotionState, PORTS, PadState, REGION_SIZE};
 
 pub struct Channel {
     fd: c_int,
@@ -106,6 +106,18 @@ impl Channel {
 
     pub fn last(&self) -> &PadState {
         &self.last
+    }
+
+    pub fn write_motion(&self, port: usize, state: &MotionState) -> bool {
+        if !self.writable || port >= PORTS {
+            return false;
+        }
+        self.block().motion[port].write(state);
+        true
+    }
+
+    pub fn read_motion(&self, port: usize) -> Option<MotionState> {
+        self.block().motion.get(port)?.read()
     }
 }
 

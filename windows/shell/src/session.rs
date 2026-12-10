@@ -15,6 +15,7 @@ use std::time::Duration;
 use anyconsole_ipc::frame::{FORMAT_XRGB8888, SharedFrames};
 use anyconsole_ipc::shm::{Event, close_handle};
 use anyconsole_ipc::Channel;
+use anyconsole_winhost::online::Commands;
 use anyconsole_winhost::protocol;
 use anyconsole_winhost::spawn::CoreProcess;
 
@@ -41,10 +42,39 @@ pub struct LoadInfo {
     pub render: String,
 }
 
-pub struct Session {
-    process: CoreProcess,
+/// The corehost's command line (stdin and the replies from stdout). Shared: the UI and the
+/// online-play thread both send commands, one at a time (the reply goes to whoever asked).
+pub struct Pipe {
+    io: Mutex<PipeIo>,
+}
+
+struct PipeIo {
     stdin: File,
     replies: Receiver<String>,
+}
+
+impl Pipe {
+    /// Sends a command and waits for the reply. `err ...` becomes Err.
+    pub fn run(&self, line: &str, timeout: Duration) -> Result<String, String> {
+        let mut io = self.io.lock().unwrap_or_else(|e| e.into_inner());
+        writeln!(io.stdin, "{line}").and_then(|_| io.stdin.flush()).map_err(|_| "o core fechou".to_string())?;
+        let reply = io.replies.recv_timeout(timeout).map_err(|_| format!("o core não respondeu a '{line}'"))?;
+        match reply.strip_prefix("err") {
+            Some(msg) => Err(msg.trim().to_string()),
+            None => Ok(reply),
+        }
+    }
+}
+
+impl Commands for Pipe {
+    fn cmd(&self, line: &str) -> Result<String, String> {
+        self.run(line, Duration::from_secs(5))
+    }
+}
+
+pub struct Session {
+    process: CoreProcess,
+    pipe: Arc<Pipe>,
     channel: Arc<Channel>,
     /// The region and the event are kept for the frame thread until [`Session::take_feed`].
     feed: Option<Feed>,
@@ -143,8 +173,7 @@ impl Session {
 
         let mut s = Session {
             process,
-            stdin,
-            replies,
+            pipe: Arc::new(Pipe { io: Mutex::new(PipeIo { stdin, replies }) }),
             channel: Arc::from(channel),
             feed: Some(Feed { frames, event }),
             log,
@@ -175,12 +204,12 @@ impl Session {
     }
 
     fn cmd(&mut self, line: &str, timeout: Duration) -> Result<String, String> {
-        writeln!(self.stdin, "{line}").and_then(|_| self.stdin.flush()).map_err(|_| "o core fechou".to_string())?;
-        let reply = self.replies.recv_timeout(timeout).map_err(|_| format!("o core não respondeu a '{line}'"))?;
-        match reply.strip_prefix("err") {
-            Some(msg) => Err(msg.trim().to_string()),
-            None => Ok(reply),
-        }
+        self.pipe.run(line, timeout)
+    }
+
+    /// The command line, for the online-play thread.
+    pub fn pipe(&self) -> Arc<Pipe> {
+        self.pipe.clone()
     }
 
     /// Hands the region and the event to the frame thread (only once).

@@ -175,6 +175,11 @@ class AppSettings(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean("auto_save", true)
         set(v) = prefs.edit().putBoolean("auto_save", v).apply()
 
+    /** Sound in fast-forward too (pieces of it); off mutes it, as in RetroArch. */
+    var fastAudio: Boolean
+        get() = prefs.getBoolean("fast_audio", false)
+        set(v) = prefs.edit().putBoolean("fast_audio", v).apply()
+
     /** Rewind buffer (uses memory and a bit of processing). */
     var rewind: Boolean
         get() = prefs.getBoolean("rewind", false)

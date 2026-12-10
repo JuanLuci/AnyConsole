@@ -142,8 +142,13 @@ pub const CORES: &[CoreSpec] = &[
             ("iso", "wii"),
             ("gcm", "gc"),
             ("gcz", "gc"),
+            ("gcz", "wii"),
             ("rvz", "gc"),
+            ("rvz", "wii"),
+            ("wia", "gc"),
+            ("wia", "wii"),
             ("ciso", "gc"),
+            ("ciso", "wii"),
             ("wbfs", "wii"),
             ("wad", "wii"),
             ("dol", "gc"),
@@ -163,12 +168,9 @@ pub const CORES: &[CoreSpec] = &[
         options: NONE,
     },
     // Libretro ports of the newer consoles, the same cores as the Android
-    // before the external emulators below: with both installed, the core
-    // runs the game inside AnyConsole.
-    CoreSpec {
-        exts: &[("3ds", "3ds"), ("3dsx", "3ds"), ("cci", "3ds"), ("cxi", "3ds"), ("app", "3ds"), ("z3dsx", "3ds"), ("zcci", "3ds"), ("zcxi", "3ds")],
-        options: NONE,
-    },
+    // plugins (xemu, xenia, vita3k, cemu, rpcs3). They come before the
+    // external emulators below: with both installed, the core runs the game
+    // inside AnyConsole.
     // Needs mcpx_1.0.bin and Complex_4627v1.03.bin in <system>/xemu.
     CoreSpec { file: "xemu_libretro", name: "xemu", exts: &[("iso", "xbox"), ("xiso", "xbox")], options: NONE },
     // Vulkan (or Direct3D 12); no BIOS.
@@ -330,7 +332,19 @@ fn cue_console(cue: &Path) -> Option<&'static str> {
 const XBOX_MEDIA: &[u8] = b"MICROSOFT*XBOX*MEDIA";
 
 /// Extensions that more than one console uses.
-const AMBIGUOUS: &[&str] = &["exe", "iso", "pbp", "elf", "zip", "bin", "pkg"];
+const AMBIGUOUS: &[&str] = &["exe", "iso", "pbp", "elf", "zip", "bin", "pkg", "rvz", "wia", "gcz", "ciso"];
+
+/// GameCube or Wii by the magic number of a disc header at `at` (Wii at 0x18, GameCube at 0x1C).
+fn nintendo_disc(read: &mut impl FnMut(u64, usize) -> Option<Vec<u8>>, at: u64) -> Option<&'static str> {
+    let h = read(at + 0x18, 8)?;
+    if h.get(4..8) == Some(&[0xC2, 0x33, 0x9F, 0x3D][..]) {
+        Some("gc")
+    } else if h.get(..4) == Some(&[0x5D, 0x1C, 0x9E, 0xA3][..]) {
+        Some("wii")
+    } else {
+        None
+    }
+}
 
 /// The same `CoreMatch.sniff` as on Android, with `read(offset, n)` reading the
 /// file:
@@ -361,15 +375,26 @@ pub fn sniff_with(ext: &str, mut read: impl FnMut(u64, usize) -> Option<Vec<u8>>
                 None
             }
         }
+        // Dolphin's compressed formats. WIA and RVZ keep a copy of the disc
+        // header at 0x58; GCZ says it in its header (sub type 0 GameCube, 1
+        // Wii); CISO has a 0x8000-byte block map, then the disc.
+        "rvz" | "wia" => nintendo_disc(&mut read, 0x58),
+        "gcz" => {
+            let h = read(0, 8)?;
+            if h[..4] != [0x01, 0xC0, 0x0B, 0xB1] {
+                return None;
+            }
+            match h[4..] {
+                [0, 0, 0, 0] => Some("gc"),
+                [1, 0, 0, 0] => Some("wii"),
+                _ => None,
+            }
+        }
+        "ciso" => nintendo_disc(&mut read, 0x8000),
         "iso" => {
             // A GameCube/Wii disc isn't ISO 9660: magic number in the header.
-            if let Some(h) = read(0x18, 8) {
-                if h[4..] == [0xC2, 0x33, 0x9F, 0x3D] {
-                    return Some("gc");
-                }
-                if h[..4] == [0x5D, 0x1C, 0x9E, 0xA3] {
-                    return Some("wii");
-                }
+            if let Some(console) = nintendo_disc(&mut read, 0) {
+                return Some(console);
             }
             if let Some(console) = xbox_disc(&mut read) {
                 return Some(console);

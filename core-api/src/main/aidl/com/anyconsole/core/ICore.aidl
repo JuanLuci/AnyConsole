@@ -15,7 +15,7 @@ import android.view.Surface;
 interface ICore {
     // ---- Shared constants (generated for Java, Kotlin and C++/NDK) ----
 
-    const int API_VERSION = 8;
+    const int API_VERSION = 9;
 
     const String ACTION = "com.anyconsole.CORE";
 
@@ -47,6 +47,10 @@ interface ICore {
     // API_VERSION 7: game speed, "1" normal, "2" fast-forward, "0.5"
     // slow motion (0.1 to 16). Away from 1 the sound is muted.
     const String OPTION_SPEED = "anyconsole.speed";
+    // "on": fast-forward keeps the sound (pieces of it, at their own pitch)
+    // instead of muting it. Slow motion and rewind stay silent. Applies right
+    // away. An older adapter ignores it.
+    const String OPTION_FAST_AUDIO = "anyconsole.fast_audio";
     // API_VERSION 7: rewind. REWIND "on" turns on the tape (keeps the
     // recent states); REWINDING "on" while the rewind button is
     // held. A state larger than 16 MB does not go on the tape.
@@ -55,6 +59,15 @@ interface ICore {
     // API_VERSION 7: run-ahead, "0" to "4" frames. Removes input lag by
     // running frames ahead; costs (n + 1) times the processing.
     const String OPTION_RUNAHEAD = "anyconsole.runahead";
+    // Controller type on every port: a libretro device id as text, the core's
+    // own subclasses included (Dolphin on Wii: "1" upright Wii Remote, "513"
+    // sideways, "769" with Nunchuk, "1025" Classic Controller). "0" or absent:
+    // the plain joypad. Applies right away. An older adapter ignores it.
+    const String OPTION_DEVICE = "anyconsole.device";
+    // "on": the phone's accelerometer and gyroscope reach the core through the
+    // libretro sensor interface, for player 1 (InputChannel.writeMotion).
+    // Applies right away. An older adapter ignores it.
+    const String OPTION_MOTION = "anyconsole.motion";
     // Only the shell's own core service (GitHub build) understands it: which
     // downloaded core to load. Comes before everything else.
     const String OPTION_RUNTIME_CORE = "anyconsole.runtime_core";
@@ -231,5 +244,51 @@ interface ICore {
     // a library from the app's own storage. The core owns the descriptor and
     // must close it. False if the core does not load custom drivers.
     boolean setGpuDriver(String id, in ParcelFileDescriptor zip);
+
+    // ---- API_VERSION 9 ----
+
+    // Online play with rollback (light consoles). Both devices load the same game; the
+    // shell owns the socket (the core has no network) and just carries the lines
+    // below between the two cores.
+    //
+    // Starts a session on both devices at the same moment of the game. The host
+    // passes sendState = true and a file open for writing: the core writes its state
+    // there and the shell sends the file to the guest, which passes it with
+    // sendState = false (open for reading) and starts from that very state.
+    // `players` 2 to 4, `localPlayer` this device's player (0 = the host),
+    // `inputDelay` frames between a press and it counting (0 to 8) and `window`
+    // most frames run on guessed pads before waiting (up to 12): all the same on
+    // both devices. False if the core can't (no game, no state, hardcore
+    // achievements). The core owns the descriptor and must close it.
+    boolean netplayStart(int players, int localPlayer, int inputDelay, int window,
+                         in ParcelFileDescriptor state, boolean sendState);
+
+    // Ends the session; the game goes on by itself.
+    void netplayStop();
+
+    // Lines that came from the other device, in order, as netplayPull gave them there.
+    void netplayPush(String lines);
+
+    // What the core has to say since the last call, one line each ("" if nothing):
+    //   I <player> <frame> <buttons> <a0> .. <a5>   this device's pad: send it on
+    //   C <frame> <hash>                            state fingerprint: send it on
+    //   D <frame>                                   the sides disagree from here (only for the shell)
+    // The shell polls this every few milliseconds while a session is on.
+    String netplayPull();
+
+    // Streaming mode, for consoles too heavy for rollback (GameCube, Wii, PS2): the shell
+    // sends the game's picture (it reads the Surface itself) and sound to another device,
+    // which only shows them and sends its pad back. The picture needs nothing from the core;
+    // the sound does, because only the core holds it.
+    //
+    // Starts copying the game's sound and returns its sample rate in Hz; 0 if there is no
+    // game or the core has no sound. The format is always 16-bit little-endian stereo.
+    int streamAudioStart();
+
+    // The sound since the last call (interleaved stereo, 4 bytes per frame); empty if none.
+    // At most about a second is kept if nobody asks.
+    byte[] streamAudioPull();
+
+    void streamAudioStop();
 }
 

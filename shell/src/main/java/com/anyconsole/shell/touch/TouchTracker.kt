@@ -39,6 +39,14 @@ class TouchTracker {
         val px: Float = 0.5f,
         val py: Float = 0.5f,
         val pointerDown: Boolean = false,
+        /**
+         * The pointer's click (the Wii presses A), as Starling's virtual mouse:
+         * a finger lifted before [LONG_MS] without moving past the slop clicks
+         * for [CLICK_MS]. Moved, it only points.
+         */
+        val tap: Boolean = false,
+        /** The second click (the Wii presses B): a finger held still for [LONG_MS], once, for [CLICK_MS]. */
+        val longTap: Boolean = false,
         /** Pressed action buttons ([TouchLayout.ACTION_FAST] and [TouchLayout.ACTION_REWIND]). */
         val actions: Int = 0,
     )
@@ -65,6 +73,13 @@ class TouchTracker {
          * light gun): touching fires, the point stays where the finger lifted.
          */
         val pointer: Boolean = false,
+        /**
+         * With [pointer]: the free area is a trackpad, as Starling's virtual
+         * mouse. Touching down doesn't move the point; the finger's motion moves
+         * it 1:1 across the screen times [trackpadSpeed], and lifting leaves it there.
+         */
+        val trackpad: Boolean = false,
+        val trackpadSpeed: Float = 1f,
     )
 
     /** A stick in use, for drawing: where the finger touched down and the value. */
@@ -83,7 +98,17 @@ class TouchTracker {
         class Aim(val look: Look) : Owner
         /** Buttons held by the finger (some with "aim"), which also aims. */
         class Held(val controls: List<Control>, val look: Look) : Owner
-        data object Pointer : Owner
+        /**
+         * Pointing finger: where and when it touched down, where it was last
+         * (trackpad), whether it went past the slop (then it only points) and
+         * whether its long press already clicked.
+         */
+        class Pointer(val x0: Float, val y0: Float, val t0: Long) : Owner {
+            var lastX = x0
+            var lastY = y0
+            var moved = false
+            var longDone = false
+        }
         data class Action(val control: Control) : Owner
         /** Finger that already did its job on touch-down (locked an action button). */
         data object Idle : Owner
@@ -119,6 +144,12 @@ class TouchTracker {
     /** Locked action buttons (fast-forward turned on with one tap). */
     private var latchedActions: Set<Control> = emptySet()
 
+    /** Until when the last tap on the pointer area clicks (see [Output.tap]). */
+    private var clickUntil = Long.MIN_VALUE
+
+    /** Until when the last long press clicks (see [Output.longTap]). */
+    private var longUntil = Long.MIN_VALUE
+
     private fun mode(c: Control) = config.modes[TouchEdits.key(c)] ?: ControlMode()
 
     fun down(id: Int, x: Float, y: Float, t: Long = 0L) {
@@ -149,8 +180,8 @@ class TouchTracker {
     private fun freeArea(x: Float, y: Float, t: Long): Owner {
         if (width <= 0f) return Owner.Buttons
         if (config.pointer) {
-            point(x, y)
-            return Owner.Pointer
+            if (!config.trackpad) point(x, y)
+            return Owner.Pointer(x, y, t)
         }
         val sticks = controls.filter { it.kind == TouchLayout.Kind.STICK }
         return if (x < width / 2) {
@@ -168,10 +199,35 @@ class TouchTracker {
         when (val o = f.owner) {
             is Owner.Aim -> track(o.look, x, y, t)
             is Owner.Held -> track(o.look, x, y, t)
-            Owner.Pointer -> point(x, y)
+            is Owner.Pointer -> {
+                if (config.trackpad) slide(o, x, y) else point(x, y)
+                if (hypot(x - o.x0, y - o.y0) > slop()) o.moved = true
+            }
             else -> Unit
         }
     }
+
+    /** Moves the point without a finger (0 to 1), e.g. where a controller's stick left it. */
+    fun pointAt(x: Float, y: Float) {
+        pointX = x.coerceIn(0f, 1f)
+        pointY = y.coerceIn(0f, 1f)
+    }
+
+    /** Trackpad: the point moves by the finger's motion, 1:1 across the screen times the speed. */
+    private fun slide(o: Owner.Pointer, x: Float, y: Float) {
+        val k = config.trackpadSpeed.coerceIn(0.1f, 4f)
+        if (width > 0f) pointX = (pointX + (x - o.lastX) / width * k).coerceIn(0f, 1f)
+        if (height > 0f) pointY = (pointY + (y - o.lastY) / height * k).coerceIn(0f, 1f)
+        o.lastX = x
+        o.lastY = y
+    }
+
+    /**
+     * How far a finger goes before it no longer taps: Starling's 3 GUI pixels,
+     * about an 80th of the screen's short side.
+     */
+    private fun slop(): Float =
+        if (width > 0f && height > 0f) minOf(width, height) / 80f else TAP_SLOP_DP * config.dp
 
     private fun point(x: Float, y: Float) {
         if (width > 0f) pointX = (x / width).coerceIn(0f, 1f)
@@ -189,23 +245,33 @@ class TouchTracker {
         l.t = t
     }
 
-    fun up(id: Int) {
-        fingers.remove(id)
+    /** Finger lifted at [t]: on the pointer area, lifted where it landed (before [LONG_MS]) clicks. */
+    fun up(id: Int, t: Long = 0L) {
+        val f = fingers.remove(id) ?: return
+        val o = f.owner as? Owner.Pointer ?: return
+        val still = hypot(f.x - o.x0, f.y - o.y0) <= slop()
+        if (still && !o.moved && !o.longDone && t - o.t0 < LONG_MS) clickUntil = t + CLICK_MS
     }
 
     /** Releases the fingers; locked buttons stay locked. */
     fun clear() = fingers.clear()
 
-    /** Unlocks everything. */
+    /** Unlocks everything (and drops a pending click). */
     fun unlatch() {
         latched = emptySet()
         latchedActions = emptySet()
+        clickUntil = Long.MIN_VALUE
+        longUntil = Long.MIN_VALUE
     }
 
-    /** Needs another [output] without a new event: aim (the finger may have stopped) or turbo. */
-    fun needsTick(): Boolean = fingers.values.any { f ->
-        when (f.owner) {
+    /**
+     * Needs another [output] without a new event: aim (the finger may have
+     * stopped), turbo, a click to release or a pointer finger that may become a long press.
+     */
+    fun needsTick(): Boolean = clickUntil != Long.MIN_VALUE || longUntil != Long.MIN_VALUE || fingers.values.any { f ->
+        when (val o = f.owner) {
             is Owner.Aim, is Owner.Held -> true
+            is Owner.Pointer -> !o.moved && !o.longDone
             Owner.Buttons -> TouchLayout.buttonsAt(controls, f.x, f.y).any { mode(it).turbo }
             else -> false
         }
@@ -253,15 +319,27 @@ class TouchTracker {
                     aim(o.look)
                 }
                 Owner.Buttons -> for (c in TouchLayout.buttonsAt(controls, f.x, f.y)) if (!mode(c).toggle) press(c)
-                Owner.Pointer -> Unit
+                is Owner.Pointer -> Unit
                 is Owner.Action -> actions = actions or o.control.action
                 Owner.Idle -> Unit
             }
         }
         val l = clampLen(lx, ly)
         val r = clampLen(rx, ry)
-        val down = fingers.values.any { it.owner == Owner.Pointer }
-        return Output(bits, l.first, l.second, r.first, r.second, pointX, pointY, down, actions)
+        val down = fingers.values.any { it.owner is Owner.Pointer }
+        // A finger held still long enough clicks the second button, once.
+        for (f in fingers.values) {
+            val o = f.owner as? Owner.Pointer ?: continue
+            if (!o.moved && !o.longDone && now - o.t0 >= LONG_MS) {
+                o.longDone = true
+                longUntil = now + CLICK_MS
+            }
+        }
+        val tap = now < clickUntil
+        if (!tap) clickUntil = Long.MIN_VALUE
+        val longTap = now < longUntil
+        if (!longTap) longUntil = Long.MIN_VALUE
+        return Output(bits, l.first, l.second, r.first, r.second, pointX, pointY, down, tap, longTap, actions)
     }
 
     /** The sticks with a finger on them now. */
@@ -293,5 +371,11 @@ class TouchTracker {
         const val LOOK_IDLE_MS = 50L
         /** Turbo at ~12 Hz: 40 ms pressed, 40 ms released. */
         const val TURBO_HALF_MS = 40L
+        /** A pointer finger still this long is a long press, not a tap (Starling's virtual mouse). */
+        const val LONG_MS = 500L
+        /** Tap slop when the screen size is not known yet. */
+        const val TAP_SLOP_DP = 12f
+        /** How long a tap holds the click (a few frames, so the game sees it). */
+        const val CLICK_MS = 100L
     }
 }

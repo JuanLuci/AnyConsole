@@ -117,6 +117,8 @@ fun AppRoot(launchGame: String? = null, onLaunched: () -> Unit = {}) {
         if (cores.isEmpty()) return@LaunchedEffect
         val done = withContext(Dispatchers.IO) { runCatching { BiosVault.get(context).sync(cores) }.getOrDefault(emptyList()) }
         if (done.isNotEmpty()) toast.show(strBiosSynced.format(done.joinToString(" · ")))
+        // Games added before their format was read by content (a Wii .rvz on the GameCube).
+        withContext(Dispatchers.IO) { runCatching { library.recheckConsoles(cores) } }
     }
 
     var destination by rememberSaveable { mutableStateOf(Destination.Library) }

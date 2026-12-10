@@ -137,6 +137,44 @@ class TestPatternService : Service() {
             zip?.close()
             return false
         }
+
+        // No game to play online.
+        override fun netplayStart(
+            players: Int, localPlayer: Int, inputDelay: Int, window: Int,
+            state: ParcelFileDescriptor?, sendState: Boolean,
+        ): Boolean {
+            caller.enforce()
+            state?.close()
+            return false
+        }
+
+        override fun netplayStop() {
+            caller.enforce()
+        }
+
+        override fun netplayPush(lines: String?) {
+            caller.enforce()
+        }
+
+        override fun netplayPull(): String {
+            caller.enforce()
+            return ""
+        }
+
+        // No sound to stream.
+        override fun streamAudioStart(): Int {
+            caller.enforce()
+            return 0
+        }
+
+        override fun streamAudioPull(): ByteArray {
+            caller.enforce()
+            return ByteArray(0)
+        }
+
+        override fun streamAudioStop() {
+            caller.enforce()
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
