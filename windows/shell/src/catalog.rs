@@ -168,12 +168,9 @@ pub const CORES: &[CoreSpec] = &[
         options: NONE,
     },
     // Libretro ports of the newer consoles, the same cores as the Android
-    // before the external emulators below: with both installed, the core
-    // runs the game inside AnyConsole.
-    CoreSpec {
-        exts: &[("3ds", "3ds"), ("3dsx", "3ds"), ("cci", "3ds"), ("cxi", "3ds"), ("app", "3ds"), ("z3dsx", "3ds"), ("zcci", "3ds"), ("zcxi", "3ds")],
-        options: NONE,
-    },
+    // plugins (xemu, xenia, vita3k, cemu, rpcs3). They come before the
+    // external emulators below: with both installed, the core runs the game
+    // inside AnyConsole.
     // Needs mcpx_1.0.bin and Complex_4627v1.03.bin in <system>/xemu.
     CoreSpec { file: "xemu_libretro", name: "xemu", exts: &[("iso", "xbox"), ("xiso", "xbox")], options: NONE },
     // Vulkan (or Direct3D 12); no BIOS.

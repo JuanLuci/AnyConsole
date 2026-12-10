@@ -31,11 +31,6 @@ data class CoreInfo(
 
 object CoreRegistry {
 
-    const val SWITCH = "switch"
-
-
-    /** Switch and 3DS cores only count in the GitHub build. */
-
     fun query(context: Context): List<CoreInfo> {
         val pm = context.packageManager
         val intent = Intent(ICore.ACTION)
@@ -52,7 +47,6 @@ object CoreRegistry {
             .mapNotNull { it.serviceInfo }
             .filter { it.exported }
             .map { toCoreInfo(pm, it) }
-            .filter { allowed(it.console) }
             .plus(CoreStore.coreInfos(context))
             .sortedWith(compareBy({ it.console }, { it.label }))
     }

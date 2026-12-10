@@ -15,10 +15,6 @@ That's why cores can be swapped, added and written without touching the app.
 | GitHub version | Yes | Yes (downloads from the catalog) |
 | Who can make one | Anyone, with any signature | Only the official catalog for now |
 
-
-
-
-
 ### Why the Play Store version only accepts plugin APKs
 
 Play policy forbids a store app from downloading or loading executable

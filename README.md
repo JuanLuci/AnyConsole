@@ -52,8 +52,6 @@ Only code and documentation written for AnyConsole.
 | Microsoft | Xbox (xemu), Xbox 360 (Xenia) |
 | Atari & others | Atari 2600 (Stella), 7800 (ProSystem), Lynx (Handy), Jaguar (Virtual Jaguar), ColecoVision (Gearcoleco), Arcade (MAME), DOS (DOSBox Pure) |
 
-
-
 Wii U, PS3, PS Vita, Xbox and Xbox 360 run as libretro cores built from the
 WizzardSK forks; they are new and experimental, and heavy for a phone. On
 Windows the same cores run in the core host, and PS4 games open in shadPS4,
