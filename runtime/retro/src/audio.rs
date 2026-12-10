@@ -34,6 +34,8 @@ pub struct Audio {
     target: usize,
     /// Box: the callback keeps the address, which must stay fixed.
     shared: Box<Shared>,
+    /// Frames in a row that waited the whole [`WAIT_LIMIT`] for a queue that did not drain.
+    starved: u32,
 }
 
 // SAFETY: AAudioStream can be used from any thread; the host serializes with a Mutex.
@@ -41,6 +43,11 @@ unsafe impl Send for Audio {}
 
 /// Longest the emulation waits for the queue to drain (stream stuck or stopped).
 const WAIT_LIMIT: Duration = Duration::from_millis(100);
+
+/// Frames in a row that hit [`WAIT_LIMIT`] before the stream is reopened: the system can pause
+/// the track on its own (the stream still says it is started), and then every frame would wait
+/// the full limit, a slow game with no sound, until the next pause and resume from the menu.
+const STARVED_FRAMES: u32 = 3;
 
 unsafe extern "C" fn data_callback(
     _stream: *mut AAudioStream,
@@ -89,6 +96,7 @@ impl Audio {
             resampler: None,
             target: 0,
             shared,
+            starved: 0,
         };
         audio.open_stream().then_some(audio)
     }
@@ -204,15 +212,36 @@ impl Audio {
             }
             return;
         }
+        let mut timed_out = false;
         loop {
             rest = &rest[ring.push(rest)..];
             if rest.is_empty() && ring.len() <= self.target {
-                return;
+                break;
             }
             if Instant::now() > deadline {
-                return; // stream stopped: drop instead of stalling the emulation
+                timed_out = true; // stream stopped: drop instead of stalling the emulation
+                break;
             }
             std::thread::sleep(Duration::from_micros(500));
+        }
+        if !timed_out {
+            self.starved = 0;
+        } else {
+            self.starved += 1;
+            if self.starved >= STARVED_FRAMES {
+                self.restart_stream();
+            }
+        }
+    }
+
+    /// The queue stopped draining without an error from the system: opens the stream anew.
+    fn restart_stream(&mut self) {
+        log(LOG_INFO, "áudio: a fila não esvazia, reabrindo o stream");
+        self.starved = 0;
+        self.close_stream();
+        self.started = false;
+        if self.open_stream() {
+            self.start();
         }
     }
 }
