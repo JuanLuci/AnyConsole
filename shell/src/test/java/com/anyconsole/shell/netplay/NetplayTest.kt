@@ -30,6 +30,20 @@ class NetplayTest {
     }
 
     @Test
+    fun theLinkQualityFollowsThePingAndItsSpikes() {
+        // Nothing measured yet: no badge.
+        assertEquals(null, NetLink.linkQuality(null, null))
+        assertEquals(LinkQuality.Good, NetLink.linkQuality(6, 20))
+        // A calm average with one spike is not good any more.
+        assertEquals(LinkQuality.Fair, NetLink.linkQuality(10, 120))
+        assertEquals(LinkQuality.Fair, NetLink.linkQuality(60, 70))
+        assertEquals(LinkQuality.Poor, NetLink.linkQuality(10, 400))
+        assertEquals(LinkQuality.Poor, NetLink.linkQuality(150, 150))
+        // The last ping counts even if the window has not caught up.
+        assertEquals(LinkQuality.Poor, NetLink.linkQuality(300, null))
+    }
+
+    @Test
     fun messagesGoAndComeBack() {
         val list = listOf(
             NetMessage.Hello(NetMessage.PROTOCOL, "core:dolphin", "abc123", "POCO"),

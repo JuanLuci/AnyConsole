@@ -11,6 +11,9 @@ import android.net.wifi.WifiManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.hardware.Sensor
 import android.hardware.input.InputManager
 import android.hardware.SensorEvent
@@ -99,6 +102,7 @@ import com.anyconsole.shell.ui.theme.ThemeStore
 import com.anyconsole.shell.touch.TouchTracker
 import com.anyconsole.shell.netplay.GameFingerprint
 import com.anyconsole.shell.netplay.LocalAddresses
+import com.anyconsole.shell.netplay.LinkQuality
 import com.anyconsole.shell.netplay.NetIdentity
 import com.anyconsole.shell.netplay.NetLink
 import com.anyconsole.shell.netplay.NetState
@@ -231,13 +235,65 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         net?.close()
         holdWifi()
         lateinit var link: NetLink
-        link = NetLink(::netIdentity) { s -> runOnUiThread { if (net === link) netState = s } }
+        link = NetLink(::netIdentity) { s -> runOnUiThread { if (net === link) { netState = s; updateNetBadge() } } }
         // An older core has no rollback: the link only checks the connection then.
         if (apiVersion >= 9) link.bridge = playBridge
         net = link
         netIsHost = asHost
         netState = NetState.Idle
+        updateNetBadge()
         go(link)
+    }
+
+    /** Top right while playing online: a dot (green, yellow, red) and the ping, so a bad link is not a mystery. */
+    private lateinit var netBadge: TextView
+
+    private fun netBadgeOverlay(): TextView {
+        val density = resources.displayMetrics.density
+        val margin = (8 * density).toInt()
+        return TextView(this).apply {
+            visibility = View.GONE
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setPadding((6 * density).toInt(), (2 * density).toInt(), (6 * density).toInt(), (2 * density).toInt())
+            background = GradientDrawable().apply {
+                setColor(Color.argb(140, 0, 0, 0))
+                cornerRadius = 4 * density
+            }
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.END,
+            ).apply { setMargins(margin, margin, margin, margin) }
+            ViewCompat.setOnApplyWindowInsetsListener(this) { v, insets ->
+                val cut = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+                // Landscape: the on-screen controller's R sits in the top right corner, the text goes below it.
+                val landscape = v.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                val top = if (landscape) (FPS_BELOW_SHOULDERS_DP * density).toInt() else margin
+                (v.layoutParams as FrameLayout.LayoutParams).setMargins(margin, cut.top + top, cut.right + margin, margin)
+                v.requestLayout()
+                insets
+            }
+        }
+    }
+
+    private fun updateNetBadge() {
+        val s = netState as? NetState.Playing
+        val quality = s?.let { NetLink.linkQuality(it.pingMs, it.worstMs) }
+        if (s == null || quality == null) {
+            netBadge.visibility = View.GONE
+            return
+        }
+        val color = when (quality) {
+            LinkQuality.Good -> Color.rgb(80, 220, 110)
+            LinkQuality.Fair -> Color.rgb(250, 200, 60)
+            LinkQuality.Poor -> Color.rgb(240, 80, 80)
+        }
+        netBadge.text = SpannableString("● ${s.pingMs} ms").apply {
+            setSpan(ForegroundColorSpan(color), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        netBadge.visibility = View.VISIBLE
     }
 
     // ---- Streaming mode, host side (see netplay/stream/StreamHost): a guest watches this game and plays as another player ----
@@ -568,10 +624,12 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         showFps = appSettings.showFps
         updateFpsView()
         banner = bannerOverlay()
+        netBadge = netBadgeOverlay()
         setContentView(
             FrameLayout(this).apply {
                 addView(surfaceView)
                 addView(fpsView)
+                addView(netBadge)
                 addView(banner)
                 addView(touchControls)
                 addView(menuView)
@@ -1381,6 +1439,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             releaseWifi()
             net = null
             netState = NetState.Idle
+            updateNetBadge()
         }
 
         override fun toggleFastAudio() {

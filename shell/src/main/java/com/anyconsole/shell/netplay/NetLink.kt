@@ -24,7 +24,13 @@ sealed interface NetState {
     data class Connected(val peer: String, val pingMs: Int?) : NetState
 
     /** Playing together with [peer]. [desyncFrame] is set if the two games stopped agreeing. */
-    data class Playing(val peer: String, val pingMs: Int?, val desyncFrame: Int? = null) : NetState
+    data class Playing(
+        val peer: String,
+        val pingMs: Int?,
+        val desyncFrame: Int? = null,
+        /** The worst of the recent pings: a spike the median hides. */
+        val worstMs: Int? = null,
+    ) : NetState
 
     /** The other side has another core, game or app version. */
     data class Refused(val reason: Mismatch, val peer: String) : NetState
@@ -225,13 +231,12 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
     }
 
     /** The delay for the pings heard so far (the median, so one Wi-Fi spike doesn't set it); the default before any. */
-    private fun measuredDelay(): Int {
-        val rtt = synchronized(recentPings) { recentPings.sorted().let { it.getOrNull(it.size / 2) } }
-        return delayForPing(rtt)
-    }
+    private fun measuredDelay(): Int = delayForPing(medianPing())
+
+    private fun medianPing(): Int? = synchronized(recentPings) { recentPings.sorted().let { it.getOrNull(it.size / 2) } }
 
     private fun current(): NetState = when {
-        playing -> NetState.Playing(peerName, lastPing, desyncFrame)
+        playing -> NetState.Playing(peerName, lastPing, desyncFrame, synchronized(recentPings) { recentPings.maxOrNull() })
         cantPlay -> NetState.Unsupported
         else -> NetState.Connected(peerName, lastPing)
     }
@@ -325,5 +330,26 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
             if (rttMs == null) return DEFAULT_INPUT_DELAY
             return Math.ceil(rttMs / 2.0 / FRAME_MS).toInt().coerceIn(1, MAX_AUTO_DELAY)
         }
+
+        /**
+         * How the link feels while playing, from the last ping and the worst of the recent ones:
+         * good is what rollback hides, poor is what shows as stalls. Null until the first ping.
+         */
+        fun linkQuality(pingMs: Int?, worstMs: Int?): LinkQuality? {
+            if (pingMs == null) return null
+            val worst = maxOf(pingMs, worstMs ?: pingMs)
+            return when {
+                pingMs > POOR_PING_MS || worst > POOR_SPIKE_MS -> LinkQuality.Poor
+                pingMs > GOOD_PING_MS || worst > GOOD_SPIKE_MS -> LinkQuality.Fair
+                else -> LinkQuality.Good
+            }
+        }
+
+        private const val GOOD_PING_MS = 40
+        private const val GOOD_SPIKE_MS = 80
+        private const val POOR_PING_MS = 100
+        private const val POOR_SPIKE_MS = 200
     }
 }
+
+enum class LinkQuality { Good, Fair, Poor }
