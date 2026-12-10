@@ -79,6 +79,7 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
     @Volatile private var output: DataOutputStream? = null
     @Volatile private var peerName = ""
     @Volatile private var lastPing: Int? = null
+    private val recentPings = ArrayDeque<Int>()
     @Volatile private var playing = false
     @Volatile private var desyncFrame: Int? = null
     @Volatile private var cantPlay = false
@@ -109,7 +110,7 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
      * the guest, and from then on the cores trade pads through here. Delay and window are
      * the same on both sides (the guest gets them with the state).
      */
-    fun play(inputDelay: Int = DEFAULT_INPUT_DELAY, window: Int = DEFAULT_WINDOW) {
+    fun play(inputDelay: Int = measuredDelay(), window: Int = DEFAULT_WINDOW) {
         val b = bridge ?: return
         if (playing || output == null) return
         cantPlay = false
@@ -204,7 +205,12 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
             when (val m = NetMessage.read(input)) {
                 is NetMessage.Ping -> send(NetMessage.Pong(m.n, m.t))
                 is NetMessage.Pong -> {
-                    lastPing = ((System.nanoTime() - m.t) / 1_000_000).toInt().coerceAtLeast(0)
+                    val rtt = ((System.nanoTime() - m.t) / 1_000_000).toInt().coerceAtLeast(0)
+                    lastPing = rtt
+                    synchronized(recentPings) {
+                        recentPings.addLast(rtt)
+                        if (recentPings.size > PING_SAMPLES) recentPings.removeFirst()
+                    }
                     report(current())
                 }
                 is NetMessage.Hello -> Unit
@@ -216,6 +222,12 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
                 }
             }
         }
+    }
+
+    /** The delay for the pings heard so far (the median, so one Wi-Fi spike doesn't set it); the default before any. */
+    private fun measuredDelay(): Int {
+        val rtt = synchronized(recentPings) { recentPings.sorted().let { it.getOrNull(it.size / 2) } }
+        return delayForPing(rtt)
     }
 
     private fun current(): NetState = when {
@@ -299,5 +311,19 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
 
         /** Most frames the game runs on guessed pads before waiting for the other side. */
         const val DEFAULT_WINDOW = 8
+
+        const val MAX_AUTO_DELAY = 3
+        private const val PING_SAMPLES = 9
+        private const val FRAME_MS = 1000.0 / 60
+
+        /**
+         * Frames of input delay that cover the one-way trip of [rttMs] (half the round trip), at
+         * least one and at most [MAX_AUTO_DELAY]: a pad that arrives in time needs no rollback,
+         * and a rollback on a phone costs about two frames of time. No ping yet: the default.
+         */
+        fun delayForPing(rttMs: Int?): Int {
+            if (rttMs == null) return DEFAULT_INPUT_DELAY
+            return Math.ceil(rttMs / 2.0 / FRAME_MS).toInt().coerceIn(1, MAX_AUTO_DELAY)
+        }
     }
 }

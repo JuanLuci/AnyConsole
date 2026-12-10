@@ -16,6 +16,20 @@ import java.util.concurrent.TimeUnit
 class NetplayTest {
 
     @Test
+    fun theDelayFollowsThePing() {
+        // No ping yet: the default.
+        assertEquals(NetLink.DEFAULT_INPUT_DELAY, NetLink.delayForPing(null))
+        // A good LAN: one frame is enough to cover the trip.
+        assertEquals(1, NetLink.delayForPing(5))
+        assertEquals(1, NetLink.delayForPing(30))
+        // About 60 ms round trip is two frames each way: two frames of delay.
+        assertEquals(2, NetLink.delayForPing(60))
+        // A long link is capped: past that the rollback takes over.
+        assertEquals(NetLink.MAX_AUTO_DELAY, NetLink.delayForPing(150))
+        assertEquals(NetLink.MAX_AUTO_DELAY, NetLink.delayForPing(2000))
+    }
+
+    @Test
     fun messagesGoAndComeBack() {
         val list = listOf(
             NetMessage.Hello(NetMessage.PROTOCOL, "core:dolphin", "abc123", "POCO"),
