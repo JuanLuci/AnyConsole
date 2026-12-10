@@ -25,6 +25,10 @@ pub struct NetSession {
     local: usize,
     out: Vec<String>,
     desync_told: bool,
+    /// When the last `I` line came from the other device, and the longest wait between two of
+    /// them since the last report: tells a slow link or a slow other side from a slow local game.
+    last_remote: Option<Instant>,
+    longest_remote_gap: Duration,
     /// The newest pad the shell's input channel gave for this device's player.
     pub local_pad: PadInput,
 }
@@ -55,12 +59,21 @@ impl NetSession {
             local,
             out: Vec::new(),
             desync_told: false,
+            last_remote: None,
+            longest_remote_gap: Duration::ZERO,
             local_pad: PadInput::default(),
         }
     }
 
     /// Lines that came from the other device (see the module doc). A bad line is dropped.
     pub fn push(&mut self, text: &str) {
+        if text.lines().any(|l| l.starts_with("I ")) {
+            let now = Instant::now();
+            if let Some(last) = self.last_remote {
+                self.longest_remote_gap = self.longest_remote_gap.max(now - last);
+            }
+            self.last_remote = Some(now);
+        }
         for line in text.lines() {
             let mut words = line.split_ascii_whitespace();
             match words.next() {
@@ -106,8 +119,9 @@ impl NetSession {
         }
         self.report_at = Instant::now() + REPORT_EVERY;
         let s = self.engine.take_stats();
+        let remote_gap = std::mem::take(&mut self.longest_remote_gap);
         Some(format!(
-            "net: {} quadros, {} esperas, {} rollbacks ({} quadros refeitos, no máx. {}), quadro mais lento {:.1} ms, maior intervalo {:.1} ms, {} travadas >50 ms",
+            "net: {} quadros, {} esperas, {} rollbacks ({} quadros refeitos, no máx. {}), quadro mais lento {:.1} ms, maior intervalo {:.1} ms, {} travadas >50 ms, maior intervalo entre inputs do outro lado {:.1} ms",
             s.frames,
             s.stalls,
             s.rollbacks,
@@ -115,7 +129,8 @@ impl NetSession {
             s.deepest,
             s.slowest_us as f64 / 1000.0,
             s.longest_gap_us as f64 / 1000.0,
-            s.hitches
+            s.hitches,
+            remote_gap.as_secs_f64() * 1000.0
         ))
     }
 

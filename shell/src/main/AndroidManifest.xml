@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Game covers (thumbnails.libretro.com) and achievements (RetroAchievements). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Online play: the Wi-Fi lock that keeps the radio out of power-save (WifiManager.createWifiLock). -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Android 11+: without this the shell can't see the core APKs. -->
     <queries>

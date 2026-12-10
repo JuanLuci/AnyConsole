@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.content.res.Configuration
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -202,9 +203,33 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     private var netIsHost by mutableStateOf(false)
     private val netPrefs by lazy { getSharedPreferences("netplay", MODE_PRIVATE) }
 
+    /**
+     * Held while there is a connection: the Wi-Fi stays out of its power-save mode (its radio
+     * sleeping between packets adds tens of milliseconds to the first one). Low latency mode
+     * only works with this app in front and the screen on, which is how a game is played.
+     */
+    private var wifiLock: WifiManager.WifiLock? = null
+
+    private fun holdWifi() {
+        if (wifiLock != null) return
+        val wifi = applicationContext.getSystemService(WifiManager::class.java) ?: return
+        wifiLock = runCatching {
+            wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "anyconsole:netplay").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        }.getOrNull()
+    }
+
+    private fun releaseWifi() {
+        runCatching { wifiLock?.takeIf { it.isHeld }?.release() }
+        wifiLock = null
+    }
+
     /** Starts a new connection, dropping the one before; only the current one's states reach the menu. */
     private fun startNet(asHost: Boolean, go: (NetLink) -> Unit) {
         net?.close()
+        holdWifi()
         lateinit var link: NetLink
         link = NetLink(::netIdentity) { s -> runOnUiThread { if (net === link) netState = s } }
         // An older core has no rollback: the link only checks the connection then.
@@ -1353,6 +1378,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
         override fun leaveNetplay() {
             net?.close()
+            releaseWifi()
             net = null
             netState = NetState.Idle
         }
@@ -1610,6 +1636,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     override fun onDestroy() {
         net?.close()
+        releaseWifi()
         stream?.stop()
         fpsHandler.removeCallbacks(fpsTick)
         rumble.stop()
