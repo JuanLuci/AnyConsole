@@ -959,9 +959,9 @@ fn emu_loop() {
         flush_pending_audio();
 
         // With audio, waiting on the queue already sets the pace. Without audio,
-        // or off normal speed, sleep (unless the shell asked for maximum
-        // speed).
-        if throttle && (!normal || lock(&IO.audio).is_none()) {
+        // with a stream that isn't taking samples yet (see Audio::flowing),
+        // or off normal speed, sleep (unless the shell asked for maximum speed).
+        if throttle && (!normal || !lock(&IO.audio).as_ref().is_some_and(Audio::flowing)) {
             let fps = if fps > 1.0 { fps } else { 60.0 };
             next += Duration::from_secs_f64(1.0 / (fps * f64::from(speed)));
             let now = Instant::now();

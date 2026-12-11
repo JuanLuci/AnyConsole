@@ -21,6 +21,8 @@ struct Shared {
     disconnected: AtomicBool,
     /// Callbacks that found the queue empty (audible pop).
     underruns: AtomicU32,
+    /// The callback has run since the last start: the stream is taking samples.
+    flowing: AtomicBool,
 }
 
 pub struct Audio {
@@ -36,6 +38,8 @@ pub struct Audio {
     shared: Box<Shared>,
     /// Frames in a row that waited the whole [`WAIT_LIMIT`] for a queue that did not drain.
     starved: u32,
+    /// When the stream was last asked to start.
+    started_at: Instant,
 }
 
 // SAFETY: AAudioStream can be used from any thread; the host serializes with a Mutex.
@@ -49,6 +53,9 @@ const WAIT_LIMIT: Duration = Duration::from_millis(100);
 /// the full limit, a slow game with no sound, until the next pause and resume from the menu.
 const STARVED_FRAMES: u32 = 3;
 
+/// Longest a started stream may go without asking for samples before it is reopened.
+const STARTUP_LIMIT: Duration = Duration::from_secs(1);
+
 unsafe extern "C" fn data_callback(
     _stream: *mut AAudioStream,
     user: *mut c_void,
@@ -60,6 +67,9 @@ unsafe extern "C" fn data_callback(
     let (shared, out) = unsafe {
         (&*(user as *const Shared), core::slice::from_raw_parts_mut(data as *mut i16, frames.max(0) as usize * 2))
     };
+    if !shared.flowing.load(Relaxed) {
+        shared.flowing.store(true, Release);
+    }
     let got = shared.ring.pop(out);
     if got < out.len() {
         out[got..].fill(0);
@@ -87,6 +97,7 @@ impl Audio {
             ring: Ring::new(capacity),
             disconnected: AtomicBool::new(false),
             underruns: AtomicU32::new(0),
+            flowing: AtomicBool::new(false),
         });
         let mut audio = Audio {
             stream: core::ptr::null_mut(),
@@ -97,6 +108,7 @@ impl Audio {
             target: 0,
             shared,
             starved: 0,
+            started_at: Instant::now(),
         };
         audio.open_stream().then_some(audio)
     }
@@ -157,10 +169,20 @@ impl Audio {
 
     pub fn start(&mut self) {
         if !self.started && !self.stream.is_null() {
+            self.shared.flowing.store(false, Release);
+            self.started_at = Instant::now();
             // SAFETY: valid stream.
             unsafe { AAudioStream_requestStart(self.stream) };
             self.started = true;
         }
+    }
+
+    /// The stream is taking samples, so waiting on the queue holds the emulation to its pace.
+    /// Right after a start (the game comes back from the menu or the background) AAudio takes up
+    /// to about a hundred milliseconds to ask for the first samples: until then the emulation
+    /// keeps its pace on the clock, or the first frame would wait the whole [`WAIT_LIMIT`].
+    pub fn flowing(&self) -> bool {
+        self.started && self.shared.flowing.load(Acquire)
     }
 
     pub fn pause(&mut self) {
@@ -199,6 +221,10 @@ impl Audio {
             }
         }
         self.start();
+        if !self.shared.flowing.load(Acquire) && self.started_at.elapsed() > STARTUP_LIMIT {
+            // A stream that never asks for samples is opened anew.
+            self.restart_stream();
+        }
         let samples = match self.resampler.as_mut() {
             Some(r) => r.process(samples),
             None => samples,
@@ -206,6 +232,14 @@ impl Audio {
         let ring = &self.shared.ring;
         let deadline = Instant::now() + WAIT_LIMIT;
         let mut rest = &samples[..samples.len() & !1];
+        if !self.shared.flowing.load(Acquire) {
+            // Not taking samples yet: queue what fits under the target and let the clock keep
+            // the pace (see `flowing`).
+            if ring.len() <= self.target {
+                ring.push(rest);
+            }
+            return;
+        }
         if !wait {
             if ring.len() <= self.target {
                 ring.push(rest);
