@@ -16,6 +16,7 @@
 pub mod buttons;
 pub mod netlink;
 pub mod online;
+pub mod padlink;
 pub mod pixels;
 pub mod png;
 pub mod protocol;

@@ -6,12 +6,13 @@
 //! A tag byte, then the fields. Who each side is ([`Message::Hello`]) and the
 //! round trip ([`Message::Ping`], [`Message::Pong`]); then, playing together,
 //! the host's starting state ([`Message::Begin`]), the pads and fingerprints the
-//! cores trade ([`Message::Lines`]) and the end ([`Message::End`]).
+//! cores trade ([`Message::Lines`]; they also go by UDP, see [`crate::padlink`]) and the
+//! end ([`Message::End`]).
 
 use std::io::{self, Read, Write};
 
 /// Bumped whenever the messages change (`NetMessage.PROTOCOL`).
-pub const PROTOCOL: i32 = 2;
+pub const PROTOCOL: i32 = 3;
 /// The biggest state `Begin` carries.
 pub const MAX_STATE: usize = 48 << 20;
 const MAX_LINES: usize = 256 << 10;
@@ -28,8 +29,10 @@ pub enum Message {
     Hello { protocol: i32, core: String, game: String, name: String },
     Ping { n: i32, t: i64 },
     Pong { n: i32, t: i64 },
-    Begin { players: i32, input_delay: i32, window: i32, state: Vec<u8> },
-    Lines(String),
+    /// `token` marks this game's UDP datagrams.
+    Begin { players: i32, input_delay: i32, window: i32, token: i64, state: Vec<u8> },
+    /// `first` is the number of the first line ([`crate::padlink::Outbox`]).
+    Lines { first: i32, text: String },
     End,
 }
 
@@ -121,16 +124,18 @@ pub fn write(out: &mut impl Write, m: &Message) -> io::Result<()> {
             buf.extend_from_slice(&n.to_be_bytes());
             buf.extend_from_slice(&t.to_be_bytes());
         }
-        Message::Begin { players, input_delay, window, state } => {
+        Message::Begin { players, input_delay, window, token, state } => {
             buf.push(BEGIN);
             for v in [players, input_delay, window] {
                 buf.extend_from_slice(&v.to_be_bytes());
             }
+            buf.extend_from_slice(&token.to_be_bytes());
             buf.extend_from_slice(&(state.len() as i32).to_be_bytes());
             buf.extend_from_slice(state);
         }
-        Message::Lines(text) => {
+        Message::Lines { first, text } => {
             buf.push(LINES);
+            buf.extend_from_slice(&first.to_be_bytes());
             buf.extend_from_slice(&(text.len() as i32).to_be_bytes());
             buf.extend_from_slice(text.as_bytes());
         }
@@ -157,16 +162,21 @@ pub fn read(input: &mut impl Read) -> io::Result<Message> {
             let players = read_i32(input)?;
             let input_delay = read_i32(input)?;
             let window = read_i32(input)?;
+            let token = read_i64(input)?;
             let size = usize::try_from(read_i32(input)?).ok().filter(|s| *s <= MAX_STATE).ok_or_else(|| bad("state size"))?;
             let mut state = vec![0u8; size];
             input.read_exact(&mut state)?;
-            Message::Begin { players, input_delay, window, state }
+            Message::Begin { players, input_delay, window, token, state }
         }
         LINES => {
+            let first = read_i32(input)?;
+            if first < 0 {
+                return Err(bad("line number"));
+            }
             let size = usize::try_from(read_i32(input)?).ok().filter(|s| *s <= MAX_LINES).ok_or_else(|| bad("lines size"))?;
             let mut text = vec![0u8; size];
             input.read_exact(&mut text)?;
-            Message::Lines(String::from_utf8_lossy(&text).into_owned())
+            Message::Lines { first, text: String::from_utf8_lossy(&text).into_owned() }
         }
         END => Message::End,
         other => return Err(bad(&format!("unknown message {other}"))),
@@ -190,8 +200,8 @@ mod tests {
         round_trip(Message::Hello { protocol: PROTOCOL, core: "mgba@3".into(), game: "ab12".into(), name: "PC".into() });
         round_trip(Message::Ping { n: 7, t: -5 });
         round_trip(Message::Pong { n: 8, t: i64::MAX });
-        round_trip(Message::Begin { players: 2, input_delay: 2, window: 8, state: vec![1, 2, 3, 0, 255] });
-        round_trip(Message::Lines("I 1 0 5\nC 3 9\n".into()));
+        round_trip(Message::Begin { players: 2, input_delay: 2, window: 8, token: -42, state: vec![1, 2, 3, 0, 255] });
+        round_trip(Message::Lines { first: 7, text: "I 1 0 5\nC 3 9\n".into() });
         round_trip(Message::End);
     }
 
@@ -222,6 +232,7 @@ mod tests {
         // A state bigger than the limit.
         let mut wire = vec![BEGIN];
         wire.extend_from_slice(&[0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 8]);
+        wire.extend_from_slice(&5i64.to_be_bytes());
         wire.extend_from_slice(&i32::MAX.to_be_bytes());
         assert!(read(&mut wire.as_slice()).is_err());
         // Cut short.

@@ -6,11 +6,15 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.EOFException
 import java.io.IOException
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketAddress
 import java.net.SocketTimeoutException
 import kotlin.concurrent.thread
+import kotlin.random.Random
 
 /** Where the connection with the other AnyConsole stands. */
 sealed interface NetState {
@@ -66,12 +70,16 @@ interface PlayBridge {
 }
 
 /**
- * One connection to another AnyConsole, over plain TCP (the same Wi-Fi, or
+ * One connection to another AnyConsole, over TCP (the same Wi-Fi, or
  * Tailscale from anywhere): both say who they are, refuse if the core or the
  * game differ, then ping each other every second. Once connected the host can
  * [play]: the games start from the host's state and the two cores trade pads
  * through this link (see [PlayBridge]). Everything runs on its own threads;
  * [onState] is called from them. [close] ends it without a report.
+ *
+ * The pads go both over TCP and in UDP datagrams on the same port number (see [Outbox]):
+ * a packet lost on Wi-Fi holds TCP up for 300 ms or more, while the next datagram already
+ * repeats what the lost one had. Without UDP (a firewall) the game still runs on TCP alone.
  *
  * [me] is asked on the connection thread (the game's fingerprint reads the file).
  */
@@ -90,6 +98,17 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
     @Volatile private var desyncFrame: Int? = null
     @Volatile private var cantPlay = false
 
+    /** The pads' UDP socket (null if it couldn't open: TCP only) and where its datagrams go. */
+    @Volatile private var udp: DatagramSocket? = null
+    @Volatile private var udpPeer: SocketAddress? = null
+    @Volatile private var hosting = false
+
+    /** Marks this game's datagrams: the host draws it, the guest gets it in [NetMessage.Begin]. */
+    @Volatile private var token = 0L
+    private var outbox = Outbox()
+    private var inbox = Inbox()
+    private val inboxLock = Any()
+
     /** Waits for one guest on [port] (0 picks a free one, for the tests). */
     fun host(port: Int = LocalAddresses.DEFAULT_PORT, addresses: () -> List<LocalAddress> = LocalAddresses::list) =
         start("netplay-host") {
@@ -97,6 +116,9 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
             server = s
             s.reuseAddress = true
             s.bind(InetSocketAddress(port))
+            hosting = true
+            // The same number for UDP; the guest's address comes with its first datagram.
+            udp = runCatching { DatagramSocket(s.localPort) }.getOrNull()
             report(NetState.Waiting(addresses(), s.localPort))
             val peer = s.accept()
             s.close()
@@ -108,6 +130,8 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
         val peer = Socket()
         socket = peer
         peer.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
+        udp = runCatching { DatagramSocket() }.getOrNull()
+        udpPeer = InetSocketAddress(peer.inetAddress, peer.port)
         talk(peer)
     }
 
@@ -128,9 +152,10 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
                     refuse()
                     return@thread
                 }
+                newLines(Random.nextLong())
                 // Before the guest can answer: its first pads must not find this side "not playing".
                 playing = true
-                send(NetMessage.Begin(PLAYERS, inputDelay, window, state))
+                send(NetMessage.Begin(PLAYERS, inputDelay, window, token, state))
                 pump(b)
             } catch (e: Exception) {
                 if (!closed) report(NetState.Failed(e.message ?: e.javaClass.simpleName))
@@ -192,6 +217,7 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
         if (playing) endPlay()
         runCatching { server?.close() }
         runCatching { socket?.close() }
+        runCatching { udp?.close() }
     }
 
     private fun report(s: NetState) {
@@ -236,6 +262,7 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
         }
         peerName = hello.name
         report(NetState.Connected(hello.name, null))
+        udp?.let { listen(it) }
         thread(name = "netplay-ping", isDaemon = true) {
             var n = 0
             try {
@@ -263,11 +290,7 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
                 }
                 is NetMessage.Hello -> Unit
                 is NetMessage.Begin -> onBegin(m)
-                is NetMessage.Lines -> if (playing) {
-                    val t0 = nowMs()
-                    bridge?.push(m.text)
-                    timings.push(nowMs() - t0)
-                }
+                is NetMessage.Lines -> if (playing) deliver(m.first, m.text.split('\n').filter { it.isNotEmpty() })
                 NetMessage.End -> if (playing) {
                     endPlay()
                     report(current())
@@ -302,7 +325,61 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
             return
         }
         cantPlay = false
+        newLines(m.token)
         pump(b)
+    }
+
+    /** A game starts: the lines are numbered from 0 again, and datagrams of another game don't count. */
+    private fun newLines(t: Long) {
+        synchronized(inboxLock) {
+            token = t
+            outbox = Outbox()
+            inbox = Inbox()
+        }
+    }
+
+    /** Lines from the other side (by TCP or UDP): to the core in order, each once. */
+    private fun deliver(first: Int, lines: List<String>) {
+        synchronized(inboxLock) {
+            val text = inbox.accept(first, lines)
+            if (text.isEmpty()) return
+            val t0 = nowMs()
+            bridge?.push(text)
+            timings.push(nowMs() - t0)
+        }
+    }
+
+    /** Reads the pads' datagrams until the link closes. The host learns the guest's address from them. */
+    private fun listen(socket: DatagramSocket) = thread(name = "netplay-udp", isDaemon = true) {
+        val buf = ByteArray(4096)
+        val packet = DatagramPacket(buf, buf.size)
+        try {
+            socket.soTimeout = 1000
+            while (!closed) {
+                packet.length = buf.size
+                try {
+                    socket.receive(packet)
+                } catch (_: SocketTimeoutException) {
+                    continue
+                }
+                val d = NetDatagram.decode(buf, packet.length) ?: continue
+                if (!playing || d.token != token) continue
+                if (hosting) udpPeer = packet.socketAddress
+                timings.read(nowMs())
+                deliver(d.first, d.lines)
+            }
+        } catch (_: Exception) {
+            // Closed: TCP reports how the connection ended.
+        }
+    }
+
+    /** The newest lines in one datagram, once the other side's address is known. Pump thread only. */
+    private fun sendDatagram() {
+        val socket = udp ?: return
+        val to = udpPeer ?: return
+        val (first, lines) = outbox.newest()
+        val bytes = NetDatagram(token, first, lines).encode()
+        runCatching { socket.send(DatagramPacket(bytes, bytes.size, to)) }
     }
 
     /** Playing: carries what the core says to the other side until it ends. */
@@ -312,6 +389,8 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
         report(current())
         thread(name = "netplay-pump", isDaemon = true) {
             try {
+                // The guest's first datagram tells the host where to send its own.
+                sendDatagram()
                 while (playing && !closed) {
                     val t0 = nowMs()
                     val text = b.pull()
@@ -326,21 +405,23 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
         }
     }
 
-    /** Pads and fingerprints go to the other side; a `D <frame>` line is for the user here. */
+    /** Pads and fingerprints go to the other side (TCP and UDP); a `D <frame>` line is for the user here. */
     private fun forward(text: String) {
-        val wire = StringBuilder()
+        val wire = ArrayList<String>()
         for (line in text.lineSequence()) {
             when {
                 line.startsWith("D ") -> {
                     desyncFrame = line.substring(2).trim().toIntOrNull() ?: 0
                     report(current())
                 }
-                line.isNotEmpty() -> wire.append(line).append('\n')
+                line.isNotEmpty() -> wire.add(line)
             }
         }
         if (wire.isNotEmpty()) {
             val t0 = nowMs()
-            send(NetMessage.Lines(wire.toString()))
+            val (first, chunk) = outbox.add(wire)
+            sendDatagram()
+            send(NetMessage.Lines(first, chunk))
             timings.send(nowMs() - t0)
         }
     }

@@ -49,6 +49,16 @@ confirmed, or where this side could not repair a prediction. Interval: 60 frames
   core's state to a file; the state goes to the guest in a `Begin` message and the guest starts from it with
   `sendState = false`. From then on a pump thread carries `netplayPull` lines to the other side's
   `netplayPush` (every 3 ms). The host is player 1, the guest player 2, with `inputDelay` 2 and `window` 8.
+- **The pads travel two ways at once** (protocol 3, `NetLines.kt` / `padlink.rs`). Each `I`/`C` line gets a
+  sequence number and goes in a TCP `Lines` message (which always arrives) and in a UDP datagram on the same
+  port number that repeats the newest 32 lines. The receiver hands each line to the core once and in order,
+  whichever copy comes first. Why: on Wi-Fi the PC lost about 2% of its TCP segments, and every loss held the
+  whole stream for 300 ms or more (Windows' minimum retransmission timeout), which the players saw as
+  stutters of up to a second. A lost datagram costs nothing: the next one, 16 ms later, carries the same
+  lines. The guest sends to the address it connected to; the host learns the guest's address from its first
+  datagram (the guest sends an empty one when the game starts). Datagrams carry the game's token (random,
+  from `Begin`), so a stray or earlier game's datagram doesn't count. If UDP is blocked the game runs on TCP
+  alone, as before.
 - A session needs a core that can serialize, and refuses hardcore achievements. A core on API < 9 only
   checks the connection.
 
@@ -82,7 +92,8 @@ anyconsole-headless --core mgba_libretro.dll --rom game.gba --net-host 55435 --n
 ```
 
 The fingerprint is `GameFingerprint.of` (SHA-256 of the size as text, the first and the last MiB). The PC
-presses a different button every 0.3 s and writes the last frame to `<out>/net-final.png`.
+presses a different button every 0.3 s and writes the last frame to `<out>/net-final.png`. Its report says how
+many pushes to the core came first by UDP and how many by TCP; `--net-tcp-only` turns UDP off to compare.
 
 ## Fingerprints and loading a state
 

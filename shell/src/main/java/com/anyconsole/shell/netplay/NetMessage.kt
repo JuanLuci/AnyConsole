@@ -5,7 +5,7 @@ import java.io.DataOutputStream
 import java.io.IOException
 
 /**
- * What two AnyConsoles say to each other over TCP: a tag byte, then the fields.
+ * What two AnyConsoles say to each other over TCP: a tag byte, then the fields (the pads also go by UDP, see [NetDatagram]).
  * Who each one is ([Hello]) and the round trip ([Ping], [Pong]) for the connection
  * check; then, playing together, the game's starting state ([Begin]), the
  * pads and fingerprints the cores exchange ([Lines]) and the end ([End]).
@@ -21,25 +21,30 @@ sealed interface NetMessage {
     /**
      * The host starts the game together: its state at that moment, which the guest
      * loads before starting its own session. [players], [inputDelay] and [window]
-     * are the same on both sides (see ICore.netplayStart).
+     * are the same on both sides (see ICore.netplayStart). [token] marks this game's UDP
+     * datagrams (see [NetDatagram]).
      */
-    class Begin(val players: Int, val inputDelay: Int, val window: Int, val state: ByteArray) : NetMessage {
+    class Begin(val players: Int, val inputDelay: Int, val window: Int, val token: Long, val state: ByteArray) : NetMessage {
         override fun equals(other: Any?) = other is Begin && players == other.players && inputDelay == other.inputDelay &&
-            window == other.window && state.contentEquals(other.state)
+            window == other.window && token == other.token && state.contentEquals(other.state)
 
-        override fun hashCode() = ((players * 31 + inputDelay) * 31 + window) * 31 + state.contentHashCode()
-        override fun toString() = "Begin(players=$players, inputDelay=$inputDelay, window=$window, state=${state.size} bytes)"
+        override fun hashCode() = (((players * 31 + inputDelay) * 31 + window) * 31 + token.hashCode()) * 31 + state.contentHashCode()
+        override fun toString() = "Begin(players=$players, inputDelay=$inputDelay, window=$window, token=$token, state=${state.size} bytes)"
     }
 
-    /** Lines from one core for the other (ICore.netplayPull / netplayPush): pads and state fingerprints. */
-    data class Lines(val text: String) : NetMessage
+    /**
+     * Lines from one core for the other (ICore.netplayPull / netplayPush): pads and state
+     * fingerprints. [first] is the number of the first line (see [Outbox]): the same lines
+     * also travel by UDP, and the other side keeps whichever copy comes first.
+     */
+    data class Lines(val first: Int, val text: String) : NetMessage
 
     /** Whoever sends it stopped playing; the connection stays. */
     data object End : NetMessage
 
     companion object {
         /** Bumped whenever the messages change: two different versions refuse each other. */
-        const val PROTOCOL = 2
+        const val PROTOCOL = 3
 
         /** A light console's state, the most [Begin] carries (a bigger one isn't for rollback). */
         const val MAX_STATE = 48 shl 20
@@ -76,12 +81,14 @@ sealed interface NetMessage {
                     out.writeInt(m.players)
                     out.writeInt(m.inputDelay)
                     out.writeInt(m.window)
+                    out.writeLong(m.token)
                     out.writeInt(m.state.size)
                     out.write(m.state)
                 }
                 is Lines -> {
                     val bytes = m.text.toByteArray(Charsets.UTF_8)
                     out.writeByte(LINES.toInt())
+                    out.writeInt(m.first)
                     out.writeInt(bytes.size)
                     out.write(bytes)
                 }
@@ -99,14 +106,16 @@ sealed interface NetMessage {
                 val players = input.readInt()
                 val inputDelay = input.readInt()
                 val window = input.readInt()
+                val token = input.readLong()
                 val size = input.readInt()
                 if (size < 0 || size > MAX_STATE) throw IOException("state of $size bytes")
-                Begin(players, inputDelay, window, ByteArray(size).also { input.readFully(it) })
+                Begin(players, inputDelay, window, token, ByteArray(size).also { input.readFully(it) })
             }
             LINES -> {
+                val first = input.readInt()
                 val size = input.readInt()
-                if (size < 0 || size > MAX_LINES) throw IOException("lines of $size bytes")
-                Lines(String(ByteArray(size).also { input.readFully(it) }, Charsets.UTF_8))
+                if (first < 0 || size < 0 || size > MAX_LINES) throw IOException("lines of $size bytes")
+                Lines(first, String(ByteArray(size).also { input.readFully(it) }, Charsets.UTF_8))
             }
             END -> End
             else -> throw IOException("unknown message $tag")

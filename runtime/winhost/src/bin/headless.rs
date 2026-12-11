@@ -100,6 +100,7 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
   --net-core <id>       identidade do core (padrão: a do outro lado)
   --net-seconds <n>     quanto tempo jogar (padrão: 30)
   --net-delay <n>, --net-window <n>   atraso de entrada e janela do rollback (padrão: 2 e 8)
+  --net-tcp-only        pads só por TCP, como antes do protocolo 3 (pra comparar)
   O botão apertado muda sozinho a cada 0,3 s; o PNG do último frame vai em <out>/net-final.png.";
 
     #[derive(Debug)]
@@ -141,6 +142,7 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
         net_seconds: u64,
         net_delay: u32,
         net_window: u32,
+        net_tcp_only: bool,
     }
 
     fn parse_frame(s: &str) -> Result<u64, String> {
@@ -243,6 +245,7 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
             net_seconds: 30,
             net_delay: 2,
             net_window: 8,
+            net_tcp_only: false,
         };
         let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
         let mut args = std::env::args().skip(1);
@@ -301,6 +304,7 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
                 "--net-seconds" => cfg.net_seconds = value()?.parse().map_err(|_| "--net-seconds inválido".to_string())?,
                 "--net-delay" => cfg.net_delay = value()?.parse().map_err(|_| "--net-delay inválido".to_string())?,
                 "--net-window" => cfg.net_window = value()?.parse().map_err(|_| "--net-window inválido".to_string())?,
+                "--net-tcp-only" => cfg.net_tcp_only = true,
                 "-h" | "--help" => return Err(USAGE.into()),
                 other => return Err(format!("argumento desconhecido: {other}\n{USAGE}")),
             }
@@ -626,21 +630,29 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
     /// carries them over TCP (`netlink.rs`). The button pressed changes by itself.
     fn netplay(cfg: &Config, core: &mut Core, frames: &mut SharedFrames, channel: &Channel) -> Result<u32, String> {
         use anyconsole_winhost::netlink::{self, Message};
+        use anyconsole_winhost::padlink::{self, Pads};
         use std::net::{TcpListener, TcpStream};
         use std::time::Instant;
 
         core.cmd("resume")?;
         core.quiet = true; // a command every few milliseconds from here on
 
-        let stream = if let Some(port) = cfg.net_host {
+        let (stream, mut pads) = if let Some(port) = cfg.net_host {
             let listener = TcpListener::bind(("0.0.0.0", port)).map_err(|e| format!("porta {port}: {e}"))?;
+            let pads = if cfg.net_tcp_only { Pads::tcp_only() } else { Pads::host(port) };
             println!("esperando o outro aparelho na porta {port}...");
-            listener.accept().map_err(|e| e.to_string())?.0
+            (listener.accept().map_err(|e| e.to_string())?.0, pads)
         } else {
             let addr = cfg.net_join.as_deref().unwrap_or_default();
             println!("conectando em {addr}...");
-            TcpStream::connect(addr).map_err(|e| format!("{addr}: {e}"))?
+            let s = TcpStream::connect(addr).map_err(|e| format!("{addr}: {e}"))?;
+            let pads = match s.peer_addr() {
+                Ok(peer) if !cfg.net_tcp_only => Pads::guest(peer),
+                _ => Pads::tcp_only(),
+            };
+            (s, pads)
         };
+        println!("pads por {}", if pads.has_udp() { "UDP e TCP" } else { "TCP só" });
         stream.set_nodelay(true).map_err(|e| e.to_string())?;
         let mut writer = stream.try_clone().map_err(|e| e.to_string())?;
         let (tx, rx) = mpsc::channel::<Result<Message, String>>();
@@ -688,6 +700,8 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
         let mut playing = false;
         let mut started = false;
         let (mut lines_in, mut lines_out, mut pings) = (0u32, 0u32, 0i32);
+        // Pushes to the core that came first by UDP, and by TCP (UDP lost or blocked).
+        let (mut by_udp, mut by_tcp) = (0u32, 0u32);
         let mut desync: Option<String> = None;
         let mut rtt_ms = None;
         let mut next_ping = Instant::now();
@@ -704,7 +718,7 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
                         rtt_ms = Some(((start.elapsed().as_nanos() as i64 - t) / 1_000_000).max(0));
                     }
                     Ok(Ok(Message::Hello { .. })) => {}
-                    Ok(Ok(Message::Begin { players, input_delay, window, state })) => {
+                    Ok(Ok(Message::Begin { players, input_delay, window, token, state })) => {
                         if playing {
                             continue;
                         }
@@ -715,6 +729,7 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
                         ));
                         match reply {
                             Ok(_) => {
+                                pads.start(token);
                                 playing = true;
                                 println!("jogando como jogador 2 (estado de {} bytes, atraso {input_delay}, janela {window})", state.len());
                             }
@@ -724,10 +739,14 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
                             }
                         }
                     }
-                    Ok(Ok(Message::Lines(text))) => {
+                    Ok(Ok(Message::Lines { first, text })) => {
                         if playing {
                             lines_in += 1;
-                            core.cmd(&format!("net-push {}", text.trim_end().replace('\n', ";")))?;
+                            let fresh = pads.from_tcp(first, &text);
+                            if !fresh.is_empty() {
+                                by_tcp += 1;
+                                core.cmd(&format!("net-push {}", fresh.trim_end().replace('\n', ";")))?;
+                            }
                         }
                     }
                     Ok(Ok(Message::End)) => {
@@ -756,18 +775,26 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
                 core.cmd(&format!("net-start 2 0 {} {} host {}", cfg.net_delay, cfg.net_window, state_file.display()))?;
                 let state = std::fs::read(&state_file).map_err(|e| format!("{}: {e}", state_file.display()))?;
                 println!("começando como jogador 1 (estado de {} bytes)", state.len());
+                let token = padlink::new_token();
+                pads.start(token);
                 playing = true;
                 send(
                     &mut writer,
-                    &Message::Begin { players: 2, input_delay: cfg.net_delay as i32, window: cfg.net_window as i32, state },
+                    &Message::Begin { players: 2, input_delay: cfg.net_delay as i32, window: cfg.net_window as i32, token, state },
                 )?;
             }
 
             if playing {
+                // What UDP brought ahead of TCP.
+                let fresh = pads.poll().unwrap_or_default();
+                if !fresh.is_empty() {
+                    by_udp += 1;
+                    core.cmd(&format!("net-push {}", fresh.trim_end().replace('\n', ";")))?;
+                }
                 let reply = core.cmd("net-pull")?;
                 let text = reply.strip_prefix("ok").unwrap_or("").trim();
                 if !text.is_empty() {
-                    let mut wire = String::new();
+                    let mut wire = Vec::new();
                     for line in text.split(';').filter(|l| !l.is_empty()) {
                         if line.starts_with("D ") {
                             if desync.is_none() {
@@ -775,13 +802,13 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
                             }
                             desync.get_or_insert_with(|| line.to_owned());
                         } else {
-                            wire.push_str(line);
-                            wire.push('\n');
+                            wire.push(line.to_owned());
                         }
                     }
                     if !wire.is_empty() {
                         lines_out += 1;
-                        send(&mut writer, &Message::Lines(wire))?;
+                        let (first, text) = pads.send(&wire);
+                        send(&mut writer, &Message::Lines { first, text })?;
                     }
                 }
             }
@@ -800,8 +827,9 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
                 next_report += Duration::from_secs(5);
                 let status = core.cmd("status")?;
                 println!(
-                    "{:>3} s: {status}; pads enviados {lines_out}, recebidos {lines_in}, ping {} ms",
+                    "{:>3} s: {status}; pads enviados {lines_out}, recebidos {lines_in} (chegaram antes por UDP {by_udp}, por TCP {by_tcp}; datagramas {}), ping {} ms",
                     start.elapsed().as_secs(),
+                    pads.received,
                     rtt_ms.map_or("?".to_string(), |v| v.to_string())
                 );
             }
@@ -825,7 +853,7 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
             return Err(format!("corehost saiu com o código {code}"));
         }
         println!(
-            "{frame} frames; pads enviados {lines_out}, recebidos {lines_in}; {}",
+            "{frame} frames; pads enviados {lines_out}, recebidos {lines_in} (antes por UDP {by_udp}, por TCP {by_tcp}); {}",
             desync.as_deref().unwrap_or("sem dessincronia")
         );
         Ok(u32::from(desync.is_some()))

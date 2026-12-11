@@ -49,8 +49,8 @@ class NetplayTest {
             NetMessage.Hello(NetMessage.PROTOCOL, "core:dolphin", "abc123", "POCO"),
             NetMessage.Ping(7, 123_456_789L),
             NetMessage.Pong(7, 123_456_789L),
-            NetMessage.Begin(2, 2, 8, byteArrayOf(1, 2, 3, -1)),
-            NetMessage.Lines("I 0 5 16 0 0 0 0 0 0\nC 60 12345678901234567890\n"),
+            NetMessage.Begin(2, 2, 8, -42L, byteArrayOf(1, 2, 3, -1)),
+            NetMessage.Lines(7, "I 0 5 16 0 0 0 0 0 0\nC 60 12345678901234567890\n"),
             NetMessage.End,
         )
         val bytes = ByteArrayOutputStream()
@@ -137,6 +137,7 @@ class NetplayTest {
         DataOutputStream(bytes).use { out ->
             out.writeByte(4)
             repeat(3) { out.writeInt(1) }
+            out.writeLong(5)
             out.writeInt(Int.MAX_VALUE)
         }
         try {

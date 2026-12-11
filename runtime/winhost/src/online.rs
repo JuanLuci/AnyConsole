@@ -19,6 +19,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::netlink::{self, Message};
+use crate::padlink::{self, Pads};
 
 /// The port the phone's app uses (`LocalAddresses.DEFAULT_PORT`).
 pub const DEFAULT_PORT: u16 = 55435;
@@ -153,17 +154,18 @@ fn connect(addr: &str) -> Result<TcpStream, String> {
 
 /// The connection and everything that happens on it. `Ok` when stopped or the other side left.
 fn session(link: &Link, corehost: &dyn Commands, stop: &AtomicBool, status: &Mutex<Status>) -> Result<(), String> {
-    let stream = match &link.mode {
+    let (stream, mut pads) = match &link.mode {
         Mode::Host { port } => {
             let listener = TcpListener::bind(("0.0.0.0", *port)).map_err(|e| format!("Porta {port}: {e}"))?;
             listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+            let pads = Pads::host(listener.local_addr().map_err(|e| e.to_string())?.port());
             say(status, format!("Esperando o outro aparelho na porta {port}…"));
             loop {
                 if stop.load(Ordering::Relaxed) {
                     return Ok(());
                 }
                 match listener.accept() {
-                    Ok((s, _)) => break s,
+                    Ok((s, _)) => break (s, pads),
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(50)),
                     Err(e) => return Err(e.to_string()),
                 }
@@ -171,7 +173,9 @@ fn session(link: &Link, corehost: &dyn Commands, stop: &AtomicBool, status: &Mut
         }
         Mode::Join { addr } => {
             say(status, format!("Conectando em {}…", addr.trim()));
-            connect(addr)?
+            let s = connect(addr)?;
+            let pads = s.peer_addr().map(Pads::guest).unwrap_or_else(|_| Pads::tcp_only());
+            (s, pads)
         }
     };
     // A socket accepted from a non-blocking listener can come non-blocking too.
@@ -193,7 +197,7 @@ fn session(link: &Link, corehost: &dyn Commands, stop: &AtomicBool, status: &Mut
 
     let mut playing = false;
     let outcome = handshake(link, &mut writer, &rx, stop, status)
-        .and_then(|peer| play(link, corehost, stop, status, &mut writer, &rx, &peer, &mut playing));
+        .and_then(|peer| play(link, corehost, stop, status, &mut writer, &rx, &mut pads, &peer, &mut playing));
     if playing {
         let _ = corehost.cmd("net-stop");
     }
@@ -247,6 +251,7 @@ fn play(
     status: &Mutex<Status>,
     writer: &mut TcpStream,
     rx: &mpsc::Receiver<Result<Message, String>>,
+    pads: &mut Pads,
     peer: &str,
     playing: &mut bool,
 ) -> Result<(), String> {
@@ -268,7 +273,7 @@ fn play(
                 Ok(Ok(Message::Ping { n, t })) => send(writer, &Message::Pong { n, t })?,
                 Ok(Ok(Message::Pong { t, .. })) => rtt = Some(((start.elapsed().as_nanos() as i64 - t) / 1_000_000).max(0)),
                 Ok(Ok(Message::Hello { .. })) => {}
-                Ok(Ok(Message::Begin { players, input_delay, window, state })) => {
+                Ok(Ok(Message::Begin { players, input_delay, window, token, state })) => {
                     if *playing {
                         continue;
                     }
@@ -276,11 +281,12 @@ fn play(
                     corehost
                         .cmd(&format!("net-start {players} 1 {input_delay} {window} guest {}", link.state_file.display()))
                         .map_err(|e| format!("Não consegui entrar no jogo: {e}"))?;
+                    pads.start(token);
                     *playing = true;
                 }
-                Ok(Ok(Message::Lines(text))) => {
+                Ok(Ok(Message::Lines { first, text })) => {
                     if *playing {
-                        corehost.cmd(&format!("net-push {}", text.trim_end().replace('\n', ";")))?;
+                        push(corehost, &pads.from_tcp(first, &text))?;
                     }
                 }
                 Ok(Ok(Message::End)) => {
@@ -307,15 +313,21 @@ fn play(
                 .cmd(&format!("net-start 2 0 {delay} {} host {}", link.window, link.state_file.display()))
                 .map_err(|e| format!("Não consegui começar: {e}"))?;
             let state = std::fs::read(&link.state_file).map_err(|e| format!("{}: {e}", link.state_file.display()))?;
+            let token = padlink::new_token();
+            pads.start(token);
             *playing = true;
-            send(writer, &Message::Begin { players: 2, input_delay: delay, window: link.window, state })?;
+            send(writer, &Message::Begin { players: 2, input_delay: delay, window: link.window, token, state })?;
         }
 
-        // Pads the core produced, to the other side. `D <frame>`: the games stopped matching.
         if *playing {
+            // Pads that came by UDP (a datagram socket that fails only loses the shortcut: TCP still carries them).
+            if let Ok(text) = pads.poll() {
+                push(corehost, &text)?;
+            }
+            // Pads the core produced, to the other side. `D <frame>`: the games stopped matching.
             let reply = corehost.cmd("net-pull")?;
             let text = reply.strip_prefix("ok").unwrap_or("").trim();
-            let mut wire = String::new();
+            let mut wire = Vec::new();
             for line in text.split(';').filter(|l| !l.is_empty()) {
                 if let Some(frame) = line.strip_prefix("D ") {
                     if desync.is_none() {
@@ -323,12 +335,12 @@ fn play(
                         lock(status).desync = desync;
                     }
                 } else {
-                    wire.push_str(line);
-                    wire.push('\n');
+                    wire.push(line.to_owned());
                 }
             }
             if !wire.is_empty() {
-                send(writer, &Message::Lines(wire))?;
+                let (first, text) = pads.send(&wire);
+                send(writer, &Message::Lines { first, text })?;
             }
         }
 
@@ -353,6 +365,14 @@ fn play(
         }
         std::thread::sleep(Duration::from_millis(2));
     }
+}
+
+/// Lines from the other side to the corehost (`net-push`, `;` between lines); nothing for "".
+fn push(corehost: &dyn Commands, text: &str) -> Result<(), String> {
+    if text.is_empty() {
+        return Ok(());
+    }
+    corehost.cmd(&format!("net-push {}", text.trim_end().replace('\n', ";"))).map(|_| ())
 }
 
 /// SHA-256, for [`fingerprint`] (the phone's app computes the same).
@@ -614,7 +634,7 @@ mod tests {
         }
         loop {
             match netlink::read(&mut reader).unwrap() {
-                Message::Begin { players, input_delay, window, state } => {
+                Message::Begin { players, input_delay, window, state, .. } => {
                     assert_eq!((players, input_delay, window, state), (2, 2, 8, vec![1, 2, 3]));
                     break;
                 }
@@ -622,8 +642,13 @@ mod tests {
                 other => panic!("esperava o Begin, veio {other:?}"),
             }
         }
-        netlink::write(&mut phone, &Message::Lines("I 1 5 0 0 0 0 0 0\nC 60 abc\n".into())).unwrap();
+        netlink::write(&mut phone, &Message::Lines { first: 0, text: "I 1 5 0 0 0 0 0 0\nC 60 abc\n".into() }).unwrap();
         wait("net-push", || lock(&fake.log).iter().any(|l| l == "net-push I 1 5 0 0 0 0 0 0;C 60 abc"));
+        // The same lines again (as if UDP had brought them first): not pushed twice.
+        netlink::write(&mut phone, &Message::Lines { first: 0, text: "I 1 5 0 0 0 0 0 0\n".into() }).unwrap();
+        netlink::write(&mut phone, &Message::Lines { first: 2, text: "I 1 6 0 0 0 0 0 0\n".into() }).unwrap();
+        wait("net-push 2", || lock(&fake.log).iter().any(|l| l == "net-push I 1 6 0 0 0 0 0 0"));
+        assert_eq!(lock(&fake.log).iter().filter(|l| l.starts_with("net-push")).count(), 2);
         assert!(lock(&fake.log).iter().any(|l| l.starts_with("net-start 2 0 2 8 host ")));
         assert!(online.status().playing || !online.status().ended);
 
