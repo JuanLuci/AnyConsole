@@ -37,7 +37,9 @@ android {
             buildConfigField(
                 "String",
                 "CORE_CATALOG_URL",
-                "\"https://github.com/JuanLuci/AnyConsole/releases/download/cores/catalog.json\"",
+                // The core packages live in their own repository, apart from the app; the newest
+                // release there is the catalog (the .zip files sit next to catalog.json).
+                "\"https://github.com/emucore-works/cores/releases/latest/download/catalog.json\"",
             )
         }
     }

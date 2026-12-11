@@ -90,8 +90,8 @@ Want to write a core? See [docs/cores.md](docs/cores.md).
 Every push builds both in the [Android workflow](.github/workflows/android.yml)
 (artifacts kept 14 days). Test builds are published by hand with the
 [Release workflow](.github/workflows/release.yml): it takes a finished Android
-run and publishes its `github` APK as a pre-release, and its core packages in
-the `cores` release that the app downloads from.
+run and publishes its `github` APK as a pre-release. The core packages that
+build downloads are not released from this repository.
 
 ### Testing a build
 
@@ -101,8 +101,8 @@ the `cores` release that the app downloads from.
    console needs one, its BIOS.
 3. Something wrong? **Settings > Report a problem** makes a text file with the
    app and phone versions, the installed cores and the app's recent log, and
-   opens the share sheet. Nothing is sent by itself; game names and file paths
-   can show up in the log.
+   opens the share sheet. Nothing is sent by itself; game names, file paths and,
+   after online play, the other device's address can show up in the log.
 
 ## Building
 

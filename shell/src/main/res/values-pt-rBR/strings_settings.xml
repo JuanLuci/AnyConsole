@@ -39,7 +39,7 @@
     <string name="cheevos_hardcore">Modo hardcore</string>
     <string name="cheevos_hardcore_hint">Sem carregar estado, trapaça, voltar no tempo nem câmera lenta; os desbloqueios contam como hardcore. Vale a partir do próximo jogo.</string>
     <string name="report_title">Reportar um problema</string>
-    <string name="report_hint">Cria um arquivo de texto com a versão do app e do celular, os cores instalados e o log recente do app (nomes de jogos e caminhos de arquivo podem aparecer nele) e deixa você mandar para onde quiser. Nada é enviado sozinho.</string>
+    <string name="report_hint">Cria um arquivo de texto com a versão do app e do celular, os cores instalados e o log recente do app (nomes de jogos, caminhos de arquivo e, depois de jogar online, o endereço do outro aparelho podem aparecer nele) e deixa você mandar para onde quiser. Nada é enviado sozinho.</string>
     <string name="report_send">Enviar um relatório</string>
     <string name="report_chooser">Enviar o relatório com</string>
     <string name="report_failed">Não foi possível criar o relatório</string>

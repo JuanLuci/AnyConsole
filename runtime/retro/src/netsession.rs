@@ -37,6 +37,25 @@ fn locked(m: &Mutex<String>) -> MutexGuard<'_, String> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Most text a [`Mailbox`] queue holds (about 4096 lines, the cap [`NetSession`] keeps on its own
+/// queue). A side nobody drains (the shell gone, a game paused while the other device keeps
+/// sending) must not grow without limit: the oldest whole lines go first.
+const MAILBOX_MAX: usize = 320 * 1024;
+
+fn append_capped(queue: &mut String, text: &str) {
+    queue.push_str(text);
+    if !text.ends_with('\n') {
+        queue.push('\n');
+    }
+    if queue.len() > MAILBOX_MAX {
+        let excess = queue.len() - MAILBOX_MAX;
+        // By bytes: the other device's text may not be ASCII, and a cut right after a '\n' is
+        // always on a character boundary.
+        let cut = queue.as_bytes()[excess..].iter().position(|&b| b == b'\n').map_or(queue.len(), |i| excess + i + 1);
+        queue.drain(..cut);
+    }
+}
+
 impl Mailbox {
     pub const fn new() -> Self {
         Mailbox { incoming: Mutex::new(String::new()), outgoing: Mutex::new(String::new()) }
@@ -44,10 +63,8 @@ impl Mailbox {
 
     /// Binder thread: lines from the other device.
     pub fn push(&self, text: &str) {
-        let mut inbox = locked(&self.incoming);
-        inbox.push_str(text);
-        if !text.ends_with('\n') {
-            inbox.push('\n');
+        if !text.is_empty() {
+            append_capped(&mut locked(&self.incoming), text);
         }
     }
 
@@ -64,7 +81,7 @@ impl Mailbox {
     /// Emulation thread: lines for [`Mailbox::pull`].
     pub fn give_outgoing(&self, text: &str) {
         if !text.is_empty() {
-            locked(&self.outgoing).push_str(text);
+            append_capped(&mut locked(&self.outgoing), text);
         }
     }
 
@@ -310,8 +327,26 @@ mod tests {
         assert_eq!((mail.take_incoming(), mail.pull()), (String::new(), String::new()));
     }
 
+    #[test]
+    fn a_mailbox_nobody_drains_keeps_only_the_newest_whole_lines() {
+        let mail = Mailbox::new();
+        let line = "I 1 12345 0 0 0 0 0 0 0é\n";
+        let lines = MAILBOX_MAX / line.len() + 100;
+        for n in 0..lines {
+            mail.give_outgoing(&line.replace("12345", &format!("{n:05}")));
+            mail.push(line);
+        }
+        let out = mail.pull();
+        assert!(out.len() <= MAILBOX_MAX, "{} bytes kept", out.len());
+        assert!(out.starts_with("I 1 "), "a line was cut in the middle: {:?}", &out[..20]);
+        assert!(out.ends_with(&format!("I 1 {:05} 0 0 0 0 0 0 0é\n", lines - 1)), "the newest line is gone");
+        assert!(mail.take_incoming().len() <= MAILBOX_MAX);
+    }
+
     /// The phone's problem: the emulation thread holds the session for a whole frame and takes it
-    /// again at once, and the binder threads must not wait for it.
+    /// again at once, and the binder threads must not wait for it. This checks the pattern with
+    /// the [`Mailbox`] (the loop here copies `host.rs`'s `net_frame`, which only builds for
+    /// Android); it says nothing about the speed on a phone.
     #[test]
     fn binder_calls_do_not_wait_for_the_frame_step() {
         use std::sync::Arc;
@@ -334,7 +369,7 @@ mod tests {
                     net.local_pad = pad(n % 5 + 1);
                     net.step(&mut emu);
                     // The audio write that paces the real loop.
-                    std::thread::sleep(Duration::from_millis(15));
+                    std::thread::sleep(Duration::from_millis(60));
                     mail.give_outgoing(&net.pull());
                     n += 1;
                     // No gap between releasing and taking the lock again, as in the loop.
@@ -354,8 +389,9 @@ mod tests {
         stop.store(true, Ordering::Relaxed);
         frames.join().unwrap();
         got += &mail.pull();
-        // Each frame step takes 15 ms or more; a call that waited for one would show it.
-        assert!(slowest < Duration::from_millis(10), "a binder call waited {slowest:?}");
+        // Each frame step holds the session 60 ms; a call that waited for one would show it. The
+        // margin is wide so a busy CI machine doesn't fail it by scheduling alone.
+        assert!(slowest < Duration::from_millis(30), "a binder call waited {slowest:?}");
         assert!(got.contains("I 0 "), "the frames' own pads never came out: {got}");
     }
 
