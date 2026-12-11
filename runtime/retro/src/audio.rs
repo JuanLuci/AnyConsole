@@ -40,6 +40,8 @@ pub struct Audio {
     starved: u32,
     /// When the stream was last asked to start.
     started_at: Instant,
+    /// The time the stream took to start has been logged since the last start.
+    startup_logged: bool,
 }
 
 // SAFETY: AAudioStream can be used from any thread; the host serializes with a Mutex.
@@ -109,6 +111,7 @@ impl Audio {
             shared,
             starved: 0,
             started_at: Instant::now(),
+            startup_logged: false,
         };
         audio.open_stream().then_some(audio)
     }
@@ -171,6 +174,7 @@ impl Audio {
         if !self.started && !self.stream.is_null() {
             self.shared.flowing.store(false, Release);
             self.started_at = Instant::now();
+            self.startup_logged = false;
             // SAFETY: valid stream.
             unsafe { AAudioStream_requestStart(self.stream) };
             self.started = true;
@@ -221,9 +225,15 @@ impl Audio {
             }
         }
         self.start();
-        if !self.shared.flowing.load(Acquire) && self.started_at.elapsed() > STARTUP_LIMIT {
-            // A stream that never asks for samples is opened anew.
-            self.restart_stream();
+        if !self.shared.flowing.load(Acquire) {
+            if self.started_at.elapsed() > STARTUP_LIMIT {
+                // A stream that never asks for samples is opened anew.
+                self.restart_stream();
+            }
+        } else if !self.startup_logged {
+            // How long the system took to start the stream (seen at the next frame).
+            self.startup_logged = true;
+            log(LOG_INFO, &format!("áudio: pediu amostras {} ms depois do start", self.started_at.elapsed().as_millis()));
         }
         let samples = match self.resampler.as_mut() {
             Some(r) => r.process(samples),

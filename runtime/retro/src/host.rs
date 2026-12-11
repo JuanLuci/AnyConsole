@@ -284,6 +284,10 @@ static WORK_MAX_NS: AtomicU64 = AtomicU64::new(0);
 /// Waiting inside the frame that isn't work: the sound queue full and the
 /// screen buffer busy (ANativeWindow_lock). Subtracted from [`WORK_NS`].
 pub(crate) static WAIT_NS: AtomicU64 = AtomicU64::new(0);
+/// The part of [`WAIT_NS`] spent waiting for a screen buffer (logged for slow frames).
+pub(crate) static SCREEN_WAIT_NS: AtomicU64 = AtomicU64::new(0);
+/// A frame longer than this is logged with where its time went.
+const SLOW_FRAME: Duration = Duration::from_millis(50);
 /// This frame doesn't go to the screen (fast forward: the screen showed one just now).
 static SKIP_PRESENT: AtomicBool = AtomicBool::new(false);
 /// In fast forward, at most one frame on screen every so often: the window buffer
@@ -898,6 +902,7 @@ fn emu_loop() {
             last_shown = Instant::now();
         }
         WAIT_NS.store(0, Relaxed);
+        SCREEN_WAIT_NS.store(0, Relaxed);
         let work = Instant::now();
         let setup = port_setup();
         let mut stalled = false;
@@ -953,7 +958,24 @@ fn emu_loop() {
             // With the window lock: the shell doesn't swap the Surface mid-draw.
             hw.present(lock(&IO.window).as_ref(), view);
         }
-        let spent = u64::try_from(work.elapsed().as_nanos()).unwrap_or(u64::MAX).saturating_sub(WAIT_NS.load(Relaxed));
+        let total = work.elapsed();
+        let waited = WAIT_NS.load(Relaxed);
+        let spent = u64::try_from(total.as_nanos()).unwrap_or(u64::MAX).saturating_sub(waited);
+        if total > SLOW_FRAME {
+            let screen = SCREEN_WAIT_NS.load(Relaxed);
+            let ms = |ns: u64| ns as f64 / 1e6;
+            log(
+                LOG_INFO,
+                &format!(
+                    "quadro lento: {:.1} ms (trabalho {:.1}, espera do áudio {:.1}, da tela {:.1}){}",
+                    total.as_secs_f64() * 1000.0,
+                    ms(spent),
+                    ms(waited.saturating_sub(screen)),
+                    ms(screen),
+                    if net { ", online" } else { "" },
+                ),
+            );
+        }
         WORK_NS.fetch_add(spent, Relaxed);
         WORK_MAX_NS.fetch_max(spent, Relaxed);
         flush_pending_audio();

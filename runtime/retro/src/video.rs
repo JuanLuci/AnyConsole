@@ -183,10 +183,9 @@ impl Window {
             // The lock waits for a free buffer (the display releasing one): not frame work.
             let wait = std::time::Instant::now();
             let locked = ANativeWindow_lock(self.ptr, &mut buffer, core::ptr::null_mut());
-            crate::host::WAIT_NS.fetch_add(
-                u64::try_from(wait.elapsed().as_nanos()).unwrap_or(0),
-                std::sync::atomic::Ordering::Relaxed,
-            );
+            let waited = u64::try_from(wait.elapsed().as_nanos()).unwrap_or(0);
+            crate::host::WAIT_NS.fetch_add(waited, std::sync::atomic::Ordering::Relaxed);
+            crate::host::SCREEN_WAIT_NS.fetch_add(waited, std::sync::atomic::Ordering::Relaxed);
             if locked != 0 {
                 return;
             }
