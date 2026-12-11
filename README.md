@@ -87,8 +87,22 @@ Want to write a core? See [docs/cores.md](docs/cores.md).
 | `play` | `com.anyconsole` | Plugin APKs only (Google Play rules) |
 | `github` | `com.anyconsole.github` | Plugin APKs and core packages downloaded in the app |
 
-There are no public releases yet. Builds come out of the
-[Android workflow](.github/workflows/android.yml) as artifacts.
+Every push builds both in the [Android workflow](.github/workflows/android.yml)
+(artifacts kept 14 days). Test builds are published by hand with the
+[Release workflow](.github/workflows/release.yml): it takes a finished Android
+run and publishes its `github` APK as a pre-release, and its core packages in
+the `cores` release that the app downloads from.
+
+### Testing a build
+
+1. Install `AnyConsole-<version>.apk` from the newest pre-release on an
+   Android 10+ phone (arm64). Later test builds install over it.
+2. Get cores in the app (Cores screen), then add your own games and, where a
+   console needs one, its BIOS.
+3. Something wrong? **Settings > Report a problem** makes a text file with the
+   app and phone versions, the installed cores and the app's recent log, and
+   opens the share sheet. Nothing is sent by itself; game names and file paths
+   can show up in the log.
 
 ## Building
 

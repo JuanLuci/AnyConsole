@@ -54,6 +54,7 @@ import kotlinx.coroutines.launch
 import com.anyconsole.shell.touch.TouchSettings
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import com.anyconsole.shell.netplay.stream.StreamViewerActivity
+import com.anyconsole.shell.report.ProblemReport
 import com.anyconsole.shell.ui.appearance.AcTextField
 import com.anyconsole.shell.ui.appearance.ThemeScreen
 import com.anyconsole.shell.ui.components.AcButton
@@ -323,6 +324,20 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
                         } else {
                             runCatching { pickBackupFolder.launch(null) }
                         }
+                    }
+                }
+                item(key = "report") { SectionTitle(stringResource(R.string.report_title)) }
+                item(key = "report-send") {
+                    val chooser = stringResource(R.string.report_chooser)
+                    val failed = stringResource(R.string.report_failed)
+                    Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.report_hint), style = AcTheme.type.label, color = c.textSecondary)
+                        AcButton(stringResource(R.string.report_send), onClick = {
+                            coverScope.launch {
+                                val file = withContext(Dispatchers.IO) { runCatching { ProblemReport.write(context) }.getOrNull() }
+                                if (file == null || runCatching { ProblemReport.share(context, file, chooser) }.isFailure) onMessage(failed)
+                            }
+                        })
                     }
                 }
                 item(key = "cheevos") { SectionTitle(stringResource(R.string.cheevos_section)) }

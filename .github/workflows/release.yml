@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: MIT
+# Publishes a build for testers, from a finished run of the Android workflow
+# (its "apks" and "runtime-cores" artifacts), by hand only (Actions > Release >
+# Run workflow). Nothing here builds: what gets published is exactly what that
+# run built and tested.
+#
+# Two releases:
+# - the app: tag `tag` (a pre-release by default), with the GitHub build's APK,
+#   the one that downloads its cores by itself;
+# - `cores`: catalog.json and one .zip per core, which that APK reads from
+#   releases/download/cores/catalog.json (CORE_CATALOG_URL in shell/build.gradle.kts).
+#   Every publish replaces its files with the ones from the same run as the APK.
+#
+# The APK is a debug build signed with the project's debug key (secret
+# DEBUG_KEYSTORE in the Android workflow): it installs over the previous one,
+# and it is not a Play build.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag of the app release (e.g. v0.1.0-test1)"
+        required: true
+      run_id:
+        description: "Android workflow run to publish (empty: the newest successful one on main)"
+        required: false
+        default: ""
+      prerelease:
+        description: "Mark the app release as a pre-release"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Pick the run
+        id: run
+        run: |
+          set -euo pipefail
+          run="${{ inputs.run_id }}"
+          if [ -z "$run" ]; then
+            run=$(gh run list --repo "$REPO" --workflow Android --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          fi
+          [ -n "$run" ] || { echo "no successful Android run on main"; exit 1; }
+          sha=$(gh run view "$run" --repo "$REPO" --json headSha,conclusion --jq 'if .conclusion == "success" then .headSha else "" end')
+          [ -n "$sha" ] || { echo "run $run did not succeed"; exit 1; }
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Publishing run $run (commit $sha)"
+
+      - name: Download its artifacts
+        run: |
+          set -euo pipefail
+          gh run download "${{ steps.run.outputs.run }}" --repo "$REPO" --name apks --dir apks
+          gh run download "${{ steps.run.outputs.run }}" --repo "$REPO" --name runtime-cores --dir runtime-cores
+          ls -l apks runtime-cores
+          test -f runtime-cores/catalog.json
+          apk=$(ls apks/*github*-debug.apk | head -n 1)
+          test -n "$apk"
+          cp "$apk" "AnyConsole-$TAG.apk"
+
+      - name: Core packages (release "cores")
+        run: |
+          set -euo pipefail
+          if ! gh release view cores --repo "$REPO" > /dev/null 2>&1; then
+            gh release create cores --repo "$REPO" --target "${{ steps.run.outputs.sha }}" --prerelease \
+              --title "Core packages" \
+              --notes "Core packages the GitHub build of the Android app downloads by itself (catalog.json). Each package carries its emulator's license and the address and commit of its source."
+          fi
+          # Old packages that are no longer in the catalog go away; the rest is replaced.
+          keep=$(cd runtime-cores && ls)
+          for old in $(gh release view cores --repo "$REPO" --json assets --jq '.assets[].name'); do
+            echo "$keep" | grep -qx "$old" || gh release delete-asset cores "$old" --repo "$REPO" --yes
+          done
+          gh release upload cores runtime-cores/* --repo "$REPO" --clobber
+
+      - name: App release
+        run: |
+          set -euo pipefail
+          pre=""
+          [ "${{ inputs.prerelease }}" = "true" ] && pre="--prerelease"
+          cat > notes.md <<EOF
+          Build for testers, from commit ${{ steps.run.outputs.sha }} (Android run ${{ steps.run.outputs.run }}).
+
+          - Install \`AnyConsole-$TAG.apk\` on an Android 10+ phone (arm64). It installs over the previous test build.
+          - Cores download inside the app (Cores screen). No games or BIOS come with it.
+          - Found a problem? Settings > Report a problem makes a text file with the app's log to send back.
+          EOF
+          gh release create "$TAG" "AnyConsole-$TAG.apk" --repo "$REPO" --target "${{ steps.run.outputs.sha }}" \
+            --title "AnyConsole $TAG" --notes-file notes.md $pre

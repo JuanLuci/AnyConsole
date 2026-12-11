@@ -38,6 +38,11 @@
     <string name="cheevos_cancel">Cancel</string>
     <string name="cheevos_hardcore">Hardcore mode</string>
     <string name="cheevos_hardcore_hint">No loading states, cheats, rewind or slow motion; unlocks count as hardcore. Applies from the next game.</string>
+    <string name="report_title">Report a problem</string>
+    <string name="report_hint">Makes a text file with the app and phone version, the installed cores and the app\'s recent log (game names and file paths can show up in it), and lets you send it wherever you want. Nothing is sent by itself.</string>
+    <string name="report_send">Send a report</string>
+    <string name="report_chooser">Send the report with</string>
+    <string name="report_failed">Could not make the report</string>
     <string name="backup_title">Save backup</string>
     <string name="backup_now">Back up now</string>
     <string name="backup_restore">Restore backup</string>
