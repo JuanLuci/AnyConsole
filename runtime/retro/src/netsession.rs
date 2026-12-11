@@ -12,12 +12,68 @@
 //! `I` and `C` lines go to the other device as they are and come back through
 //! `ICore.netplayPush` there; `D` is only for the shell (to tell the user).
 
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::netplay::{AXES, AdvanceResult, Emulator, PadInput, Rollback};
 
 /// How often [`NetSession::report_due`] has something to say.
 const REPORT_EVERY: Duration = Duration::from_secs(2);
+
+/// The binder threads' side of a session: lines from the other device waiting for the next frame
+/// ([`Mailbox::push`]) and lines for it waiting to be fetched ([`Mailbox::pull`]).
+///
+/// The emulation thread holds the [`NetSession`] for a whole frame step (the audio write inside
+/// paces it), and a mutex is not fair: the loop took it again before a binder thread woke up, so a
+/// push or pull waited 100 to 400 ms on a phone and the pads, and the shell's pings behind them,
+/// went late. The binder threads only ever touch these two small queues; the loop moves the lines
+/// between them and the session once per frame ([`Mailbox::take_incoming`], [`Mailbox::give_outgoing`]).
+pub struct Mailbox {
+    incoming: Mutex<String>,
+    outgoing: Mutex<String>,
+}
+
+fn locked(m: &Mutex<String>) -> MutexGuard<'_, String> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Mailbox {
+    pub const fn new() -> Self {
+        Mailbox { incoming: Mutex::new(String::new()), outgoing: Mutex::new(String::new()) }
+    }
+
+    /// Binder thread: lines from the other device.
+    pub fn push(&self, text: &str) {
+        let mut inbox = locked(&self.incoming);
+        inbox.push_str(text);
+        if !text.ends_with('\n') {
+            inbox.push('\n');
+        }
+    }
+
+    /// Binder thread: what the core has to tell the other device and the shell since the last call.
+    pub fn pull(&self) -> String {
+        std::mem::take(&mut *locked(&self.outgoing))
+    }
+
+    /// Emulation thread: what [`Mailbox::push`] collected since the last frame.
+    pub fn take_incoming(&self) -> String {
+        std::mem::take(&mut *locked(&self.incoming))
+    }
+
+    /// Emulation thread: lines for [`Mailbox::pull`].
+    pub fn give_outgoing(&self, text: &str) {
+        if !text.is_empty() {
+            locked(&self.outgoing).push_str(text);
+        }
+    }
+
+    /// A session starts or ends: nothing from the last one may reach the next.
+    pub fn clear(&self) {
+        locked(&self.incoming).clear();
+        locked(&self.outgoing).clear();
+    }
+}
 
 pub struct NetSession {
     engine: Rollback,
@@ -234,6 +290,73 @@ mod tests {
             assert_eq!(sides[s].0.engine.current_frame(), TICKS);
             assert_eq!(sides[s].0.engine.desync(), None);
         }
+    }
+
+    #[test]
+    fn the_mailbox_carries_lines_both_ways_in_order() {
+        let mail = Mailbox::new();
+        mail.push("I 1 0 a");
+        mail.push("C 4 9\n");
+        assert_eq!(mail.take_incoming(), "I 1 0 a\nC 4 9\n");
+        assert_eq!(mail.take_incoming(), "");
+        mail.give_outgoing("I 0 0 b\n");
+        mail.give_outgoing("");
+        mail.give_outgoing("D 7\n");
+        assert_eq!(mail.pull(), "I 0 0 b\nD 7\n");
+        assert_eq!(mail.pull(), "");
+        mail.push("x");
+        mail.give_outgoing("y\n");
+        mail.clear();
+        assert_eq!((mail.take_incoming(), mail.pull()), (String::new(), String::new()));
+    }
+
+    /// The phone's problem: the emulation thread holds the session for a whole frame and takes it
+    /// again at once, and the binder threads must not wait for it.
+    #[test]
+    fn binder_calls_do_not_wait_for_the_frame_step() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let session = Arc::new(Mutex::new(NetSession::new(2, 0, 2, 8)));
+        let mail = Arc::new(Mailbox::new());
+        let stop = Arc::new(AtomicBool::new(false));
+        let frames = {
+            let (session, mail, stop) = (session.clone(), mail.clone(), stop.clone());
+            std::thread::spawn(move || {
+                let mut emu = Dummy(0);
+                let mut n = 0u32;
+                while !stop.load(Ordering::Relaxed) {
+                    let mut net = session.lock().unwrap();
+                    let incoming = mail.take_incoming();
+                    if !incoming.is_empty() {
+                        net.push(&incoming);
+                    }
+                    net.local_pad = pad(n % 5 + 1);
+                    net.step(&mut emu);
+                    // The audio write that paces the real loop.
+                    std::thread::sleep(Duration::from_millis(15));
+                    mail.give_outgoing(&net.pull());
+                    n += 1;
+                    // No gap between releasing and taking the lock again, as in the loop.
+                }
+            })
+        };
+        let mut slowest = Duration::ZERO;
+        let mut got = String::new();
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_millis(600) {
+            let t = Instant::now();
+            mail.push("I 1 0 0 0 0 0 0 0 0\n");
+            got += &mail.pull();
+            slowest = slowest.max(t.elapsed());
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        stop.store(true, Ordering::Relaxed);
+        frames.join().unwrap();
+        got += &mail.pull();
+        // Each frame step takes 15 ms or more; a call that waited for one would show it.
+        assert!(slowest < Duration::from_millis(10), "a binder call waited {slowest:?}");
+        assert!(got.contains("I 0 "), "the frames' own pads never came out: {got}");
     }
 
     #[test]
