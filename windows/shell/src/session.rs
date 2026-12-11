@@ -301,7 +301,7 @@ mod tests {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let corehost = repo.join("runtime/target/release/anyconsole-corehost.exe");
         let core = repo.join("../AnyConsole-deps/downloads/buildbot-win64/stella_libretro.dll");
-        let rom = repo.join("cores/stella/testrom/build/anyconsole-input.a26");
+        let rom = repo.join("tools/testroms/a26/build/anyconsole-input.a26");
         let tmp = std::env::temp_dir().join(format!("anyconsole-shell-{}", std::process::id()));
         std::fs::create_dir_all(&tmp).unwrap();
 

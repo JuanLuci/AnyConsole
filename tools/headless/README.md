@@ -43,7 +43,7 @@ Cases for cores that aren't installed on the device are skipped.
 
 `contact-sheet.ps1` combines the last frame of several outputs into a single image.
 
-Our input ROMs (`cores/*/testrom/build.ps1`, written by hand without an
+Our input ROMs (`tools/testroms/*/build.ps1`, written by hand without an
 assembler) paint the screen according to the buttons, to check each core's
 mapping without looking: `snes-input.ps1` reads the bands of the SNES ROM and
 `pixel-check.ps1 -Dir <output> -Expect "100=00AA55,..."` checks the color of
@@ -60,8 +60,8 @@ installed as a debug build (mGBA's, for example):
 
 ```powershell
 adb push libretro.so /data/local/tmp/libnew.so
-adb shell "run-as com.anyconsole.core.mgba mkdir -p files/cores && run-as com.anyconsole.core.mgba cp /data/local/tmp/libnew.so files/cores/"
-powershell -ExecutionPolicy Bypass -File tools\headless\run-android.ps1 -Rom game.nes -Core com.anyconsole.core.mgba -Options "anyconsole.debug.core=/data/user/0/com.anyconsole.core.mgba/files/cores/libnew.so"
+adb shell "run-as works.emucore.mgba mkdir -p files/cores && run-as works.emucore.mgba cp /data/local/tmp/libnew.so files/cores/"
+powershell -ExecutionPolicy Bypass -File tools\headless\run-android.ps1 -Rom game.nes -Core works.emucore.mgba -Options "anyconsole.debug.core=/data/user/0/works.emucore.mgba/files/cores/libnew.so"
 ```
 
 The plugin only accepts `anyconsole.debug.core` if it's debuggable and the file
@@ -76,8 +76,8 @@ button pressed, same as `runtime/testgl/teste/ref-001.png`:
 ```powershell
 cargo ndk --target arm64-v8a --platform 29 build --release -p anyconsole-testgl --manifest-path runtime\Cargo.toml
 adb push runtime\target\aarch64-linux-android\release\libanyconsole_testgl.so /data/local/tmp/libtestgl.so
-adb shell "run-as com.anyconsole.core.mgba mkdir -p files/cores && run-as com.anyconsole.core.mgba cp /data/local/tmp/libtestgl.so files/cores/"
-powershell -ExecutionPolicy Bypass -File tools\headless\run-android.ps1 -Rom runtime\testgl\teste\jogo.testgl -Core com.anyconsole.core.mgba -Frames 101 -Ref runtime\testgl\teste\ref-001.png -Options "anyconsole.debug.core=/data/user/0/com.anyconsole.core.mgba/files/cores/libtestgl.so" -Out testgl
+adb shell "run-as works.emucore.mgba mkdir -p files/cores && run-as works.emucore.mgba cp /data/local/tmp/libtestgl.so files/cores/"
+powershell -ExecutionPolicy Bypass -File tools\headless\run-android.ps1 -Rom runtime\testgl\teste\jogo.testgl -Core works.emucore.mgba -Frames 101 -Ref runtime\testgl\teste\ref-001.png -Options "anyconsole.debug.core=/data/user/0/works.emucore.mgba/files/cores/libtestgl.so" -Out testgl
 ```
 
 ## Windows

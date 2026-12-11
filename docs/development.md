@@ -39,26 +39,19 @@ Install on a device (USB debugging on):
 
 Open AnyConsole, tap "AnyConsole Test Pattern" and pick any file as the ROM.
 
-Large cores (PPSSPP, Dolphin, Flycast, the PS2 cores, MAME...) are built from
-source on GitHub Actions (`cores/source-core.ps1`,
-[`.github/workflows/android.yml`](../.github/workflows/android.yml)). Download
-the `apks` artifact rather than building them locally.
+The emulator cores live in their own repository,
+[emucore-works/cores](https://github.com/emucore-works/cores), which builds them
+from source on GitHub Actions and publishes them as packages for the GitHub
+build (see [cores.md](cores.md)). The GitHub build downloads them from the Cores
+screen.
 
-### The mGBA plugin and our test ROM
+### Our test ROMs
 
-`build-core.ps1` needs CMake and Ninja on the PATH. The test ROM is our own
-homebrew, in `cores/mgba/testrom`.
-
-```powershell
-powershell -ExecutionPolicy Bypass -File cores\mgba\build-core.ps1
-```
+Our own homebrew, one per console, in `tools/testroms` (used by the headless
+tests below and by `tools/headless/suite-android.ps1`):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File cores\mgba\testrom\build.ps1
-```
-
-```powershell
-.\gradlew.bat :cores:mgba:installDebug
+powershell -ExecutionPolicy Bypass -File tools\testroms\gba\build.ps1
 ```
 
 Without the file picker (debug builds only), with a ROM in the app's internal
@@ -170,7 +163,7 @@ powershell -ExecutionPolicy Bypass -File windows\cores\mgba\build-core.ps1
 ```
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File cores\mgba\testrom\build.ps1
+powershell -ExecutionPolicy Bypass -File tools\testroms\gba\build.ps1
 ```
 
 The mGBA script builds from a copy of the source in
@@ -194,11 +187,11 @@ Under the hood:
 - The control protocol is in `runtime/winhost/src/protocol.rs`.
 
 Run the test ROM with the input script in
-`cores/mgba/testrom/roteiro-headless.txt`. It moves the square, changes the
+`tools/testroms/gba/roteiro-headless.txt`. It moves the square, changes the
 colors, does a save-state round trip and compares frames:
 
 ```powershell
-runtime\target\release\anyconsole-headless.exe --core windows\cores\mgba\bin\mgba_libretro.dll --rom cores\mgba\testrom\build\anyconsole-test.gba --script cores\mgba\testrom\roteiro-headless.txt --out headless-out
+runtime\target\release\anyconsole-headless.exe --core windows\cores\mgba\bin\mgba_libretro.dll --rom tools\testroms\gba\build\anyconsole-test.gba --script tools\testroms\gba\roteiro-headless.txt --out headless-out
 ```
 
 Or straight from the command line. This presses B (the GBA's A) from frame 120
@@ -230,7 +223,7 @@ kept out of the repository) and our input ROMs. For example, Atari 2600 with
 Stella, checking the center pixel's color:
 
 ```powershell
-runtime\target\release\anyconsole-headless.exe --core stella_libretro.dll --rom cores\stella\testrom\build\anyconsole-input.a26 --press 60:A+RIGHT,120:-* --dump 100 --frames 130 --out headless-out
+runtime\target\release\anyconsole-headless.exe --core stella_libretro.dll --rom tools\testroms\a26\build\anyconsole-input.a26 --press 60:A+RIGHT,120:-* --dump 100 --frames 130 --out headless-out
 ```
 
 ```powershell

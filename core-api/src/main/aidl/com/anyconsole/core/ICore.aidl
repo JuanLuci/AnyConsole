@@ -23,7 +23,7 @@ interface ICore {
     const String META_CONSOLE = "com.anyconsole.core.CONSOLE";       // e.g. "ps2", "gba"
     const String META_EXTENSIONS = "com.anyconsole.core.EXTENSIONS"; // e.g. "iso,chd,bin" or "*"
     // Optional, read by the core itself (LibretroCoreService) and by the
-    // downloaded core package (tools/package-cores.ps1).
+    // downloaded core package (package-cores.ps1 in the cores repository).
     // libretro options with our own value, "key=value;key=value".
     const String META_OPTIONS = "com.anyconsole.core.OPTIONS";
     // Environment variables before the load, "NAME=value;...". $saves and $system

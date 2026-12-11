@@ -1,5 +1,5 @@
-﻿# SPDX-License-Identifier: MIT
-# Reads saved frames from the SNES input ROM (cores/bsnes/testrom) and tells
+# SPDX-License-Identifier: MIT
+# Reads saved frames from the SNES input ROM (tools/testroms/snes) and tells
 # which controller 1 buttons the game saw (white band = pressed).
 #
 #   powershell -ExecutionPolicy Bypass -File tools\headless\snes-input.ps1 -Png "out\snes-input\*.png"

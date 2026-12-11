@@ -12,7 +12,8 @@ A libretro plugin is:
 3. a subclass of `LibretroCoreService` giving the name of the `.so`;
 4. the service declared in the manifest with the action `com.anyconsole.CORE`.
 
-Full example: [`cores/mgba`](../cores/mgba).
+Full example: [`cores/mgba`](https://github.com/emucore-works/cores/tree/main/cores/mgba)
+in the cores repository.
 
 What the adapter covers today: software video (0RGB1555, RGB565, XRGB8888)
 straight to the shell's Surface, audio through AAudio in the core's process (the

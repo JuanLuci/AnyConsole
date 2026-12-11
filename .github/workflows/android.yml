@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: MIT
-# Builds the libretro cores from source (each plugin's build-core.ps1, the
-# same one that runs on the PC), assembles the APKs and runs the shell tests.
-#
-# Each core is cached by the hash of its script (which pins the commit): it
-# only rebuilds when the script changes. The APKs come out as the "apks" artifact.
+# Assembles the APKs (the app and the testpattern plugin) and runs the shell
+# tests. The emulator cores live in their own repository, which builds and
+# publishes them as packages (see docs/cores.md). The APKs come out as the
+# "apks" artifact.
 name: Android
 
 on:
@@ -20,150 +19,11 @@ env:
   CARGO_NDK_VERSION: "4.1.2"
 
 jobs:
-  core:
-    name: core ${{ matrix.core }}
-    runs-on: ${{ matrix.os }}
-    # Full MAME takes hours; GitHub's per-job limit is 6 h.
-    timeout-minutes: ${{ matrix.timeout || 180 }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Scripts made for Windows (the same ones as on the PC).
-          - { core: mgba, os: windows-latest }
-          - { core: fceumm, os: windows-latest }
-          - { core: nestopia, os: windows-latest }
-          - { core: bsnes, os: windows-latest }
-          - { core: sameboy, os: windows-latest }
-          - { core: melonds, os: windows-latest }
-          - { core: pcsx, os: windows-latest }
-          - { core: swanstation, os: windows-latest }
-          - { core: pcefast, os: windows-latest }
-          - { core: gearsystem, os: windows-latest }
-          - { core: stella, os: windows-latest }
-          - { core: blastem, os: windows-latest }
-          - { core: dosbox, os: windows-latest }
-          # Big cores: from source through source-core.ps1, on Linux
-          # (faster, and the libretro buildbot recipe is for Linux).
-          - { core: ppsspp, os: ubuntu-latest, shared: "cores/source-*.ps1" }
-          - { core: flycast, os: ubuntu-latest, shared: "cores/source-*.ps1" }
-          - { core: mupen64plus, os: ubuntu-latest, shared: "cores/source-*.ps1" }
-          - { core: dolphin, os: ubuntu-latest, shared: "cores/source-*.ps1" }
-          - { core: saturn, os: ubuntu-latest, shared: "cores/source-*.ps1" }
-          - { core: lrps2, os: ubuntu-latest, shared: "cores/source-*.ps1" }
-          - { core: play, os: ubuntu-latest, shared: "cores/source-*.ps1" }
-          - { core: yabasanshiro, os: ubuntu-latest, shared: "cores/source-*.ps1" }
-          # Small retro ones, also through source-core.ps1.
-          - { core: clownmdemu, os: ubuntu-latest, shared: "cores/source-*.ps1" }
-          - { core: ngp, os: ubuntu-latest, shared: "cores/source-*.ps1" }
-          - { core: wswan, os: ubuntu-latest, shared: "cores/source-*.ps1" }
-          - { core: vb, os: ubuntu-latest, shared: "cores/source-*.ps1" }
-          - { core: handy, os: ubuntu-latest, shared: "cores/source-*.ps1" }
-          - { core: prosystem, os: ubuntu-latest, shared: "cores/source-*.ps1" }
-          - { core: virtualjaguar, os: ubuntu-latest, shared: "cores/source-*.ps1" }
-          - { core: pcfx, os: ubuntu-latest, shared: "cores/source-*.ps1" }
-          - { core: neocd, os: ubuntu-latest, shared: "cores/source-*.ps1" }
-          - { core: gearcoleco, os: ubuntu-latest, shared: "cores/source-*.ps1" }
-          - { core: pokemini, os: ubuntu-latest, shared: "cores/source-*.ps1" }
-          # Libretro ports of the newer consoles, each with its own Android recipe
-          # (vcpkg, host tools, LLVM...) through cores/core-common.ps1.
-          - { core: xenia, os: ubuntu-latest, timeout: 240, shared: "cores/core-common.ps1" }
-          - { core: vita3k, os: ubuntu-latest, timeout: 240, shared: "cores/core-common.ps1" }
-          - { core: cemu, os: ubuntu-latest, timeout: 300, shared: "cores/core-common.ps1" }
-          - { core: rpcs3, os: ubuntu-24.04, timeout: 355, shared: "cores/core-common.ps1" }
-          - { core: xemu, os: ubuntu-latest, timeout: 240, shared: "cores/core-common.ps1" }
-          # Its own build (GENie + make), without source-core.ps1.
-          - { core: mame, os: ubuntu-latest, timeout: 355 }
-          # Dependencies through ARMSX2's own script, then CMake.
-          - { core: armsx2, os: ubuntu-latest, timeout: 240 }
-    steps:
-      - uses: actions/checkout@v4
-
-      - id: cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            cores/${{ matrix.core }}/src/main/jniLibs
-            cores/${{ matrix.core }}/src/main/assets
-          key: core-${{ matrix.core }}-${{ hashFiles(format('cores/{0}/build-core.ps1', matrix.core), matrix.shared || format('cores/{0}/build-core.ps1', matrix.core)) }}
-
-      - name: NDK
-        if: steps.cache.outputs.cache-hit != 'true'
-        shell: pwsh
-        run: |
-          $sdkmanager = Join-Path $env:ANDROID_HOME "cmdline-tools/latest/bin/sdkmanager$(if ($IsWindows) { '.bat' })"
-          & $sdkmanager "ndk;$env:NDK_VERSION" | Select-Object -Last 2
-          # A core that asks for another NDK in build-core.ps1 (-NdkVersion "x").
-          $m = Select-String -Path "cores/${{ matrix.core }}/build-core.ps1" -Pattern '-NdkVersion "([0-9.]+)"'
-          if ($m) { & $sdkmanager "ndk;$($m.Matches[0].Groups[1].Value)" | Select-Object -Last 2 }
-          $sdk = if ($IsWindows) { $env:ANDROID_HOME -replace '\\', '\\' -replace ':', '\:' } else { $env:ANDROID_HOME }
-          "sdk.dir=$sdk" | Set-Content local.properties
-
-      # The ports with their own recipe (cores/core-common.ps1) build LLVM,
-      # vcpkg ports and the like: room on the disk, and vcpkg's binary cache
-      # from the previous try, so a failed build does not start from zero.
-      - name: Disk space
-        if: steps.cache.outputs.cache-hit != 'true' && matrix.shared == 'cores/core-common.ps1'
-        run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/lib/node_modules
-          df -h /
-
-      - id: vcpkg
-        if: steps.cache.outputs.cache-hit != 'true' && matrix.shared == 'cores/core-common.ps1'
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ runner.temp }}/vcpkg-cache
-          key: vcpkg-${{ matrix.core }}-${{ github.run_id }}
-          restore-keys: vcpkg-${{ matrix.core }}-
-
-      - name: Build the core
-        if: steps.cache.outputs.cache-hit != 'true'
-        shell: pwsh
-        env:
-          ANYCONSOLE_VCPKG_CACHE: ${{ runner.temp }}/vcpkg-cache
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $script = "cores/${{ matrix.core }}/build-core.ps1"
-          $params = (Get-Command $script).Parameters.Keys
-          $opts = @{}
-          if ($params -contains "Jobs") { $opts.Jobs = 4 }
-          & $script @opts
-          if (-not (Get-ChildItem "cores/${{ matrix.core }}/src/main/jniLibs/arm64-v8a/*.so")) { throw "nenhum .so" }
-
-      - name: Keep vcpkg's binary cache
-        if: always() && steps.cache.outputs.cache-hit != 'true' && matrix.shared == 'cores/core-common.ps1'
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/vcpkg-cache
-          key: vcpkg-${{ matrix.core }}-${{ github.run_id }}
-
-      - name: Stage for the artifact
-        shell: pwsh
-        run: |
-          $dst = "out/cores/${{ matrix.core }}/src/main"
-          New-Item -ItemType Directory -Force $dst | Out-Null
-          Copy-Item -Recurse "cores/${{ matrix.core }}/src/main/jniLibs" $dst
-          if (Test-Path "cores/${{ matrix.core }}/src/main/assets") { Copy-Item -Recurse "cores/${{ matrix.core }}/src/main/assets" $dst }
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: core-${{ matrix.core }}
-          path: out
-          retention-days: 7
-
   apks:
-    needs: core
-    if: ${{ !cancelled() }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: core-*
-          merge-multiple: true
 
       - uses: actions/setup-java@v4
         with:
@@ -208,16 +68,8 @@ jobs:
 
       - name: Tests and APKs
         shell: pwsh
-        # Only the plugins whose core built (the others wait for the next run).
         run: |
-          $tasks = @(":shell:testPlayDebugUnitTest", ":shell:testGithubDebugUnitTest", ":shell:assembleDebug")
-          foreach ($d in Get-ChildItem cores -Directory) {
-            $needsSo = Test-Path "$($d.FullName)/build-core.ps1"
-            if (-not $needsSo -or (Get-ChildItem "$($d.FullName)/src/main/jniLibs/arm64-v8a/*.so" -ErrorAction SilentlyContinue)) {
-              $tasks += ":cores:$($d.Name):assembleDebug"
-            } else { Write-Host "sem core: $($d.Name)" }
-          }
-          ./gradlew.bat --no-daemon --build-cache @tasks
+          ./gradlew.bat --no-daemon --build-cache :shell:testPlayDebugUnitTest :shell:testGithubDebugUnitTest :shell:assembleDebug :cores:testpattern:assembleDebug
 
       - name: Collect the APKs
         shell: pwsh
@@ -229,16 +81,4 @@ jobs:
         with:
           name: apks
           path: apks
-          retention-days: 14
-
-      # GitHub build: the same cores as packages (.zip + catalog.json), which the
-      # app downloads and runs without an extra APK.
-      - name: Core packages
-        shell: pwsh
-        run: ./tools/package-cores.ps1 -Out runtime-cores
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: runtime-cores
-          path: runtime-cores
           retention-days: 14

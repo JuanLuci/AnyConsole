@@ -1,4 +1,4 @@
-﻿# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: MIT
 # Regression batch on the phone, with no screen and no sound. Uses the free
 # test ROMs downloaded into AnyConsole-deps\roms (not versioned: see README) and
 # our own test ROM. Exits with code 1 if any case fails.
@@ -12,22 +12,22 @@ $run = Join-Path $here "run-android.ps1"
 
 # Fixed core ("package/service") for consoles with more than one core installed;
 # without Core, the first one that opens the extension wins, as in the library.
-$mgba = "com.anyconsole.core.mgba/com.anyconsole.core.mgba.MgbaCoreService"
-$sameboy = "com.anyconsole.core.sameboy/com.anyconsole.core.sameboy.SameBoyCoreService"
-$nestopia = "com.anyconsole.core.nestopia/com.anyconsole.core.nestopia.NestopiaCoreService"
+$mgba = "works.emucore.mgba/works.emucore.mgba.MgbaCoreService"
+$sameboy = "works.emucore.sameboy/works.emucore.sameboy.SameBoyCoreService"
+$nestopia = "works.emucore.nestopia/works.emucore.nestopia.NestopiaCoreService"
 # .exe and .cue also open in DOSBox, Saturn and PC Engine (the shell tells
 # them apart by content; the runner only looks at the extension).
-$pcsx = "com.anyconsole.core.pcsx/com.anyconsole.core.pcsx.PcsxCoreService"
+$pcsx = "works.emucore.pcsx/works.emucore.pcsx.PcsxCoreService"
 
 # Each case: ROM, frames, reference (or empty) and button script.
 $cases = @(
     @{ Name = "acid2-dmg"; Core = $mgba; Rom = "$Roms\acid2\dmg-acid2.gb"; Frames = 300; Ref = "$Roms\acid2\reference-dmg.png" },
     @{ Name = "acid2-cgb"; Core = $mgba; Rom = "$Roms\acid2\cgb-acid2.gbc"; Frames = 300; Ref = "$Roms\acid2\reference-cgb.png" },
     # SameBoy: its boot ROM animation runs until around frame 300.
-    @{ Name = "sameboy-acid2-dmg"; Needs = "com.anyconsole.core.sameboy"; Core = $sameboy; Rom = "$Roms\acid2\dmg-acid2.gb"; Frames = 500; Ref = "$Roms\acid2\reference-dmg.png" },
+    @{ Name = "sameboy-acid2-dmg"; Needs = "works.emucore.sameboy"; Core = $sameboy; Rom = "$Roms\acid2\dmg-acid2.gb"; Frames = 500; Ref = "$Roms\acid2\reference-dmg.png" },
     # The acid2 reference has no GBC color correction, which SameBoy turns on by default.
-    @{ Name = "sameboy-acid2-cgb"; Needs = "com.anyconsole.core.sameboy"; Core = $sameboy; Rom = "$Roms\acid2\cgb-acid2.gbc"; Frames = 500; Ref = "$Roms\acid2\reference-cgb.png"; Options = "sameboy_color_correction_mode=off" },
-    @{ Name = "nestopia-240p"; Needs = "com.anyconsole.core.nestopia"; Core = $nestopia; Rom = "$Roms\nes\240pee.nes"; Frames = 400; Buttons = "200:+A,206:-A"; Dump = "150" },
+    @{ Name = "sameboy-acid2-cgb"; Needs = "works.emucore.sameboy"; Core = $sameboy; Rom = "$Roms\acid2\cgb-acid2.gbc"; Frames = 500; Ref = "$Roms\acid2\reference-cgb.png"; Options = "sameboy_color_correction_mode=off" },
+    @{ Name = "nestopia-240p"; Needs = "works.emucore.nestopia"; Core = $nestopia; Rom = "$Roms\nes\240pee.nes"; Frames = 400; Buttons = "200:+A,206:-A"; Dump = "150" },
     # jsmolka/gba-tests: the "All tests passed" screen is the same in all of them. arm
     # and thumb fail the STM-with-base-in-the-list case (tests 522 and 230), which is
     # mGBA's own bug at this commit; they stay out until the core fixes it.
@@ -36,35 +36,35 @@ $cases = @(
     @{ Name = "gba-nes"; Rom = "$Roms\gba-tests\nes.gba"; Frames = 180; Ref = "$here\refs\gba-tests-passed.png" },
     @{ Name = "gba-sram"; Rom = "$Roms\gba-tests\sram.gba"; Frames = 180; Ref = "$here\refs\gba-tests-passed.png" },
     @{ Name = "gba-none"; Rom = "$Roms\gba-tests\none.gba"; Frames = 180; Ref = "$here\refs\gba-tests-passed.png" },
-    @{ Name = "testrom-input"; Rom = "$repo\cores\mgba\testrom\build\anyconsole-test.gba"; Frames = 200; Buttons = "60:+A,120:-A,130:+RIGHT,170:-RIGHT"; Dump = "100,180" },
+    @{ Name = "testrom-input"; Rom = "$repo\tools\testroms\gba\build\anyconsole-test.gba"; Frames = 200; Buttons = "60:+A,120:-A,130:+RIGHT,170:-RIGHT"; Dump = "100,180" },
     # NES (FCEUmm). AccuracyCoin: Start runs all pages; FCEUmm passes
     # 84 of 147, so the case only checks that it runs to the results screen.
-    @{ Name = "nes-accuracycoin"; Needs = "com.anyconsole.core.fceumm"; Rom = "$Roms\nes\AccuracyCoin.nes"; Frames = 4000; Buttons = "120:+START,126:-START"; Dump = "100" },
-    @{ Name = "nes-nova"; Needs = "com.anyconsole.core.fceumm"; Rom = "$Roms\nes\nova.nes"; Frames = 900; Buttons = "300:+START,306:-START,500:+START,506:-START"; Dump = "250" },
-    @{ Name = "nes-240p"; Needs = "com.anyconsole.core.fceumm"; Rom = "$Roms\nes\240pee.nes"; Frames = 400; Buttons = "200:+A,206:-A"; Dump = "150" },
+    @{ Name = "nes-accuracycoin"; Needs = "works.emucore.fceumm"; Rom = "$Roms\nes\AccuracyCoin.nes"; Frames = 4000; Buttons = "120:+START,126:-START"; Dump = "100" },
+    @{ Name = "nes-nova"; Needs = "works.emucore.fceumm"; Rom = "$Roms\nes\nova.nes"; Frames = 900; Buttons = "300:+START,306:-START,500:+START,506:-START"; Dump = "250" },
+    @{ Name = "nes-240p"; Needs = "works.emucore.fceumm"; Rom = "$Roms\nes\240pee.nes"; Frames = 400; Buttons = "200:+A,206:-A"; Dump = "150" },
     # PS1 (PCSX ReARMed): PSn00bSDK examples built by us (see README).
-    @{ Name = "psx-gte"; Needs = "com.anyconsole.core.pcsx"; Core = $pcsx; Rom = "$Roms\psx\gte.exe"; Frames = 600; Dump = "300" },
+    @{ Name = "psx-gte"; Needs = "works.emucore.pcsx"; Core = $pcsx; Rom = "$Roms\psx\gte.exe"; Frames = 600; Dump = "300" },
     # Two-file game: the .cue goes through loadGame and the track through addFile (API 3).
-    @{ Name = "psx-cue"; Needs = "com.anyconsole.core.pcsx"; Core = $pcsx; Rom = "$Roms\psx\cdbrowse.cue"; Files = "cdbrowse.bin"; Frames = 400; Dump = "300" },
-    @{ Name = "psx-pads"; Needs = "com.anyconsole.core.pcsx"; Core = $pcsx; Rom = "$Roms\psx\pads.exe"; Frames = 300; Buttons = "100:+A,100:+RIGHT,100:+START,200:-A,200:-RIGHT,200:-START"; Dump = "150" },
+    @{ Name = "psx-cue"; Needs = "works.emucore.pcsx"; Core = $pcsx; Rom = "$Roms\psx\cdbrowse.cue"; Files = "cdbrowse.bin"; Frames = 400; Dump = "300" },
+    @{ Name = "psx-pads"; Needs = "works.emucore.pcsx"; Core = $pcsx; Rom = "$Roms\psx\pads.exe"; Frames = 300; Buttons = "100:+A,100:+RIGHT,100:+START,200:-A,200:-RIGHT,200:-START"; Dump = "150" },
     # SNES (bsnes): undisbeliever/snes-test-roms.
-    @{ Name = "snes-hdma"; Needs = "com.anyconsole.core.bsnes"; Rom = "$Roms\snes\hdma-2100-glitch.sfc"; Frames = 300; Dump = "150" },
-    # Our ROM (cores/bsnes/testrom): one band per button. Positional: ICore's A
+    @{ Name = "snes-hdma"; Needs = "works.emucore.bsnes"; Rom = "$Roms\snes\hdma-2100-glitch.sfc"; Frames = 300; Dump = "150" },
+    # Our ROM (tools/testroms/snes): one band per button. Positional: ICore's A
     # becomes SNES B, B becomes A, X becomes Y, Y becomes X.
-    @{ Name = "snes-input"; Needs = "com.anyconsole.core.bsnes"; Rom = "$repo\cores\bsnes\testrom\build\anyconsole-input.sfc"; Frames = 200; Buttons = "60:+A,60:+RIGHT,60:+START,120:-A,120:-RIGHT,120:-START,140:+B,140:+X,140:+Y,140:+L1,140:+R1,140:+SELECT,140:+UP,140:+LEFT"; Dump = "100,180"; SnesExpect = "A,X,Y,L,R,SELECT,UP,LEFT" },
+    @{ Name = "snes-input"; Needs = "works.emucore.bsnes"; Rom = "$repo\tools\testroms\snes\build\anyconsole-input.sfc"; Frames = 200; Buttons = "60:+A,60:+RIGHT,60:+START,120:-A,120:-RIGHT,120:-START,140:+B,140:+X,140:+Y,140:+L1,140:+R1,140:+SELECT,140:+UP,140:+LEFT"; Dump = "100,180"; SnesExpect = "A,X,Y,L,R,SELECT,UP,LEFT" },
     # Our ROMs that paint the screen with a color that depends on the buttons (see
     # each testrom's build.ps1). Checked on Windows with the cores from the
     # libretro buildbot; Pixels = frame=RRGGBB of the center pixel.
     # PC Engine: ICore's A becomes II, B becomes I; START = Run.
-    @{ Name = "pce-input"; Needs = "com.anyconsole.core.pcefast"; Rom = "$repo\cores\pcefast\testrom\build\anyconsole-input.pce"; Frames = 260; Buttons = "60:+A,60:+RIGHT,120:-A,120:-RIGHT,150:+B,150:+UP,150:+START,200:-B,200:-UP,200:-START,230:+LEFT,230:+DOWN,230:+SELECT"; Dump = "50,100,180"; Pixels = "50=000000,100=920049,180=6D0024,259=006D92" },
+    @{ Name = "pce-input"; Needs = "works.emucore.pcefast"; Rom = "$repo\tools\testroms\pce\build\anyconsole-input.pce"; Frames = 260; Buttons = "60:+A,60:+RIGHT,120:-A,120:-RIGHT,150:+B,150:+UP,150:+START,200:-B,200:-UP,200:-START,230:+LEFT,230:+DOWN,230:+SELECT"; Dump = "50,100,180"; Pixels = "50=000000,100=920049,180=6D0024,259=006D92" },
     # Master System: ICore's A becomes button 1, B becomes button 2.
-    @{ Name = "sms-input"; Needs = "com.anyconsole.core.gearsystem"; Rom = "$repo\cores\gearsystem\testrom\build\anyconsole-input.sms"; Frames = 260; Buttons = "60:+A,60:+RIGHT,120:-A,120:-RIGHT,150:+B,150:+UP,200:-B,200:-UP,230:+LEFT,230:+DOWN"; Dump = "50,100,180"; Pixels = "50=000000,100=00AA55,180=5500AA,259=AA5500" },
+    @{ Name = "sms-input"; Needs = "works.emucore.gearsystem"; Rom = "$repo\tools\testroms\sms\build\anyconsole-input.sms"; Frames = 260; Buttons = "60:+A,60:+RIGHT,120:-A,120:-RIGHT,150:+B,150:+UP,200:-B,200:-UP,230:+LEFT,230:+DOWN"; Dump = "50,100,180"; Pixels = "50=000000,100=00AA55,180=5500AA,259=AA5500" },
     # Atari 2600: ICore's A becomes the button. Stella's NTSC palette (gray, light
     # blue, yellow, purple); the tolerance covers version differences.
-    @{ Name = "a26-input"; Needs = "com.anyconsole.core.stella"; Rom = "$repo\cores\stella\testrom\build\anyconsole-input.a26"; Frames = 260; Buttons = "60:+A,60:+RIGHT,120:-A,120:-RIGHT,150:+UP,200:-UP,230:+LEFT,230:+DOWN"; Dump = "50,100,180"; Pixels = "50=646463,100=7986FB,180=7B7B15,259=7227A4" },
+    @{ Name = "a26-input"; Needs = "works.emucore.stella"; Rom = "$repo\tools\testroms\a26\build\anyconsole-input.a26"; Frames = 260; Buttons = "60:+A,60:+RIGHT,120:-A,120:-RIGHT,150:+UP,200:-UP,230:+LEFT,230:+DOWN"; Dump = "50,100,180"; Pixels = "50=646463,100=7986FB,180=7B7B15,259=7227A4" },
     # Mega Drive: the console's A, B and C map to ICore's A, B and R1 (BlastEm
     # puts C on RetroPad's R). BlastEm's DAC levels.
-    @{ Name = "md-input"; Needs = "com.anyconsole.core.blastem"; Rom = "$repo\cores\blastem\testrom\build\anyconsole-input.md"; Frames = 260; Buttons = "60:+A,60:+RIGHT,120:-A,120:-RIGHT,150:+B,150:+UP,150:+START,200:-B,200:-UP,200:-START,230:+R1,230:+LEFT,230:+DOWN"; Dump = "50,100,180"; Pixels = "50=000000,100=003131,180=315757,259=CE9200" }
+    @{ Name = "md-input"; Needs = "works.emucore.blastem"; Rom = "$repo\tools\testroms\md\build\anyconsole-input.md"; Frames = 260; Buttons = "60:+A,60:+RIGHT,120:-A,120:-RIGHT,150:+B,150:+UP,150:+START,200:-B,200:-UP,200:-START,230:+R1,230:+LEFT,230:+DOWN"; Dump = "50,100,180"; Pixels = "50=000000,100=003131,180=315757,259=CE9200" }
 )
 $adb = Join-Path $env:LOCALAPPDATA "Android\Sdk\platform-tools\adb.exe"
 $installed = @(& $adb shell pm list packages com.anyconsole) -replace "^package:", ""

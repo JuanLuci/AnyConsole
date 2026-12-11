@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Builds mGBA's libretro core for Windows x64 (mgba_libretro.dll) with
-# MSVC. Same options as the Android build (cores/mgba/build-core.ps1): only the
+# MSVC. Same options as the Android build (cores/mgba/build-core.ps1 in the cores repository): only the
 # libretro core, no Qt/SDL/OpenGL/zlib/png.
 #
 # Requirements: Visual Studio 2019+ Build Tools with the C++ workload (MSVC x64,

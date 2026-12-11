@@ -19,7 +19,7 @@ import java.io.File
 
 /**
  * Base for a plugin that runs a libretro core. The plugin only has to say which
- * .so to load and declare the service in the manifest (see cores/mgba):
+ * .so to load and declare the service in the manifest (see cores/mgba in the cores repository):
  *
  * ```
  * class MgbaCoreService : LibretroCoreService() {
@@ -30,7 +30,7 @@ import java.io.File
  * The rest comes from the service's `<meta-data>`: options with our own value
  * ([ICore.META_OPTIONS]) and environment variables ([ICore.META_ENV]). The same
  * manifest becomes the `core.json` of the package downloaded by the GitHub build
- * (tools/package-cores.ps1), so both paths run the core the same way.
+ * (package-cores.ps1 in the cores repository), so both paths run the core the same way.
  *
  * Video, audio, input and saves live in the native adapter (runtime/retro). Each
  * plugin runs in its own process, which is killed at the end of the session:

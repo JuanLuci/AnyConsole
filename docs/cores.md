@@ -60,7 +60,9 @@ is still allowed for testing.
 
 Every libretro core already works through the shared adapter. A new plugin is a
 module with four files. The easiest way is to copy a small plugin,
-such as [`cores/mgba`](../cores/mgba).
+such as [`cores/mgba`](https://github.com/emucore-works/cores/tree/main/cores/mgba)
+in the [cores repository](https://github.com/emucore-works/cores), where the
+emulator cores live.
 
 ### 1. The service
 
@@ -85,7 +87,7 @@ overridden:
   fonts; **never BIOS**).
 - `prepareSystem()`: check something before the game, such as a required BIOS,
   and fail with a message the user understands (see
-  [`Lrps2CoreService`](../cores/lrps2/src/main/java/com/anyconsole/core/lrps2/Lrps2CoreService.kt)).
+  [`Lrps2CoreService`](https://github.com/emucore-works/cores/blob/main/cores/lrps2/src/main/java/works/emucore/lrps2/Lrps2CoreService.kt)).
 - `defaultOptions` and `environment`: core options and environment variables
   with our own values (or through the manifest, below).
 
@@ -117,7 +119,7 @@ AnyConsole.
 
 ### 3. Gradle
 
-The `build.gradle.kts` is the same as any plugin's (copy the one from `cores/mgba`):
+The `build.gradle.kts` is the same as any plugin's (copy the one from `cores/mgba` in the cores repository):
 its own `applicationId`, `abiFilters += "arm64-v8a"` and
 `implementation(project(":libretro-host"))`. Include the module in
 `settings.gradle.kts`.
@@ -133,14 +135,14 @@ It lives in `src/main/jniLibs/arm64-v8a/` and doesn't go into git: it comes out 
 commit and copies the result. Ours follow two models:
 
 - Core with CMake or plain ndk-build: calls
-  [`cores/source-core.ps1`](../cores/source-core.ps1) (see
-  [`cores/ppsspp/build-core.ps1`](../cores/ppsspp/build-core.ps1)).
+  [`cores/source-core.ps1`](https://github.com/emucore-works/cores/blob/main/cores/source-core.ps1) (see
+  [`cores/ppsspp/build-core.ps1`](https://github.com/emucore-works/cores/blob/main/cores/ppsspp/build-core.ps1)).
 - Core with its own build: a full script, like
-  [`cores/mame/build-core.ps1`](../cores/mame/build-core.ps1) and
-  [`cores/armsx2/build-core.ps1`](../cores/armsx2/build-core.ps1).
+  [`cores/mame/build-core.ps1`](https://github.com/emucore-works/cores/blob/main/cores/mame/build-core.ps1) and
+  [`cores/armsx2/build-core.ps1`](https://github.com/emucore-works/cores/blob/main/cores/armsx2/build-core.ps1).
 
-Large cores build in GitHub CI (`.github/workflows/android.yml`, one
-line in the `core` matrix), not on the PC.
+The cores repository builds them on GitHub CI (its `cores.yml` workflow, one
+line per core in the `core` matrix), not on the PC.
 
 To test a new `.so` without installing another APK, a debuggable plugin accepts
 the `anyconsole.debug.core` option with the path of another `.so` in its
@@ -159,9 +161,12 @@ files (see [`tools/headless/README.md`](../tools/headless/README.md)).
 
 ### Package for the GitHub version
 
-The same plugin becomes a `.zip` package with
-`pwsh tools/package-cores.ps1 -Only mycore`: it reads console, extensions,
-`OPTIONS` and `ENV` from the manifest and bundles the `.so`, `system/` and the README. Today
+The cores repository turns the same plugin into a `.zip` package with its
+`tools/package-cores.ps1 -Only mycore`: it reads console, extensions,
+`OPTIONS` and `ENV` from the manifest and bundles the `.so`, `system/` and the README.
+Its `cores.yml` workflow publishes the packages and `catalog.json` on its latest
+release, which the GitHub version reads (`CORE_CATALOG_URL` in
+`shell/build.gradle.kts`). Today
 the GitHub version only installs packages from the official catalog; importing a
 third-party package doesn't exist yet.
 

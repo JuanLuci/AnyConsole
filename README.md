@@ -17,10 +17,10 @@ maker. All trademarks belong to their owners.
 
 Only code and documentation written for AnyConsole.
 
-- **No emulator source.** Cores are built from their own upstream
-  repositories by scripts pinned to a commit (`cores/*/build-core.ps1`), or
-  taken from an emulator's own release, pinned by its hash. Each core keeps
-  its own license, listed in its `cores/<name>/README.md`.
+- **No emulators.** The cores live in their own repository,
+  [emucore-works/cores](https://github.com/emucore-works/cores), built from
+  their upstream repositories by scripts pinned to a commit. Each core keeps
+  its own license, listed in its folder there.
 - **No BIOS, firmware, keys or games**, here or in builds. Bring dumps of what
   you own. A BIOS added once in the app is shared with every core that needs it.
 
@@ -42,6 +42,8 @@ Only code and documentation written for AnyConsole.
   and themes with built-in or custom palettes checked for contrast.
 
 ## Supported systems
+
+The cores come from the [cores repository](https://github.com/emucore-works/cores).
 
 | Family | Systems (core) |
 |---|---|
@@ -85,13 +87,13 @@ Want to write a core? See [docs/cores.md](docs/cores.md).
 | Build | Package | Cores |
 |---|---|---|
 | `play` | `com.anyconsole` | Plugin APKs only (Google Play rules) |
-| `github` | `com.anyconsole.github` | Plugin APKs and core packages downloaded in the app |
+| `github` | `com.anyconsole.github` | Core packages downloaded in the app, and plugin APKs |
 
 Every push builds both in the [Android workflow](.github/workflows/android.yml)
 (artifacts kept 14 days). Test builds are published by hand with the
 [Release workflow](.github/workflows/release.yml): it takes a finished Android
 run and publishes its `github` APK as a pre-release. The core packages that
-build downloads are not released from this repository.
+build downloads come from the cores repository's catalog.
 
 ### Testing a build
 
@@ -113,9 +115,8 @@ Android needs JDK 17+, Android SDK 36 with NDK 28.2, and Rust with the
 .\gradlew.bat :shell:assemblePlayDebug :cores:testpattern:assembleDebug
 ```
 
-Large cores (PPSSPP, Dolphin, the PS2 cores, MAME...) are built on GitHub
-Actions. Single cores, the Windows app, the headless test harness and the test
-ROMs are in [docs/development.md](docs/development.md).
+The cores are built in their own repository. The Windows app, the headless test
+harness and the test ROMs are in [docs/development.md](docs/development.md).
 
 ## Layout
 
@@ -128,7 +129,8 @@ ROMs are in [docs/development.md](docs/development.md).
 | `runtime/retro` | libretro adapter (Rust) | MIT |
 | `runtime/winhost` | Windows core host and headless test harness | MIT |
 | `libretro-host` | Android plugin wrapper for libretro cores | MIT |
-| `cores/*` | One plugin per core, with its build script and license notes | MIT |
+| `cores/testpattern` | Example plugin with no emulator (draws a test pattern) | MIT |
+| `tools` | Headless test scripts and our own test ROMs | MIT |
 | `docs` | Design notes, decisions and plans | |
 
 ## Status
@@ -146,6 +148,6 @@ AnyConsole is **source-available**, in two parts:
   [PolyForm Shield 1.0.0](https://polyformproject.org/licenses/shield/1.0.0/).
   In plain words: you may read, build, use and change it, and use it for
   anything except making a product that competes with AnyConsole.
-- **The contract, runtime, plugin wrappers and core modules** are MIT, so
+- **The contract, runtime, plugin wrappers and the example plugin** are MIT, so
   anyone can build cores for AnyConsole, open or closed.
-- Each emulator keeps its own license, listed in its `cores/<name>/README.md`.
+- Each emulator keeps its own license, listed in the cores repository.
