@@ -216,4 +216,20 @@ class CoreMatchTest {
         assertEquals(anyFile, CoreMatch.resolve("jogo.gba", testPattern.id, listOf(testPattern, anyFile)))
         assertEquals(testPattern, CoreMatch.resolve("demo.testpattern", testPattern.id, listOf(anyFile, testPattern)))
     }
+
+    @Test
+    fun noCoreMessageSaysWhy() {
+        // The stored test core is installed but doesn't open the file: "no core for .gba".
+        assertEquals(CoreMatch.NoCore.EXTENSION, CoreMatch.noCore("jogo.gba", testPattern.id, listOf(testPattern)))
+        assertEquals(CoreMatch.NoCore.FILE, CoreMatch.noCore("README", testPattern.id, listOf(testPattern)))
+        // The stored core was uninstalled.
+        assertEquals(CoreMatch.NoCore.CORE_GONE, CoreMatch.noCore("jogo.gba", testPattern.id, cores))
+    }
+
+    @Test
+    fun coresScreenShowsTheTestCoresExtension() {
+        assertEquals(listOf("testpattern"), CoreMatch.shownExtensions(testPattern))
+        assertEquals(listOf("*"), CoreMatch.shownExtensions(anyFile))
+        assertEquals(listOf("cue", "exe", "iso", "pbp"), CoreMatch.shownExtensions(pcsx))
+    }
 }

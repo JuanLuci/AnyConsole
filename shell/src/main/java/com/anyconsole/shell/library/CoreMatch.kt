@@ -393,4 +393,32 @@ object CoreMatch {
         val candidates = candidates(fileName, cores)
         return candidates.firstOrNull { it.id == coreId } ?: candidates.firstOrNull()
     }
+
+    /** Why [resolve] found no core for a game, to pick the message. */
+    enum class NoCore {
+        /** The stored core isn't installed anymore. */
+        CORE_GONE,
+        /** No installed core opens the file's extension. */
+        EXTENSION,
+        /** The file has no extension, and no installed core opens it. */
+        FILE,
+    }
+
+    /** Which "no core" message to show when [resolve] gives null for [fileName] stored on [coreId]. */
+    fun noCore(fileName: String, coreId: String, cores: List<CoreInfo>): NoCore = when {
+        cores.none { it.id == coreId } -> NoCore.CORE_GONE
+        extensionOf(fileName).isEmpty() -> NoCore.FILE
+        else -> NoCore.EXTENSION
+    }
+
+    /**
+     * Extensions to show for [core] on the Cores screen. The test core declares
+     * "*", but [candidates] only gives it [TEST_EXTENSION] files.
+     */
+    fun shownExtensions(core: CoreInfo): List<String> =
+        if (core.console == TEST_CONSOLE && ANY in core.extensions) {
+            (core.extensions - ANY + TEST_EXTENSION).distinct()
+        } else {
+            core.extensions
+        }
 }

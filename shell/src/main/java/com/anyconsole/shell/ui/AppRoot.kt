@@ -138,6 +138,8 @@ fun AppRoot(launchGame: String? = null, onLaunched: () -> Unit = {}) {
     val strAdded = stringResource(R.string.toast_added)
     val strRemoved = stringResource(R.string.toast_removed)
     val strCoreMissing = stringResource(R.string.toast_core_missing)
+    val strNoCoreForExt = stringResource(R.string.toast_no_core_for_ext)
+    val strNoCoreForFile = stringResource(R.string.toast_no_core_for_file)
 
     fun addGame(uri: Uri, fileName: String, extras: List<Uri>, core: CoreInfo) {
         val game = library.add(uri, fileName, core.console, core.id, extras)
@@ -175,7 +177,13 @@ fun AppRoot(launchGame: String? = null, onLaunched: () -> Unit = {}) {
     fun launch(game: Game, resume: Boolean) {
         val core = CoreMatch.resolve(game, cores)
         if (core == null) {
-            toast.show(strCoreMissing)
+            toast.show(
+                when (CoreMatch.noCore(game.fileName, game.coreId, cores)) {
+                    CoreMatch.NoCore.CORE_GONE -> strCoreMissing
+                    CoreMatch.NoCore.EXTENSION -> strNoCoreForExt.format(game.extension)
+                    CoreMatch.NoCore.FILE -> strNoCoreForFile
+                },
+            )
             return
         }
         library.markPlayed(game)
