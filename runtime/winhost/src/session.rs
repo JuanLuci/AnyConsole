@@ -37,7 +37,7 @@ use anyconsole_retro::retro::*;
 
 use crate::audio::Audio;
 use crate::hw;
-use crate::protocol::Command;
+use crate::protocol::{Command, Error, ErrorCode};
 
 pub struct Options {
     pub core: PathBuf,
@@ -172,7 +172,7 @@ pub fn handle(cmd: Command) -> String {
                 reset();
                 Ok(String::new())
             },
-            None => Err("o core não exporta retro_reset".into()),
+            None => Err(Error::new(ErrorCode::NoReset, "the core has no retro_reset")),
         }),
         Command::Status => Ok(format!(
             "frame={} running={} loaded={}",
@@ -202,34 +202,36 @@ pub fn handle(cmd: Command) -> String {
     match result {
         Ok(s) if s.is_empty() => "ok".into(),
         Ok(s) => format!("ok {s}"),
-        Err(e) => format!("err {}", e.replace('\n', " ")),
+        Err(e) => e.reply(),
     }
 }
 
-fn with_session<T>(f: impl FnOnce(&Session) -> Result<T, String>) -> Result<T, String> {
+fn with_session<T>(f: impl FnOnce(&Session) -> Result<T, Error>) -> Result<T, Error> {
     let guard = lock(&SESSION);
-    f(guard.as_ref().ok_or("nenhum jogo carregado")?)
+    f(guard.as_ref().ok_or(NO_GAME)?)
 }
 
-fn load(path: &Path) -> Result<String, String> {
+const NO_GAME: &str = "no game loaded";
+
+fn load(path: &Path) -> Result<String, Error> {
     let rom = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     // A core without VFS opens the ROM with fopen (ANSI code page): with accents, the short name goes.
     let core_path = crate::win::ascii_path(path);
     if core_path.to_str().is_none_or(|s| !s.is_ascii()) {
         log(&format!("aviso: {} não tem nome curto só com ASCII; core sem VFS pode não abrir", path.display()));
     }
-    let rom_path = CString::new(core_path.to_string_lossy().as_bytes()).map_err(|_| "caminho com NUL")?;
-    let (_, save_dir) = env::dirs().ok_or("pastas não configuradas")?;
+    let rom_path = CString::new(core_path.to_string_lossy().as_bytes()).map_err(|_| "path with a NUL")?;
+    let (_, save_dir) = env::dirs().ok_or("folders not set")?;
     // libretro cores aren't reliable at restarting in the same process: one game per corehost.
     let Some(lib) = lock(&LIB).take() else {
-        return Err("este corehost já carregou um jogo; suba outro processo pra trocar de jogo".into());
+        return Err("this corehost already loaded a game; start another process to change games".into());
     };
 
     // SAFETY: core functions, called in the order libretro.h requires.
     unsafe {
         let api = (lib.api_version)();
         if api != API_VERSION {
-            return Err(format!("core usa a API libretro {api}, esperado {API_VERSION}"));
+            return Err(format!("the core uses libretro API {api}, expected {API_VERSION}").into());
         }
         IO.pixel_format.store(PIXEL_FORMAT_0RGB1555, Relaxed);
         env::with_options(CoreOptions::reset_core);
@@ -257,7 +259,7 @@ fn load(path: &Path) -> Result<String, String> {
         if !(lib.load_game)(&game) {
             hw::take_pending();
             (lib.deinit)();
-            return Err(format!("{name} recusou a ROM"));
+            return Err(Error::new(ErrorCode::Rom, format!("{name} refused the ROM")));
         }
 
         let mut av: SystemAvInfo = core::mem::zeroed();
@@ -275,7 +277,7 @@ fn load(path: &Path) -> Result<String, String> {
                     Err(e) => {
                         (lib.unload_game)();
                         (lib.deinit)();
-                        return Err(format!("{name}: {e}"));
+                        return Err(format!("{name}: {e}").into());
                     }
                 }
             }
@@ -327,9 +329,9 @@ fn load(path: &Path) -> Result<String, String> {
     }
 }
 
-fn resume() -> Result<String, String> {
+fn resume() -> Result<String, Error> {
     if lock(&SESSION).is_none() {
-        return Err("nenhum jogo carregado".into());
+        return Err(NO_GAME.into());
     }
     if let Some(audio) = lock(&IO.audio).as_ref() {
         audio.set_playing(true);
@@ -349,12 +351,12 @@ fn pause() {
     }
 }
 
-fn step(n: u64) -> Result<String, String> {
+fn step(n: u64) -> Result<String, Error> {
     if RUNNING.load(Acquire) {
-        return Err("a emulação está rodando; mande pause antes de step".into());
+        return Err("the emulation is running; send pause before step".into());
     }
     if lock(&SESSION).is_none() {
-        return Err("nenhum jogo carregado".into());
+        return Err(NO_GAME.into());
     }
     for _ in 0..n {
         run_frame();
@@ -362,18 +364,18 @@ fn step(n: u64) -> Result<String, String> {
     Ok(format!("frame={}", FRAME.load(Acquire)))
 }
 
-fn save_state(path: &Path) -> Result<String, String> {
+fn save_state(path: &Path) -> Result<String, Error> {
     let bytes = with_session(|s| {
         // SAFETY: between frames (session lock); buffer of the size the core asked for.
         unsafe {
             let _gl = hw::bind();
             let size = (s.lib.serialize_size)();
             if size == 0 {
-                return Err("o core não suporta save state".into());
+                return Err(Error::new(ErrorCode::NoStates, "retro_serialize_size is 0"));
             }
             let mut buf = vec![0u8; size];
             if !(s.lib.serialize)(buf.as_mut_ptr().cast(), size) {
-                return Err("retro_serialize falhou".into());
+                return Err("retro_serialize failed".into());
             }
             Ok(buf)
         }
@@ -382,7 +384,7 @@ fn save_state(path: &Path) -> Result<String, String> {
     Ok(format!("bytes={}", bytes.len()))
 }
 
-fn load_state(path: &Path) -> Result<String, String> {
+fn load_state(path: &Path) -> Result<String, Error> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     with_session(|s| {
         let _gl = hw::bind();
@@ -390,7 +392,7 @@ fn load_state(path: &Path) -> Result<String, String> {
         if unsafe { (s.lib.unserialize)(bytes.as_ptr().cast(), bytes.len()) } {
             Ok(String::new())
         } else {
-            Err("o core recusou o save state".into())
+            Err(Error::new(ErrorCode::State, "retro_unserialize failed"))
         }
     })
 }
@@ -409,32 +411,32 @@ fn to_input(p: &PadState) -> PadInput {
 
 /// The game (the same on both devices) must be on the same state when the session
 /// starts: the host writes its state to `file`, the guest loads the one the host sent.
-fn net_start(players: usize, local: usize, delay: u32, window: u32, host: bool, file: &Path) -> Result<String, String> {
+fn net_start(players: usize, local: usize, delay: u32, window: u32, host: bool, file: &Path) -> Result<String, Error> {
     if !(2..=PORTS).contains(&players) || local >= players || delay > 8 {
-        return Err("net-start: jogadores, local ou atraso fora do limite".into());
+        return Err("net-start: players, local or delay out of range".into());
     }
     let guard = lock(&SESSION);
-    let s = guard.as_ref().ok_or("nenhum jogo carregado")?;
+    let s = guard.as_ref().ok_or(NO_GAME)?;
     {
         let _gl = hw::bind();
         if host {
             let mut state = Vec::new();
             // SAFETY: between frames (session lock), with the context current.
             if !unsafe { serialize_into(s, &mut state) } {
-                return Err("o core não consegue salvar o estado (sem rollback)".into());
+                return Err(Error::new(ErrorCode::NoStates, "retro_serialize failed (no rollback)"));
             }
             write_atomic(file, &state)?;
             // The host loads its own state back: a core rebases some counters when it loads one
             // (mGBA's cycle counts), and the guest's fingerprints would never match the host's raw ones.
             // SAFETY: same as above.
             if !unsafe { (s.lib.unserialize)(state.as_ptr().cast(), state.len()) } {
-                return Err("o core recusou o próprio estado".into());
+                return Err(Error::new(ErrorCode::State, "the core refused its own state"));
             }
         } else {
             let state = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
             // SAFETY: same as above; the core validates the contents.
             if !unsafe { (s.lib.unserialize)(state.as_ptr().cast(), state.len()) } {
-                return Err("o core recusou o estado do host".into());
+                return Err(Error::new(ErrorCode::State, "the core refused the host's state"));
             }
         }
     }

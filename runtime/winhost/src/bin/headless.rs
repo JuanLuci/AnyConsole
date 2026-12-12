@@ -351,9 +351,9 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
             if !self.quiet {
                 eprintln!("[headless] < {reply}");
             }
-            match reply.strip_prefix("err") {
-                Some(msg) => Err(format!("'{line}': {}", msg.trim())),
-                None => Ok(reply),
+            match protocol::parse_reply(&reply) {
+                Ok(_) => Ok(reply),
+                Err(e) => Err(format!("'{line}': {}", e.english())),
             }
         }
     }

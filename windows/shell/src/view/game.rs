@@ -38,7 +38,7 @@ pub fn view(app: &App) -> El<'_> {
     let base: El = match &r.online {
         Some(o) => {
             let c = app.colors;
-            let badge = container(label(o.status().text, size::CAPTION, MEDIUM, c.text)).padding([6, 10]).style(style::toast(c));
+            let badge = container(label(app.t.online_status(&o.status()), size::CAPTION, MEDIUM, c.text)).padding([6, 10]).style(style::toast(c));
             stack![frame, container(badge).padding(12)].into()
         }
         None => frame.into(),
@@ -68,7 +68,7 @@ fn online_panel<'a>(app: &'a App, r: &'a Running) -> El<'a> {
     let c = app.colors;
     let t = app.t;
     let status = match &r.online {
-        Some(o) => o.status().text,
+        Some(o) => t.online_status(&o.status()),
         None => t.online_intro.to_string(),
     };
     let address = text_input(t.online_address, &app.net_addr)

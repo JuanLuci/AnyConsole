@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use crate::netlink::{self, Message};
 use crate::padlink::{self, Pads};
+use crate::protocol::Error as CoreError;
 
 /// The port the phone's app uses (`LocalAddresses.DEFAULT_PORT`).
 pub const DEFAULT_PORT: u16 = 55435;
@@ -40,7 +41,7 @@ pub const DEFAULT_WINDOW: i32 = 8;
 
 /// A way to send a command to the corehost and get its reply (`ok ...`; `err ...` is an Err).
 pub trait Commands: Send + Sync + 'static {
-    fn cmd(&self, line: &str) -> Result<String, String>;
+    fn cmd(&self, line: &str) -> Result<String, CoreError>;
 }
 
 pub enum Mode {
@@ -64,13 +65,54 @@ pub struct Link {
     pub window: i32,
 }
 
+/// What is going on. The shell turns it into text in the user's language; `detail`s are
+/// technical (an I/O error, in English or the system's language).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum State {
+    #[default]
+    Starting,
+    /// Hosting: waiting for the other device to connect.
+    Waiting { port: u16 },
+    Connecting { addr: String },
+    /// Connected; the two sides are introducing themselves.
+    Introducing,
+    /// Connected to `peer`; the game hasn't started yet.
+    Connected { peer: String },
+    Playing { peer: String, ping_ms: Option<i64> },
+    Stopped,
+    /// The other side stopped playing.
+    PeerLeft { peer: String },
+    /// The other side opened another game (or another version of the ROM).
+    OtherGame { peer: String },
+    /// The other side speaks another version of the protocol (`netlink::PROTOCOL` is this one's).
+    OtherProtocol { protocol: i32 },
+    /// The other side didn't introduce itself in time.
+    NoHello,
+    /// The other side sent something else before introducing itself.
+    Unexpected { detail: String },
+    /// The connection dropped.
+    Lost { detail: String },
+    CantListen { port: u16, detail: String },
+    /// The address doesn't resolve to anything to connect to.
+    BadAddress { addr: String, detail: String },
+    CantConnect { addr: String, detail: String },
+    /// The corehost couldn't join the other side's game.
+    JoinFailed(CoreError),
+    /// The corehost couldn't start the game for both.
+    StartFailed(CoreError),
+    /// The corehost failed during the game.
+    CoreFailed(CoreError),
+    /// Anything else (a local I/O error): the detail says what.
+    Failed { detail: String },
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Status {
     /// What to show the user.
-    pub text: String,
+    pub state: State,
     /// Both sides are running the game together.
     pub playing: bool,
-    /// Nothing more will happen (stopped, the other side left, or an error: `text` says which).
+    /// Nothing more will happen (stopped, the other side left, or an error: `state` says which).
     pub ended: bool,
     /// The first frame where the two games were found to differ.
     pub desync: Option<u32>,
@@ -89,7 +131,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Online {
     pub fn start(link: Link, corehost: Arc<dyn Commands>) -> Online {
         let stop = Arc::new(AtomicBool::new(false));
-        let status = Arc::new(Mutex::new(Status { text: "Iniciando…".into(), ..Status::default() }));
+        let status = Arc::new(Mutex::new(Status::default()));
         let thread = {
             let (stop, status) = (stop.clone(), status.clone());
             std::thread::Builder::new()
@@ -100,18 +142,18 @@ impl Online {
                     s.playing = false;
                     s.ended = true;
                     match outcome {
-                        Ok(()) if stop.load(Ordering::Relaxed) => s.text = "Parado".into(),
+                        Ok(()) if stop.load(Ordering::Relaxed) => s.state = State::Stopped,
                         Ok(()) => {}
-                        Err(e) => s.text = e,
+                        Err(e) => s.state = e,
                     }
                 })
-                .ok()
         };
-        if thread.is_none() {
+        if let Err(e) = &thread {
             let mut s = lock(&status);
-            s.text = "Não consegui iniciar a conexão".into();
+            s.state = State::Failed { detail: e.to_string() };
             s.ended = true;
         }
+        let thread = thread.ok();
         Online { stop, status, thread }
     }
 
@@ -134,32 +176,42 @@ impl Drop for Online {
     }
 }
 
-fn say(status: &Mutex<Status>, text: String) {
-    lock(status).text = text;
+fn say(status: &Mutex<Status>, state: State) {
+    lock(status).state = state;
 }
 
-fn connect(addr: &str) -> Result<TcpStream, String> {
+/// A local I/O error.
+fn failed(e: impl std::fmt::Display) -> State {
+    State::Failed { detail: e.to_string() }
+}
+
+fn lost(e: impl std::fmt::Display) -> State {
+    State::Lost { detail: e.to_string() }
+}
+
+fn connect(addr: &str) -> Result<TcpStream, State> {
     let addr = addr.trim();
     let full = if addr.contains(':') { addr.to_string() } else { format!("{addr}:{DEFAULT_PORT}") };
-    let found = full.to_socket_addrs().map_err(|e| format!("{full}: {e}"))?;
-    let mut last = format!("{full}: endereço inválido");
+    let bad = |detail: String| State::BadAddress { addr: addr.to_string(), detail };
+    let found: Vec<_> = full.to_socket_addrs().map_err(|e| bad(e.to_string()))?.collect();
+    let mut last = bad("no address".into());
     for a in found {
         match TcpStream::connect_timeout(&a, Duration::from_secs(5)) {
             Ok(s) => return Ok(s),
-            Err(e) => last = format!("{a}: {e}"),
+            Err(e) => last = State::CantConnect { addr: addr.to_string(), detail: format!("{a}: {e}") },
         }
     }
     Err(last)
 }
 
 /// The connection and everything that happens on it. `Ok` when stopped or the other side left.
-fn session(link: &Link, corehost: &dyn Commands, stop: &AtomicBool, status: &Mutex<Status>) -> Result<(), String> {
+fn session(link: &Link, corehost: &dyn Commands, stop: &AtomicBool, status: &Mutex<Status>) -> Result<(), State> {
     let (stream, mut pads) = match &link.mode {
         Mode::Host { port } => {
-            let listener = TcpListener::bind(("0.0.0.0", *port)).map_err(|e| format!("Porta {port}: {e}"))?;
-            listener.set_nonblocking(true).map_err(|e| e.to_string())?;
-            let pads = Pads::host(listener.local_addr().map_err(|e| e.to_string())?.port());
-            say(status, format!("Esperando o outro aparelho na porta {port}…"));
+            let listener = TcpListener::bind(("0.0.0.0", *port)).map_err(|e| State::CantListen { port: *port, detail: e.to_string() })?;
+            listener.set_nonblocking(true).map_err(failed)?;
+            let pads = Pads::host(listener.local_addr().map_err(failed)?.port());
+            say(status, State::Waiting { port: *port });
             loop {
                 if stop.load(Ordering::Relaxed) {
                     return Ok(());
@@ -167,22 +219,22 @@ fn session(link: &Link, corehost: &dyn Commands, stop: &AtomicBool, status: &Mut
                 match listener.accept() {
                     Ok((s, _)) => break (s, pads),
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(50)),
-                    Err(e) => return Err(e.to_string()),
+                    Err(e) => return Err(failed(e)),
                 }
             }
         }
         Mode::Join { addr } => {
-            say(status, format!("Conectando em {}…", addr.trim()));
+            say(status, State::Connecting { addr: addr.trim().to_string() });
             let s = connect(addr)?;
             let pads = s.peer_addr().map(Pads::guest).unwrap_or_else(|_| Pads::tcp_only());
             (s, pads)
         }
     };
     // A socket accepted from a non-blocking listener can come non-blocking too.
-    stream.set_nonblocking(false).map_err(|e| e.to_string())?;
-    stream.set_nodelay(true).map_err(|e| e.to_string())?;
-    let mut writer = stream.try_clone().map_err(|e| e.to_string())?;
-    let closer = stream.try_clone().map_err(|e| e.to_string())?;
+    stream.set_nonblocking(false).map_err(failed)?;
+    stream.set_nodelay(true).map_err(failed)?;
+    let mut writer = stream.try_clone().map_err(failed)?;
+    let closer = stream.try_clone().map_err(failed)?;
     let (tx, rx) = mpsc::channel::<Result<Message, String>>();
     std::thread::spawn(move || {
         let mut reader = BufReader::new(stream);
@@ -215,8 +267,8 @@ fn handshake(
     rx: &mpsc::Receiver<Result<Message, String>>,
     stop: &AtomicBool,
     status: &Mutex<Status>,
-) -> Result<String, String> {
-    say(status, "Conectado; se apresentando…".into());
+) -> Result<String, State> {
+    say(status, State::Introducing);
     let deadline = Instant::now() + Duration::from_secs(10);
     let hello = loop {
         if stop.load(Ordering::Relaxed) {
@@ -224,21 +276,21 @@ fn handshake(
         }
         match rx.recv_timeout(Duration::from_millis(100)) {
             Ok(Ok(m @ Message::Hello { .. })) => break m,
-            Ok(Ok(other)) => return Err(format!("Esperava o Hello do outro lado, veio {other:?}")),
-            Ok(Err(e)) => return Err(format!("O outro lado fechou: {e}")),
+            Ok(Ok(other)) => return Err(State::Unexpected { detail: format!("{other:?}") }),
+            Ok(Err(e)) => return Err(lost(e)),
             Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < deadline => {}
-            Err(mpsc::RecvTimeoutError::Timeout) => return Err("O outro lado não se apresentou em 10 s".into()),
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Err("A conexão caiu".into()),
+            Err(mpsc::RecvTimeoutError::Timeout) => return Err(State::NoHello),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(lost("")),
         }
     };
     let Message::Hello { protocol, core, game, name } = hello else { unreachable!() };
     if protocol != netlink::PROTOCOL {
-        return Err(format!("O outro lado usa o protocolo {protocol}, este usa {}", netlink::PROTOCOL));
+        return Err(State::OtherProtocol { protocol });
     }
     netlink::write(writer, &Message::Hello { protocol: netlink::PROTOCOL, core, game: link.game.clone(), name: link.name.clone() })
-        .map_err(|e| format!("Conexão: {e}"))?;
+        .map_err(lost)?;
     if game != link.game {
-        return Err(format!("{name} abriu outro jogo (ou outra versão da ROM)"));
+        return Err(State::OtherGame { peer: name });
     }
     Ok(name)
 }
@@ -254,8 +306,8 @@ fn play(
     pads: &mut Pads,
     peer: &str,
     playing: &mut bool,
-) -> Result<(), String> {
-    let send = |w: &mut TcpStream, m: &Message| netlink::write(w, m).map_err(|e| format!("A conexão caiu: {e}"));
+) -> Result<(), State> {
+    let send = |w: &mut TcpStream, m: &Message| netlink::write(w, m).map_err(lost);
     let start = Instant::now();
     let mut rtt: Option<i64> = None;
     let mut desync: Option<u32> = None;
@@ -277,10 +329,10 @@ fn play(
                     if *playing {
                         continue;
                     }
-                    std::fs::write(&link.state_file, &state).map_err(|e| format!("{}: {e}", link.state_file.display()))?;
+                    std::fs::write(&link.state_file, &state).map_err(|e| failed(format!("{}: {e}", link.state_file.display())))?;
                     corehost
                         .cmd(&format!("net-start {players} 1 {input_delay} {window} guest {}", link.state_file.display()))
-                        .map_err(|e| format!("Não consegui entrar no jogo: {e}"))?;
+                        .map_err(State::JoinFailed)?;
                     pads.start(token);
                     *playing = true;
                 }
@@ -291,15 +343,15 @@ fn play(
                 }
                 Ok(Ok(Message::End)) => {
                     if *playing {
-                        corehost.cmd("net-stop")?;
+                        corehost.cmd("net-stop").map_err(State::CoreFailed)?;
                         *playing = false;
                     }
-                    say(status, format!("{peer} parou de jogar"));
+                    say(status, State::PeerLeft { peer: peer.to_string() });
                     return Ok(());
                 }
-                Ok(Err(e)) => return Err(format!("A conexão caiu: {e}")),
+                Ok(Err(e)) => return Err(lost(e)),
                 Err(mpsc::TryRecvError::Empty) => break,
-                Err(mpsc::TryRecvError::Disconnected) => return Err("A conexão caiu".into()),
+                Err(mpsc::TryRecvError::Disconnected) => return Err(lost("")),
             }
         }
 
@@ -311,8 +363,8 @@ fn play(
             started = true;
             corehost
                 .cmd(&format!("net-start 2 0 {delay} {} host {}", link.window, link.state_file.display()))
-                .map_err(|e| format!("Não consegui começar: {e}"))?;
-            let state = std::fs::read(&link.state_file).map_err(|e| format!("{}: {e}", link.state_file.display()))?;
+                .map_err(State::StartFailed)?;
+            let state = std::fs::read(&link.state_file).map_err(|e| failed(format!("{}: {e}", link.state_file.display())))?;
             let token = padlink::new_token();
             pads.start(token);
             *playing = true;
@@ -325,7 +377,7 @@ fn play(
                 push(corehost, &text)?;
             }
             // Pads the core produced, to the other side. `D <frame>`: the games stopped matching.
-            let reply = corehost.cmd("net-pull")?;
+            let reply = corehost.cmd("net-pull").map_err(State::CoreFailed)?;
             let text = reply.strip_prefix("ok").unwrap_or("").trim();
             let mut wire = Vec::new();
             for line in text.split(';').filter(|l| !l.is_empty()) {
@@ -353,14 +405,10 @@ fn play(
             next_status += Duration::from_millis(500);
             let mut s = lock(status);
             s.playing = *playing;
-            s.text = if *playing {
-                let ping = rtt.map_or(String::new(), |ms| format!(" · ping {ms} ms"));
-                match desync {
-                    Some(f) => format!("Jogando com {peer}{ping} · os jogos se separaram no quadro {f}; pare e comece de novo"),
-                    None => format!("Jogando com {peer}{ping}"),
-                }
+            s.state = if *playing {
+                State::Playing { peer: peer.to_string(), ping_ms: rtt }
             } else {
-                format!("Conectado a {peer}; esperando o jogo começar…")
+                State::Connected { peer: peer.to_string() }
             };
         }
         std::thread::sleep(Duration::from_millis(2));
@@ -368,11 +416,11 @@ fn play(
 }
 
 /// Lines from the other side to the corehost (`net-push`, `;` between lines); nothing for "".
-fn push(corehost: &dyn Commands, text: &str) -> Result<(), String> {
+fn push(corehost: &dyn Commands, text: &str) -> Result<(), State> {
     if text.is_empty() {
         return Ok(());
     }
-    corehost.cmd(&format!("net-push {}", text.trim_end().replace('\n', ";"))).map(|_| ())
+    corehost.cmd(&format!("net-push {}", text.trim_end().replace('\n', ";"))).map(|_| ()).map_err(State::CoreFailed)
 }
 
 /// SHA-256, for [`fingerprint`] (the phone's app computes the same).
@@ -566,13 +614,20 @@ mod tests {
     struct Fake {
         log: Mutex<Vec<String>>,
         state_file: PathBuf,
+        /// What `net-start` replies with instead of `ok`.
+        refuse: Option<CoreError>,
     }
 
     impl Commands for Fake {
-        fn cmd(&self, line: &str) -> Result<String, String> {
+        fn cmd(&self, line: &str) -> Result<String, CoreError> {
             lock(&self.log).push(line.to_string());
-            if line.starts_with("net-start") && line.contains(" host ") {
-                std::fs::write(&self.state_file, [1u8, 2, 3]).map_err(|e| e.to_string())?;
+            if line.starts_with("net-start") {
+                if let Some(e) = &self.refuse {
+                    return Err(e.clone());
+                }
+                if line.contains(" host ") {
+                    std::fs::write(&self.state_file, [1u8, 2, 3]).map_err(|e| CoreError::other(e.to_string()))?;
+                }
             }
             Ok("ok".into())
         }
@@ -620,7 +675,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("anyconsole-online-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let state_file = dir.join("state.bin");
-        let fake = Arc::new(Fake { log: Mutex::default(), state_file: state_file.clone() });
+        let fake = Arc::new(Fake { state_file: state_file.clone(), ..Fake::default() });
         let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file, delay: Some(2), window: 8 };
         let online = Online::start(link, fake.clone());
 
@@ -650,11 +705,12 @@ mod tests {
         wait("net-push 2", || lock(&fake.log).iter().any(|l| l == "net-push I 1 6 0 0 0 0 0 0"));
         assert_eq!(lock(&fake.log).iter().filter(|l| l.starts_with("net-push")).count(), 2);
         assert!(lock(&fake.log).iter().any(|l| l.starts_with("net-start 2 0 2 8 host ")));
-        assert!(online.status().playing || !online.status().ended);
+        wait("jogando", || matches!(online.status().state, State::Playing { ref peer, .. } if peer == "Phone"));
+        assert!(online.status().playing);
 
         netlink::write(&mut phone, &Message::End).unwrap();
         wait("fim", || online.status().ended);
-        assert!(online.status().text.contains("Phone"), "{:?}", online.status());
+        assert_eq!(online.status().state, State::PeerLeft { peer: "Phone".into() });
         assert!(lock(&fake.log).iter().any(|l| l == "net-stop"));
         online.stop();
         let _ = std::fs::remove_dir_all(&dir);
@@ -670,8 +726,87 @@ mod tests {
         let mut phone = connect_to(port);
         netlink::write(&mut phone, &Message::Hello { protocol: netlink::PROTOCOL, core: "c".into(), game: "OTHER".into(), name: "Phone".into() }).unwrap();
         wait("recusa", || online.status().ended);
-        assert!(online.status().text.contains("outro jogo"), "{:?}", online.status());
+        assert_eq!(online.status().state, State::OtherGame { peer: "Phone".into() });
         assert!(lock(&fake.log).is_empty(), "nada de começar o jogo: {:?}", lock(&fake.log));
+        online.stop();
+    }
+
+    /// A phone that introduces itself with `protocol` and then waits.
+    fn host_with(protocol: i32, fake: Arc<Fake>) -> (Online, TcpStream) {
+        let port = free_port();
+        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: Some(2), window: 8 };
+        let online = Online::start(link, fake);
+        let mut phone = connect_to(port);
+        netlink::write(&mut phone, &Message::Hello { protocol, core: "c".into(), game: "G".into(), name: "Phone".into() }).unwrap();
+        (online, phone)
+    }
+
+    #[test]
+    fn refuses_another_protocol() {
+        let _serial = lock(&SERIAL);
+        let (online, _phone) = host_with(netlink::PROTOCOL + 1, Arc::new(Fake::default()));
+        wait("recusa", || online.status().ended);
+        assert_eq!(online.status().state, State::OtherProtocol { protocol: netlink::PROTOCOL + 1 });
+        online.stop();
+    }
+
+    /// The corehost's error reaches the status with its code (the shell has a text for it).
+    #[test]
+    fn corehost_refusal_keeps_the_code() {
+        let _serial = lock(&SERIAL);
+        let refuse = CoreError::new(crate::protocol::ErrorCode::NoStates, "retro_serialize failed");
+        let (online, _phone) = host_with(netlink::PROTOCOL, Arc::new(Fake { refuse: Some(refuse.clone()), ..Fake::default() }));
+        wait("falha", || online.status().ended);
+        assert_eq!(online.status().state, State::StartFailed(refuse));
+        assert!(!online.status().playing);
+        online.stop();
+    }
+
+    #[test]
+    fn the_other_side_leaving_is_a_lost_connection() {
+        let _serial = lock(&SERIAL);
+        let port = free_port();
+        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: Some(2), window: 8 };
+        let online = Online::start(link, Arc::new(Fake::default()));
+        wait("esperando", || online.status().state == State::Waiting { port });
+        drop(connect_to(port));
+        wait("queda", || online.status().ended);
+        assert!(matches!(online.status().state, State::Lost { .. }), "{:?}", online.status());
+        online.stop();
+    }
+
+    #[test]
+    fn stopping_says_stopped() {
+        let _serial = lock(&SERIAL);
+        let port = free_port();
+        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: Some(2), window: 8 };
+        let online = Online::start(link, Arc::new(Fake::default()));
+        wait("esperando", || online.status().state == State::Waiting { port });
+        let status = Arc::clone(&online.status);
+        online.stop();
+        let s = lock(&status).clone();
+        assert!(s.ended);
+        assert_eq!(s.state, State::Stopped);
+    }
+
+    #[test]
+    fn a_bad_address_says_so() {
+        let link = Link { mode: Mode::Join { addr: " 192.168.1.13:port ".into() }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: None, window: 8 };
+        let online = Online::start(link, Arc::new(Fake::default()));
+        wait("endereço", || online.status().ended);
+        assert!(matches!(online.status().state, State::BadAddress { ref addr, .. } if addr == "192.168.1.13:port"), "{:?}", online.status());
+        online.stop();
+    }
+
+    #[test]
+    fn nobody_listening_is_cant_connect() {
+        let _serial = lock(&SERIAL);
+        let port = free_port();
+        let addr = format!("127.0.0.1:{port}");
+        let link = Link { mode: Mode::Join { addr: addr.clone() }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: None, window: 8 };
+        let online = Online::start(link, Arc::new(Fake::default()));
+        wait("conexão recusada", || online.status().ended);
+        assert!(matches!(online.status().state, State::CantConnect { addr: ref a, .. } if *a == addr), "{:?}", online.status());
         online.stop();
     }
 }

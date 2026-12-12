@@ -56,22 +56,43 @@ struct PipeIo {
     replies: Receiver<String>,
 }
 
+/// Why a command failed.
+enum Failure {
+    /// The corehost replied `err <code> <message>`.
+    Core(protocol::Error),
+    /// It closed or didn't answer: already a text in the user's language.
+    Pipe(String),
+}
+
 impl Pipe {
     /// Sends a command and waits for the reply. `err ...` becomes Err.
-    pub fn run(&self, line: &str, timeout: Duration) -> Result<String, String> {
+    fn run(&self, line: &str, timeout: Duration) -> Result<String, Failure> {
         let mut io = self.io.lock().unwrap_or_else(|e| e.into_inner());
-        writeln!(io.stdin, "{line}").and_then(|_| io.stdin.flush()).map_err(|_| self.t.err_core_closed.to_string())?;
-        let reply = io.replies.recv_timeout(timeout).map_err(|_| (self.t.err_core_no_reply)(line))?;
-        match reply.strip_prefix("err") {
-            Some(msg) => Err(msg.trim().to_string()),
-            None => Ok(reply),
+        writeln!(io.stdin, "{line}").and_then(|_| io.stdin.flush()).map_err(|_| Failure::Pipe(self.t.err_core_closed.to_string()))?;
+        let reply = io.replies.recv_timeout(timeout).map_err(|_| Failure::Pipe((self.t.err_core_no_reply)(line)))?;
+        match protocol::parse_reply(&reply) {
+            Ok(_) => Ok(reply),
+            Err(e) => Err(Failure::Core(e)),
         }
+    }
+
+    /// The same, with the error as text for the user.
+    fn run_text(&self, line: &str, timeout: Duration) -> Result<String, String> {
+        self.run(line, timeout).map_err(|f| match f {
+            Failure::Core(e) => self.t.core_error(&e),
+            Failure::Pipe(text) => text,
+        })
     }
 }
 
 impl Commands for Pipe {
-    fn cmd(&self, line: &str) -> Result<String, String> {
-        self.run(line, Duration::from_secs(5))
+    /// For the online thread, which reports errors as data: a closed pipe becomes the general
+    /// error, with the text as its detail.
+    fn cmd(&self, line: &str) -> Result<String, protocol::Error> {
+        self.run(line, Duration::from_secs(5)).map_err(|f| match f {
+            Failure::Core(e) => e,
+            Failure::Pipe(text) => protocol::Error::other(text),
+        })
     }
 }
 
@@ -207,7 +228,7 @@ impl Session {
     }
 
     fn cmd(&mut self, line: &str, timeout: Duration) -> Result<String, String> {
-        self.pipe.run(line, timeout)
+        self.pipe.run_text(line, timeout)
     }
 
     /// The command line, for the online-play thread.

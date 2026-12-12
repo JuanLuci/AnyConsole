@@ -4,6 +4,12 @@
 //! it, so a text missing in one of them doesn't build. Texts with values in
 //! them (and plurals) are functions. The words follow the Android app
 //! (`shell/src/main/res/values` and `values-pt-rBR`). Log messages stay out.
+//! The corehost and the online thread (`anyconsole_winhost`) only send codes and
+//! states; their texts are here.
+
+use anyconsole_winhost::netlink;
+use anyconsole_winhost::online::{self, State};
+use anyconsole_winhost::protocol::{self, ErrorCode};
 
 /// The interface language.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -307,6 +313,97 @@ pub struct Strings {
     pub err_dll_gone: fn(&str) -> String,
     /// How a tool exited.
     pub err_exited: fn(&str) -> String,
+
+    // ---- the corehost's `err <code>` replies (see `Strings::core_error`) ----
+    pub err_core_rom: &'static str,
+    pub err_core_no_states: &'static str,
+    pub err_core_state: &'static str,
+    pub err_core_no_reset: &'static str,
+    /// The corehost's technical detail (in English), possibly empty.
+    pub err_core_other: fn(&str) -> String,
+
+    // ---- online play, the corner badge (see `Strings::online_status`) ----
+    pub online_starting: &'static str,
+    /// Port.
+    pub online_waiting: fn(u16) -> String,
+    /// Address.
+    pub online_connecting: fn(&str) -> String,
+    pub online_introducing: &'static str,
+    /// The other device's name.
+    pub online_connected: fn(&str) -> String,
+    /// The other device's name, then the ping in ms when known.
+    pub online_playing: fn(&str, Option<i64>) -> String,
+    /// Added to `online_playing`: the frame where the games stopped matching.
+    pub online_desync: fn(u32) -> String,
+    pub online_ended: &'static str,
+    /// The other device's name.
+    pub online_peer_left: fn(&str) -> String,
+    pub online_other_game: fn(&str) -> String,
+    /// The other device's protocol, then this one's.
+    pub online_other_protocol: fn(i32, i32) -> String,
+    pub online_no_hello: &'static str,
+    /// Technical detail.
+    pub online_unexpected: fn(&str) -> String,
+    /// Technical detail, possibly empty.
+    pub online_lost: fn(&str) -> String,
+    /// Port, then a technical detail.
+    pub online_cant_listen: fn(u16, &str) -> String,
+    /// Address.
+    pub online_bad_address: fn(&str) -> String,
+    /// Address, then a technical detail.
+    pub online_cant_connect: fn(&str, &str) -> String,
+    /// The core's error, already as text.
+    pub online_join_failed: fn(&str) -> String,
+    pub online_start_failed: fn(&str) -> String,
+    pub online_core_failed: fn(&str) -> String,
+    /// Technical detail.
+    pub online_failed: fn(&str) -> String,
+}
+
+impl Strings {
+    /// An `err <code>` reply from the corehost. The detail only shows for the general error:
+    /// the others say all the user needs.
+    pub fn core_error(&self, e: &protocol::Error) -> String {
+        match e.code {
+            ErrorCode::Rom => self.err_core_rom.into(),
+            ErrorCode::NoStates => self.err_core_no_states.into(),
+            ErrorCode::State => self.err_core_state.into(),
+            ErrorCode::NoReset => self.err_core_no_reset.into(),
+            ErrorCode::Other => (self.err_core_other)(&e.detail),
+        }
+    }
+
+    /// What online play is doing, for the badge in the corner of the game.
+    pub fn online_status(&self, s: &online::Status) -> String {
+        match &s.state {
+            State::Starting => self.online_starting.into(),
+            State::Waiting { port } => (self.online_waiting)(*port),
+            State::Connecting { addr } => (self.online_connecting)(addr),
+            State::Introducing => self.online_introducing.into(),
+            State::Connected { peer } => (self.online_connected)(peer),
+            State::Playing { peer, ping_ms } => {
+                let text = (self.online_playing)(peer, *ping_ms);
+                match s.desync {
+                    Some(frame) => text + &(self.online_desync)(frame),
+                    None => text,
+                }
+            }
+            State::Stopped => self.online_ended.into(),
+            State::PeerLeft { peer } => (self.online_peer_left)(peer),
+            State::OtherGame { peer } => (self.online_other_game)(peer),
+            State::OtherProtocol { protocol } => (self.online_other_protocol)(*protocol, netlink::PROTOCOL),
+            State::NoHello => self.online_no_hello.into(),
+            State::Unexpected { detail } => (self.online_unexpected)(detail),
+            State::Lost { detail } => (self.online_lost)(detail),
+            State::CantListen { port, detail } => (self.online_cant_listen)(*port, detail),
+            State::BadAddress { addr, .. } => (self.online_bad_address)(addr),
+            State::CantConnect { addr, detail } => (self.online_cant_connect)(addr, detail),
+            State::JoinFailed(e) => (self.online_join_failed)(&self.core_error(e)),
+            State::StartFailed(e) => (self.online_start_failed)(&self.core_error(e)),
+            State::CoreFailed(e) => (self.online_core_failed)(&self.core_error(e)),
+            State::Failed { detail } => (self.online_failed)(detail),
+        }
+    }
 }
 
 pub static EN: Strings = Strings {
@@ -489,6 +586,37 @@ pub static EN: Strings = Strings {
     err_dll_in_use: |dll| format!("{dll} is in use: close the game and try again"),
     err_dll_gone: |file| format!("{file}.dll is in use or doesn't exist"),
     err_exited: |status| format!("exited with {status}"),
+
+    err_core_rom: "the core couldn't open this game",
+    err_core_no_states: "this core doesn't support save states",
+    err_core_state: "the core refused the save state",
+    err_core_no_reset: "this core can't restart the game",
+    err_core_other: |detail| if detail.is_empty() { "the core failed".into() } else { format!("the core failed: {detail}") },
+
+    online_starting: "Starting…",
+    online_waiting: |port| format!("Waiting for the other device on port {port}…"),
+    online_connecting: |addr| format!("Connecting to {addr}…"),
+    online_introducing: "Connected; introducing…",
+    online_connected: |peer| format!("Connected to {peer}; waiting for the game to start…"),
+    online_playing: |peer, ping| match ping {
+        Some(ms) => format!("Playing with {peer} · ping {ms} ms"),
+        None => format!("Playing with {peer}"),
+    },
+    online_desync: |frame| format!(" · the games drifted apart at frame {frame}; stop and start again"),
+    online_ended: "Stopped",
+    online_peer_left: |peer| format!("{peer} stopped playing"),
+    online_other_game: |peer| format!("{peer} opened another game (or another version of the ROM)"),
+    online_other_protocol: |theirs, ours| format!("The other device runs another version of AnyConsole (protocol {theirs}, this one {ours})"),
+    online_no_hello: "The other device didn't introduce itself within 10 s",
+    online_unexpected: |detail| format!("The other device sent something unexpected ({detail})"),
+    online_lost: |detail| if detail.is_empty() { "The connection dropped".into() } else { format!("The connection dropped: {detail}") },
+    online_cant_listen: |port, detail| format!("Couldn't listen on port {port}: {detail}"),
+    online_bad_address: |addr| format!("{addr} isn't a valid address"),
+    online_cant_connect: |addr, detail| format!("Couldn't connect to {addr}: {detail}"),
+    online_join_failed: |e| format!("Couldn't join the game: {e}"),
+    online_start_failed: |e| format!("Couldn't start the game: {e}"),
+    online_core_failed: |e| format!("Online play stopped: {e}"),
+    online_failed: |detail| format!("Online play failed: {detail}"),
 };
 
 pub static PT: Strings = Strings {
@@ -668,6 +796,37 @@ pub static PT: Strings = Strings {
     err_dll_in_use: |dll| format!("{dll} está em uso: feche o jogo e tente de novo"),
     err_dll_gone: |file| format!("{file}.dll está em uso ou não existe"),
     err_exited: |status| format!("saiu com {status}"),
+
+    err_core_rom: "o core não abriu este jogo",
+    err_core_no_states: "este core não suporta save state",
+    err_core_state: "o core recusou o save state",
+    err_core_no_reset: "este core não consegue reiniciar o jogo",
+    err_core_other: |detail| if detail.is_empty() { "o core falhou".into() } else { format!("o core falhou: {detail}") },
+
+    online_starting: "Iniciando…",
+    online_waiting: |port| format!("Esperando o outro aparelho na porta {port}…"),
+    online_connecting: |addr| format!("Conectando em {addr}…"),
+    online_introducing: "Conectado; se apresentando…",
+    online_connected: |peer| format!("Conectado a {peer}; esperando o jogo começar…"),
+    online_playing: |peer, ping| match ping {
+        Some(ms) => format!("Jogando com {peer} · ping {ms} ms"),
+        None => format!("Jogando com {peer}"),
+    },
+    online_desync: |frame| format!(" · os jogos se separaram no quadro {frame}; pare e comece de novo"),
+    online_ended: "Parado",
+    online_peer_left: |peer| format!("{peer} parou de jogar"),
+    online_other_game: |peer| format!("{peer} abriu outro jogo (ou outra versão da ROM)"),
+    online_other_protocol: |theirs, ours| format!("O outro aparelho roda outra versão do AnyConsole (protocolo {theirs}, este {ours})"),
+    online_no_hello: "O outro aparelho não se apresentou em 10 s",
+    online_unexpected: |detail| format!("O outro aparelho mandou algo inesperado ({detail})"),
+    online_lost: |detail| if detail.is_empty() { "A conexão caiu".into() } else { format!("A conexão caiu: {detail}") },
+    online_cant_listen: |port, detail| format!("Não consegui escutar na porta {port}: {detail}"),
+    online_bad_address: |addr| format!("{addr} não é um endereço válido"),
+    online_cant_connect: |addr, detail| format!("Não consegui conectar em {addr}: {detail}"),
+    online_join_failed: |e| format!("Não consegui entrar no jogo: {e}"),
+    online_start_failed: |e| format!("Não consegui começar o jogo: {e}"),
+    online_core_failed: |e| format!("O jogo online parou: {e}"),
+    online_failed: |detail| format!("O jogo online falhou: {detail}"),
 };
 
 #[cfg(test)]
@@ -722,6 +881,128 @@ mod tests {
         assert_eq!((EN.theme_default_name)(2), "My palette 2");
         assert_eq!((PT.online_host_hint)(55435), "Hospedar: você é o jogador 1 e o outro aparelho entra neste PC (porta 55435).");
         assert_eq!((EN.external_exit_code)("Dolphin", 3), "Dolphin closed with an error (code 3)");
+    }
+
+    /// One of each, so a new state has to be added here (the match doesn't build without it).
+    fn every_state() -> Vec<State> {
+        let core = protocol::Error::new(ErrorCode::State, "");
+        let all = vec![
+            State::Starting,
+            State::Waiting { port: 55435 },
+            State::Connecting { addr: "192.168.1.13".into() },
+            State::Introducing,
+            State::Connected { peer: "Phone".into() },
+            State::Playing { peer: "Phone".into(), ping_ms: Some(12) },
+            State::Playing { peer: "Phone".into(), ping_ms: None },
+            State::Stopped,
+            State::PeerLeft { peer: "Phone".into() },
+            State::OtherGame { peer: "Phone".into() },
+            State::OtherProtocol { protocol: 9 },
+            State::NoHello,
+            State::Unexpected { detail: "Ping".into() },
+            State::Lost { detail: String::new() },
+            State::Lost { detail: "reset".into() },
+            State::CantListen { port: 55435, detail: "in use".into() },
+            State::BadAddress { addr: "x:y".into(), detail: "invalid port value".into() },
+            State::CantConnect { addr: "192.168.1.13".into(), detail: "refused".into() },
+            State::JoinFailed(core.clone()),
+            State::StartFailed(core.clone()),
+            State::CoreFailed(core),
+            State::Failed { detail: "disk full".into() },
+        ];
+        for s in &all {
+            match s {
+                State::Starting
+                | State::Waiting { .. }
+                | State::Connecting { .. }
+                | State::Introducing
+                | State::Connected { .. }
+                | State::Playing { .. }
+                | State::Stopped
+                | State::PeerLeft { .. }
+                | State::OtherGame { .. }
+                | State::OtherProtocol { .. }
+                | State::NoHello
+                | State::Unexpected { .. }
+                | State::Lost { .. }
+                | State::CantListen { .. }
+                | State::BadAddress { .. }
+                | State::CantConnect { .. }
+                | State::JoinFailed(_)
+                | State::StartFailed(_)
+                | State::CoreFailed(_)
+                | State::Failed { .. } => {}
+            }
+        }
+        all
+    }
+
+    fn status(state: State) -> online::Status {
+        online::Status { state, ..online::Status::default() }
+    }
+
+    #[test]
+    fn every_online_state_has_its_own_text_in_both_languages() {
+        for t in [&EN, &PT] {
+            let texts: Vec<String> = every_state().into_iter().map(|s| t.online_status(&status(s))).collect();
+            for (i, a) in texts.iter().enumerate() {
+                assert!(!a.is_empty());
+                assert!(texts[i + 1..].iter().all(|b| b != a), "{a:?} twice");
+            }
+        }
+        for s in every_state() {
+            // The detail and the names pass through; the words are translated.
+            if s != State::NoHello && !matches!(s, State::OtherProtocol { .. }) {
+                assert_ne!(EN.online_status(&status(s.clone())), PT.online_status(&status(s.clone())), "{s:?}");
+            }
+        }
+        assert_eq!(EN.online_status(&status(State::Waiting { port: 55435 })), "Waiting for the other device on port 55435…");
+        assert_eq!(PT.online_status(&status(State::PeerLeft { peer: "Phone".into() })), "Phone parou de jogar");
+        assert_eq!(EN.online_status(&status(State::Lost { detail: String::new() })), "The connection dropped");
+        assert_eq!(PT.online_status(&status(State::CantConnect { addr: "pc".into(), detail: "refused".into() })), "Não consegui conectar em pc: refused");
+        assert_eq!(
+            PT.online_status(&status(State::JoinFailed(protocol::Error::new(ErrorCode::State, "retro_unserialize failed")))),
+            "Não consegui entrar no jogo: o core recusou o save state",
+            "the code's text, not the detail"
+        );
+    }
+
+    #[test]
+    fn desync_and_ping_in_the_playing_text() {
+        let mut s = status(State::Playing { peer: "Phone".into(), ping_ms: Some(40) });
+        s.playing = true;
+        assert_eq!(EN.online_status(&s), "Playing with Phone · ping 40 ms");
+        s.desync = Some(120);
+        assert_eq!(PT.online_status(&s), "Jogando com Phone · ping 40 ms · os jogos se separaram no quadro 120; pare e comece de novo");
+    }
+
+    #[test]
+    fn every_core_error_code_has_a_text() {
+        for t in [&EN, &PT] {
+            let texts: Vec<String> = ErrorCode::ALL.into_iter().map(|c| t.core_error(&protocol::Error::new(c, "secret detail"))).collect();
+            for (code, text) in ErrorCode::ALL.into_iter().zip(&texts) {
+                assert!(!text.is_empty());
+                // Only the general error shows the corehost's (English) detail.
+                assert_eq!(text.contains("secret detail"), code == ErrorCode::Other, "{code:?}: {text}");
+            }
+            for (i, a) in texts.iter().enumerate() {
+                assert!(texts[i + 1..].iter().all(|b| b != a), "{a:?} twice");
+            }
+        }
+        for c in ErrorCode::ALL {
+            let e = protocol::Error::new(c, "");
+            assert_ne!(EN.core_error(&e), PT.core_error(&e), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn core_replies_become_text() {
+        let text = |t: &Strings, reply: &str| t.core_error(&protocol::parse_reply(reply).unwrap_err());
+        assert_eq!(text(&PT, "err rom mGBA refused the ROM"), "o core não abriu este jogo");
+        assert_eq!(text(&EN, "err no-reset"), "this core can't restart the game");
+        assert_eq!(text(&EN, "err other x.state: access denied"), "the core failed: x.state: access denied");
+        assert_eq!(text(&PT, "err"), "o core falhou", "empty message");
+        assert_eq!(text(&EN, "err sparkle too shiny"), "the core failed: sparkle too shiny", "unknown code: the general error");
     }
 
     /// Capitals in the fields that the screens show as written (overlines).
