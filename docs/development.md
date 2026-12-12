@@ -67,6 +67,27 @@ adb push test.rom /data/local/tmp/test.rom; adb shell "run-as com.anyconsole mkd
 adb shell am start -n com.anyconsole/com.anyconsole.shell.GameActivity -d file:///data/user/0/com.anyconsole/files/test.rom -e com.anyconsole.extra.CORE_PACKAGE com.anyconsole.core.testpattern -e com.anyconsole.extra.CORE_SERVICE com.anyconsole.core.testpattern.TestPatternService
 ```
 
+### Languages
+
+The app follows the phone's language, or the one chosen in Settings, General,
+Language. On Android 13+ that choice is the system's own (`LocaleManager`), and
+the same list shows in the system's "App languages".
+
+To add a language:
+1. Copy `shell/src/main/res/values-pt-rBR` to the new folder (`values-es`,
+   `values-fr-rCA`...) and translate every file in it.
+2. Add its tag (`es`, `fr-CA`) to `AppLanguage.TAGS` in
+   `shell/src/main/java/com/anyconsole/shell/settings/AppLanguage.kt`.
+
+Android 13's list (`android:localeConfig`) is generated from the folders.
+`TranslationsTest` fails when a folder is missing a text or a placeholder, or
+when the folders and `AppLanguage.TAGS` disagree.
+
+Errors follow the language too. Code says what failed with a type
+(`errors/Failure.kt` turns an exception into a `FailureKind`), and the app picks
+the sentence. Exception messages written in our code are in English: the app
+shows them only as the technical detail under a general sentence.
+
 ## Windows
 
 The Windows app (`windows/shell`, `anyconsole.exe`) is Rust +

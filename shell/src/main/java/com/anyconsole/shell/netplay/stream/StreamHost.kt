@@ -5,6 +5,8 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.os.Handler
 import android.os.HandlerThread
+import android.util.Log
+import com.anyconsole.shell.errors.Failure
 import com.anyconsole.shell.netplay.LocalAddress
 import com.anyconsole.shell.netplay.LocalAddresses
 import java.io.BufferedInputStream
@@ -29,7 +31,7 @@ sealed interface StreamState {
 
     /** [guest] is watching (its address). */
     data class Streaming(val guest: String) : StreamState
-    data class Failed(val message: String) : StreamState
+    data class Failed(val failure: Failure) : StreamState
     data object Closed : StreamState
 }
 
@@ -91,7 +93,7 @@ class StreamHost(private val source: StreamSource, private val onState: (StreamS
             } catch (_: EOFException) {
                 report(StreamState.Closed)
             } catch (e: Exception) {
-                report(if (closed) StreamState.Closed else StreamState.Failed(e.message ?: e.javaClass.simpleName))
+                report(if (closed) StreamState.Closed else failed(e))
             } finally {
                 stop()
             }
@@ -154,9 +156,14 @@ class StreamHost(private val source: StreamSource, private val onState: (StreamS
         }
     }
 
+    private fun failed(e: Exception): StreamState {
+        Log.w(TAG, "Streaming failed", e)
+        return StreamState.Failed(Failure.of(e))
+    }
+
     private fun fail(e: Exception) {
         if (closed) return
-        report(StreamState.Failed(e.message ?: e.javaClass.simpleName))
+        report(failed(e))
         stop()
     }
 
@@ -256,6 +263,8 @@ class StreamHost(private val source: StreamSource, private val onState: (StreamS
     }
 
     companion object {
+        private const val TAG = "StreamHost"
+
         /** One port above the rollback link's. */
         const val STREAM_PORT = LocalAddresses.DEFAULT_PORT + 1
 

@@ -35,17 +35,17 @@ object CorePackage {
     fun install(zip: File, coresDir: File): CoreManifest {
         coresDir.mkdirs()
         ZipFile(zip).use { z ->
-            val manifestEntry = z.getEntry(MANIFEST) ?: throw IOException("pacote sem $MANIFEST")
-            val manifest = CoreManifest.parse(z.getInputStream(manifestEntry).bufferedReader().readText())
+            val manifestEntry = z.getEntry(MANIFEST) ?: throw damaged("no $MANIFEST in the package")
+            val manifest = readManifest(z.getInputStream(manifestEntry).bufferedReader().readText())
             val tmp = File(coresDir, ".tmp-${manifest.id}-${System.nanoTime()}")
             try {
                 val root = tmp.canonicalFile
                 for (e in z.entries()) {
                     val name = e.name
-                    if (!safeName(name)) throw IOException("caminho recusado no pacote: $name")
+                    if (!safeName(name)) throw damaged("path refused in the package: $name")
                     val out = File(tmp, name)
                     // Check again after resolving (link, "..", case on Windows).
-                    if (!out.canonicalFile.path.startsWith(root.path + File.separator)) throw IOException("caminho fora do pacote: $name")
+                    if (!out.canonicalFile.path.startsWith(root.path + File.separator)) throw damaged("path outside the package: $name")
                     if (e.isDirectory) {
                         out.mkdirs()
                         continue
@@ -53,7 +53,7 @@ object CorePackage {
                     out.parentFile?.mkdirs()
                     z.getInputStream(e).use { input -> out.outputStream().use { input.copyTo(it) } }
                 }
-                if (!File(tmp, "lib/${manifest.library}").isFile) throw IOException("pacote sem lib/${manifest.library}")
+                if (!File(tmp, "lib/${manifest.library}").isFile) throw damaged("no lib/${manifest.library} in the package")
                 swap(tmp, File(coresDir, manifest.id))
                 return manifest
             } finally {
@@ -61,6 +61,17 @@ object CorePackage {
             }
         }
     }
+
+    /** A core.json that can't be read means a damaged package, unless it's simply newer than this app. */
+    private fun readManifest(text: String): CoreManifest = try {
+        CoreManifest.parse(text)
+    } catch (e: PackageRejected) {
+        throw e
+    } catch (e: Exception) {
+        throw PackageRejected(PackageRejected.Reason.DAMAGED, "bad $MANIFEST: ${e.message ?: e.javaClass.simpleName}", e)
+    }
+
+    private fun damaged(detail: String) = PackageRejected(PackageRejected.Reason.DAMAGED, detail)
 
     /** The core installed in `cores/<id>`, or null if there is none (or it is broken). */
     fun read(dir: File): CoreManifest? = runCatching {
@@ -91,10 +102,10 @@ object CorePackage {
     /** Swaps the core's folder for the new one; the old one is removed only afterwards. */
     private fun swap(fresh: File, target: File) {
         val old = File(target.parentFile, ".old-${target.name}-${System.nanoTime()}")
-        if (target.exists() && !target.renameTo(old)) throw IOException("não consegui tirar a versão antiga de ${target.name}")
+        if (target.exists() && !target.renameTo(old)) throw IOException("could not move the old version of ${target.name} away")
         if (!fresh.renameTo(target)) {
             old.renameTo(target)
-            throw IOException("não consegui instalar ${target.name}")
+            throw IOException("could not install ${target.name}")
         }
         old.deleteRecursively()
     }

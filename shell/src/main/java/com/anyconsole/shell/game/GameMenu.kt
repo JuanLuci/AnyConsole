@@ -30,12 +30,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.anyconsole.core.ICore
 import com.anyconsole.shell.R
+import com.anyconsole.shell.errors.text
 import com.anyconsole.shell.cheevos.Cheevos
 import com.anyconsole.shell.netplay.LocalAddresses
 import com.anyconsole.shell.netplay.Mismatch
@@ -641,7 +644,7 @@ private fun NetplayPage(netplay: NetplayState, actions: GameMenuActions, first: 
             },
             s.peer,
         )
-        is NetState.Failed -> stringResource(R.string.netplay_failed, s.message)
+        is NetState.Failed -> s.failure.text(LocalContext.current, R.string.netplay_failed)
         NetState.Closed -> stringResource(R.string.netplay_closed)
     }
     if (status != null) Text(status, color = c.text)
@@ -697,7 +700,7 @@ private fun StreamSection(netplay: NetplayState, actions: GameMenuActions) {
             AcButton(stringResource(R.string.stream_start), onClick = actions::startStream)
         }
         is StreamState.Failed -> {
-            Text(stringResource(R.string.stream_failed, s.message), color = c.text)
+            Text(s.failure.text(LocalContext.current, R.string.stream_failed), color = c.text)
             AcButton(stringResource(R.string.stream_start), onClick = actions::startStream)
         }
         is StreamState.Waiting -> {
@@ -777,16 +780,18 @@ fun AimRows(aim: AimPrefs, set: (AimPrefs) -> Unit, row: @Composable (String, St
     val on = stringResource(R.string.options_fps_on)
     val off = stringResource(R.string.options_fps_off)
     fun onOff(v: Boolean) = if (v) on else off
+    // The app's language, which on Android 10 to 12 isn't always the phone's.
+    val locale = LocalConfiguration.current.locales[0]
     row(stringResource(R.string.touch_look), onOff(aim.look)) { set(aim.copy(look = !aim.look)) }
     row(stringResource(R.string.touch_left_anywhere), onOff(aim.leftAnywhere)) { set(aim.copy(leftAnywhere = !aim.leftAnywhere)) }
-    row(stringResource(R.string.touch_look_sens), AimPrefs.sensitivityLabel(aim.sensitivity)) { set(aim.nextSensitivity()) }
-    row(stringResource(R.string.touch_look_vertical), AimPrefs.sensitivityLabel(aim.verticalRatio)) { set(aim.nextVertical()) }
+    row(stringResource(R.string.touch_look_sens), AimPrefs.sensitivityLabel(aim.sensitivity, locale)) { set(aim.nextSensitivity()) }
+    row(stringResource(R.string.touch_look_vertical), AimPrefs.sensitivityLabel(aim.verticalRatio, locale)) { set(aim.nextVertical()) }
     row(stringResource(R.string.touch_look_curve), curveLabel(aim.curve)) { set(aim.nextCurve()) }
     row(stringResource(R.string.touch_invert_y), onOff(aim.invertY)) { set(aim.copy(invertY = !aim.invertY)) }
     row(stringResource(R.string.touch_anti_deadzone), AimPrefs.percentLabel(aim.antiDeadzone)) { set(aim.nextDeadzone()) }
     row(stringResource(R.string.touch_gyro), onOff(aim.gyro)) { set(aim.copy(gyro = !aim.gyro)) }
     if (aim.gyro) {
-        row(stringResource(R.string.touch_gyro_sens), AimPrefs.sensitivityLabel(aim.gyroSensitivity)) { set(aim.nextGyroSensitivity()) }
+        row(stringResource(R.string.touch_gyro_sens), AimPrefs.sensitivityLabel(aim.gyroSensitivity, locale)) { set(aim.nextGyroSensitivity()) }
     }
     row(stringResource(R.string.touch_tilt), onOff(aim.tilt)) { set(aim.copy(tilt = !aim.tilt)) }
     Text(stringResource(R.string.touch_aim_hint), style = AcTheme.type.label, color = AcTheme.colors.textSecondary)

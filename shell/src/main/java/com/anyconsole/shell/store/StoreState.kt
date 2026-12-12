@@ -1,11 +1,13 @@
 package com.anyconsole.shell.store
 
 import android.content.Context
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.anyconsole.core.pkg.CoreManifest
+import com.anyconsole.shell.errors.Failure
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -20,7 +22,7 @@ class StoreState(private val context: Context, private val scope: CoroutineScope
 
     sealed interface Catalog {
         data object Loading : Catalog
-        data class Failed(val message: String) : Catalog
+        data class Failed(val failure: Failure) : Catalog
         /** No catalog published at the URL (404): the store isn't live yet. */
         data object Unpublished : Catalog
         data class Ready(val catalog: CoreCatalog) : Catalog
@@ -33,7 +35,7 @@ class StoreState(private val context: Context, private val scope: CoroutineScope
         data object Update : Status
         /** 0..1, or null while the size is unknown. */
         data class Downloading(val fraction: Float?) : Status
-        data class Failed(val message: String) : Status
+        data class Failed(val failure: Failure) : Status
     }
 
     var catalog: Catalog by mutableStateOf(Catalog.Loading)
@@ -57,9 +59,9 @@ class StoreState(private val context: Context, private val scope: CoroutineScope
             catalog = try {
                 Catalog.Ready(withContext(Dispatchers.IO) { CoreStore.fetchCatalog() })
             } catch (e: CoreStore.HttpError) {
-                if (e.code == 404) Catalog.Unpublished else Catalog.Failed(e.message ?: e.toString())
+                if (e.code == 404) Catalog.Unpublished else failed(e)
             } catch (e: Exception) {
-                Catalog.Failed(e.message ?: e.toString())
+                failed(e)
             }
         }
     }
@@ -86,9 +88,15 @@ class StoreState(private val context: Context, private val scope: CoroutineScope
                 installed = withContext(Dispatchers.IO) { CoreStore.installed(context) }
                 onChanged()
             } catch (ex: Exception) {
-                busy[e.id] = Status.Failed(ex.message ?: ex.toString())
+                Log.w(TAG, "Installing ${e.id} failed", ex)
+                busy[e.id] = Status.Failed(Failure.of(ex))
             }
         }
+    }
+
+    private fun failed(e: Exception): Catalog {
+        Log.w(TAG, "The catalog did not load", e)
+        return Catalog.Failed(Failure.of(e))
     }
 
     fun remove(id: String) {
@@ -98,5 +106,9 @@ class StoreState(private val context: Context, private val scope: CoroutineScope
             installed = withContext(Dispatchers.IO) { CoreStore.installed(context) }
             onChanged()
         }
+    }
+
+    private companion object {
+        const val TAG = "StoreState"
     }
 }

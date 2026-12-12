@@ -3,6 +3,7 @@ package com.anyconsole.shell.touch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class TouchEditsTest {
 
@@ -72,8 +73,14 @@ class TouchEditsTest {
     fun proximaSensibilidadeVolta() {
         assertEquals(1.5f, AimPrefs.next(AimPrefs.SENSITIVITIES, 1f))
         assertEquals(0.25f, AimPrefs.next(AimPrefs.SENSITIVITIES, 3f))
-        assertEquals("×1,5", AimPrefs.sensitivityLabel(1.5f))
-        assertEquals("×2", AimPrefs.sensitivityLabel(2f))
+        val en = Locale.forLanguageTag("en")
+        val pt = Locale.forLanguageTag("pt-BR")
+        assertEquals("×1.5", AimPrefs.sensitivityLabel(1.5f, en))
+        assertEquals("×1,5", AimPrefs.sensitivityLabel(1.5f, pt))
+        assertEquals("×0.25", AimPrefs.sensitivityLabel(0.25f, en))
+        assertEquals("×0,25", AimPrefs.sensitivityLabel(0.25f, pt))
+        assertEquals("×2", AimPrefs.sensitivityLabel(2f, en))
+        assertEquals("×2", AimPrefs.sensitivityLabel(2f, pt))
         assertEquals("15%", AimPrefs.percentLabel(0.15f))
     }
 }

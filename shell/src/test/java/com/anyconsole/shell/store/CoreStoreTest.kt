@@ -2,6 +2,7 @@ package com.anyconsole.shell.store
 
 import com.anyconsole.core.pkg.CoreManifest
 import com.anyconsole.core.pkg.CorePackage
+import com.anyconsole.core.pkg.PackageRejected
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -110,6 +111,24 @@ class CoreStoreTest {
     }
 
     @Test
+    fun aRefusedPackageSaysWhy() {
+        val cores = tmp.newFolder("cores")
+        fun reason(f: File): PackageRejected.Reason? = try {
+            CorePackage.install(f, cores)
+            null
+        } catch (e: PackageRejected) {
+            e.reason
+        }
+        val newer = dolphin.toJson().put("format", CoreManifest.FORMAT + 1).toString()
+        assertEquals(PackageRejected.Reason.NEWER_APP, reason(zip("newer.zip", mapOf("core.json" to newer, "lib/${dolphin.library}" to "elf"))))
+        assertEquals(PackageRejected.Reason.DAMAGED, reason(zip("nolib.zip", mapOf("core.json" to dolphin.toJson().toString()))))
+        assertEquals(PackageRejected.Reason.DAMAGED, reason(zip("nomanifest.zip", mapOf("lib/${dolphin.library}" to "elf"))))
+        assertEquals(PackageRejected.Reason.DAMAGED, reason(zip("badjson.zip", mapOf("core.json" to "{", "lib/${dolphin.library}" to "elf"))))
+        assertEquals(PackageRejected.Reason.DAMAGED, reason(zip("badid.zip", mapOf("core.json" to dolphin.copy(id = "../x").toJson().toString()))))
+        assertEquals(emptyList<CoreManifest>(), CorePackage.installed(cores))
+    }
+
+    @Test
     fun safeNames() {
         assertTrue(CorePackage.safeName("lib/libx.so"))
         assertTrue(CorePackage.safeName("system/PPSSPP/font.pgf"))
@@ -158,7 +177,7 @@ class CoreStoreTest {
         try {
             CoreStore.downloadTo(src.toURI().toString(), out, "0".repeat(64), -1) { _, _ -> }
             fail("aceitou hash errado")
-        } catch (e: IOException) {
+        } catch (e: CoreStore.ChecksumMismatch) {
             assertFalse(out.exists())
         }
     }

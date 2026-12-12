@@ -4,6 +4,7 @@
     <string name="store_subtitle">Cores das releases do AnyConsole. Rodam dentro do app, sem instalar nada a mais.</string>
     <string name="store_loading">Carregando a lista…</string>
     <string name="store_failed">Não deu pra carregar a lista: %1$s</string>
+    <string name="store_install_failed">Não deu pra instalar: %1$s</string>
     <string name="store_retry">Tentar de novo</string>
     <string name="store_install">Instalar</string>
     <string name="store_update">Atualizar</string>

@@ -59,6 +59,12 @@ android {
         compose = true
         buildConfig = true
     }
+
+    // android:localeConfig, the app's languages in Android 13's "App languages",
+    // made from the values-xx folders (res/resources.properties names the default one).
+    androidResources {
+        generateLocaleConfig = true
+    }
 }
 
 kotlin {
