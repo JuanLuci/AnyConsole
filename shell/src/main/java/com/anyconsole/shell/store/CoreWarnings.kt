@@ -2,7 +2,7 @@ package com.anyconsole.shell.store
 
 /** What the store warns about a core before it is downloaded. No value means nothing to say. */
 enum class CoreWarning {
-    /** An early port: it may not start, even on a strong phone. */
+    /** Still early: it may not start, or may close mid-game, even on a strong phone. */
     EXPERIMENTAL,
 
     /** Works, but needs a strong phone. */
@@ -11,7 +11,7 @@ enum class CoreWarning {
 
 /**
  * Warnings keyed by the catalog's core id. Kept in the app so the catalog
- * format stays as it is. Only cores someone has checked go here.
+ * format stays as it is. The list is kept by hand.
  */
 object CoreWarnings {
     private val table = mapOf(
