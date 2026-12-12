@@ -108,6 +108,8 @@ pub struct Rollback {
     current_frame: u32,
     ring_mask: usize,
     ring_size: usize,
+    /// The saved states' ring is smaller: it only reaches back, and a state can be large.
+    state_mask: usize,
     /// `[player][frame % ring]`
     inputs: Vec<Vec<Slot>>,
     /// Last frame with a real input, per player (inputs arrive in order).
@@ -133,9 +135,13 @@ impl Rollback {
     pub fn new(players: usize, local_player: usize, input_delay: u32, max_window: u32) -> Self {
         assert!((2..=4).contains(&players) && local_player < players);
         let max_window = max_window.max(1);
-        // Remote frames can arrive up to window + both delays ahead of this side.
-        let ring_size = (max_window + 2 * input_delay + 4).next_power_of_two() as usize;
+        // Remote frames can arrive up to window + both delays ahead of this side, while a
+        // replay still reads the pads of the window behind it: the ring holds both, or a pad
+        // that came early takes the slot of one a replay needs.
+        let ring_size = (2 * max_window + 2 * input_delay + 4).next_power_of_two() as usize;
         let ring_mask = ring_size - 1;
+        // A replay starts at most a window back.
+        let states = (max_window + 2 * input_delay + 4).next_power_of_two() as usize;
         let mut inputs = vec![vec![Slot::default(); ring_size]; players];
         let mut last_confirmed = vec![None; players];
         // With a delay, nobody sends frames 0..delay (each side's first input
@@ -156,9 +162,10 @@ impl Rollback {
             current_frame: 0,
             ring_mask,
             ring_size,
+            state_mask: states - 1,
             inputs,
             last_confirmed,
-            saved: (0..ring_size).map(|_| Saved { frame: u32::MAX, data: Vec::new() }).collect(),
+            saved: (0..states).map(|_| Saved { frame: u32::MAX, data: Vec::new() }).collect(),
             first_divergent: None,
             checksum_interval: 60,
             next_checksum: 60,
@@ -224,7 +231,7 @@ impl Rollback {
         // that (or absurdly ahead) can't be repaired.
         // (`frame` comes off the network: no arithmetic that can overflow on a hostile value.)
         if self.current_frame > frame.saturating_add(self.max_window)
-            || frame >= self.current_frame.saturating_add(self.ring_size as u32)
+            || frame >= self.current_frame.saturating_sub(self.max_window).saturating_add(self.ring_size as u32)
         {
             self.flag_desync(frame);
             return;
@@ -263,7 +270,7 @@ impl Rollback {
         let mut resimulated = 0;
         let mut saved_current = false;
         if let Some(from) = self.first_divergent.take() {
-            let at = from as usize & self.ring_mask;
+            let at = from as usize & self.state_mask;
             if self.saved[at].frame == from && emu.load(&self.saved[at].data) {
                 emu.set_quiet(true);
                 for f in from..current {
@@ -276,7 +283,7 @@ impl Rollback {
                     }
                 }
                 emu.set_quiet(false);
-                saved_current = self.saved[current as usize & self.ring_mask].frame == current;
+                saved_current = self.saved[current as usize & self.state_mask].frame == current;
             } else {
                 self.flag_desync(from);
             }
@@ -375,7 +382,7 @@ impl Rollback {
 
     /// Saves the state "before `frame`" into its ring slot, reusing the buffer.
     fn save_state(&mut self, emu: &mut dyn Emulator, frame: u32) -> bool {
-        let slot = &mut self.saved[frame as usize & self.ring_mask];
+        let slot = &mut self.saved[frame as usize & self.state_mask];
         let mut data = std::mem::take(&mut slot.data);
         data.clear();
         if emu.save(&mut data) {
@@ -404,7 +411,7 @@ impl Rollback {
         while self.next_checksum <= newest {
             let f = self.next_checksum;
             self.next_checksum += self.checksum_interval;
-            let at = f as usize & self.ring_mask;
+            let at = f as usize & self.state_mask;
             if self.saved[at].frame != f {
                 continue;
             }
@@ -604,6 +611,51 @@ mod tests {
         assert_eq!(rb.desync(), None);
         rb.remote_checksum(2, mine[0].1 ^ 1);
         assert_eq!(rb.desync(), Some(2));
+    }
+
+    /// The other side ran ahead while this one heard nothing from it (TCP holding everything behind
+    /// a lost segment), then all its pads came at once: the newest must not take the ring slots of
+    /// the old ones the replay still needs.
+    #[test]
+    fn pads_that_come_far_ahead_do_not_overwrite_the_ones_a_replay_needs() {
+        const DELAY: u32 = 2;
+        let mut here = (Rollback::new(2, 0, DELAY, 8), Dummy::new());
+        let mut there = (Rollback::new(2, 1, DELAY, 8), Dummy::new());
+        let mine = |f: u32| pad(f % 3 + 1);
+        let theirs = |f: u32| pad(f * 7 % 5 + 10);
+        let mut held = Vec::new();
+        for tick in 0..40 {
+            // This side's pads always get there; the other side's are held after the first few.
+            if let Some(f) = here.0.add_local_input(mine(tick)) {
+                there.0.add_remote_input(0, f, mine(tick));
+            }
+            here.0.advance(&mut here.1);
+            if let Some(f) = there.0.add_local_input(theirs(tick)) {
+                if tick < 5 {
+                    here.0.add_remote_input(1, f, theirs(tick));
+                } else {
+                    held.push(f);
+                }
+            }
+            there.0.advance(&mut there.1);
+        }
+        assert!(held.len() > 16, "the other side should be far ahead: {held:?}");
+        for &f in &held {
+            here.0.add_remote_input(1, f, theirs(f - DELAY));
+        }
+        here.0.add_local_input(mine(40));
+        assert!(matches!(here.0.advance(&mut here.1), AdvanceResult::Advanced(n) if n > 0));
+
+        let mut reference = Dummy::new();
+        for f in 0..here.0.current_frame() {
+            if f < DELAY {
+                reference.advance(&[pad(0), pad(0)]);
+            } else {
+                reference.advance(&[mine(f - DELAY), theirs(f - DELAY)]);
+            }
+        }
+        assert_eq!(here.1.state, reference.state);
+        assert_eq!(here.0.desync(), None);
     }
 
     fn irregular(player: usize, tick: u32) -> PadInput {
