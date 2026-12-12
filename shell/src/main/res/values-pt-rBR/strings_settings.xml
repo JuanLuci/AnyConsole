@@ -9,6 +9,8 @@
     <string name="settings_open">Abrir</string>
     <string name="settings_autosave">Continuar de onde parou</string>
     <string name="settings_runahead_hint">Voltar no tempo guarda os últimos segundos do jogo pra você voltar segurando o botão dele. O run-ahead tira o atraso do controle rodando frames à frente: 1 frame basta na maioria dos jogos; cada frame custa mais um frame emulado, então deixe desligado nos consoles pesados.</string>
+    <string name="settings_auto_profile">Configurações automáticas para este celular</string>
+    <string name="settings_auto_profile_hint">Escolhe algumas opções dos cores, como a resolução interna, pelo que este celular aguenta. O que você muda no menu do jogo sempre vale mais. Vale a partir do próximo jogo.</string>
     <string name="settings_ingame">As opções de cada core e a posição dos botões na tela ficam no menu do jogo: ≡ no alto do controle ou Voltar durante o jogo.</string>
     <string name="settings_tab_general">Geral</string>
     <string name="settings_tab_controls">Controles</string>

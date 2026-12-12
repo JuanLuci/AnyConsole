@@ -6,6 +6,13 @@ import android.os.Build
 import androidx.core.content.FileProvider
 import com.anyconsole.shell.BuildConfig
 import com.anyconsole.shell.CoreRegistry
+import com.anyconsole.shell.profile.ProfileCores
+import com.anyconsole.shell.profile.ProfileReport
+import com.anyconsole.shell.profile.ProfileRule
+import com.anyconsole.shell.profile.ReportCore
+import com.anyconsole.shell.profile.readDevice
+import com.anyconsole.shell.profile.readProfileRules
+import com.anyconsole.shell.settings.AppSettings
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -40,6 +47,16 @@ object ProblemReport {
         val cores = runCatching { CoreRegistry.query(context) }.getOrDefault(emptyList())
         if (cores.isEmpty()) appendLine("  (none)")
         for (c in cores) appendLine("  ${c.console}: ${c.label} ${c.versionName ?: "?"}")
+        // Device tier, the raw chip values and the rules each core gets (docs/device-profiles.md).
+        val profile = runCatching {
+            ProfileReport.text(
+                enabled = AppSettings(context).autoProfile,
+                device = readDevice(context),
+                rules = ProfileRule.parse(readProfileRules(context)),
+                cores = cores.map { ReportCore(it.label, it.console, ProfileCores.id(it.runtimeId, it.packageName)) },
+            )
+        }
+        append(profile.getOrElse { "device profile: (could not read: ${it.message})\n" })
     }
 
     private fun recentLog(): String {

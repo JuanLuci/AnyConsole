@@ -175,6 +175,14 @@ class AppSettings(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean("auto_save", true)
         set(v) = prefs.edit().putBoolean("auto_save", v).apply()
 
+    /**
+     * Automatic settings for this phone: core options from the device profile
+     * (see com.anyconsole.shell.profile). Off sends only what the user chose.
+     */
+    var autoProfile: Boolean
+        get() = prefs.getBoolean("auto_profile", true)
+        set(v) = prefs.edit().putBoolean("auto_profile", v).apply()
+
     /** Sound in fast-forward too (pieces of it); off mutes it, as in RetroArch. */
     var fastAudio: Boolean
         get() = prefs.getBoolean("fast_audio", false)

@@ -187,6 +187,7 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
     var rewind by remember { mutableStateOf(settings.rewind) }
     var fastAudio by remember { mutableStateOf(settings.fastAudio) }
     var autoSave by remember { mutableStateOf(settings.autoSave) }
+    var autoProfile by remember { mutableStateOf(settings.autoProfile) }
     var runahead by remember { mutableStateOf(settings.runahead) }
     var opacity by remember { mutableStateOf(touch.opacity) }
     var haptics by remember { mutableStateOf(touch.haptics) }
@@ -454,6 +455,13 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
                         autoSave = settings.autoSave
                     }
                 }
+                item(key = "auto-profile") {
+                    Setting(stringResource(R.string.settings_auto_profile), stringResource(if (autoProfile) R.string.options_on else R.string.options_off)) {
+                        settings.autoProfile = !settings.autoProfile
+                        autoProfile = settings.autoProfile
+                    }
+                }
+                item(key = "auto-profile-hint") { Hint(stringResource(R.string.settings_auto_profile_hint)) }
                 item(key = "rewind") {
                     Setting(stringResource(R.string.options_rewind), stringResource(if (rewind) R.string.options_on else R.string.options_off)) {
                         settings.rewind = !settings.rewind

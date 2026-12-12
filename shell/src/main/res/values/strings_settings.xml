@@ -9,6 +9,8 @@
     <string name="settings_open">Open</string>
     <string name="settings_autosave">Continue where you left off</string>
     <string name="settings_runahead_hint">Rewind keeps the last seconds of the game so you can go back while holding its button. Run-ahead removes input lag by running frames ahead: 1 frame is enough for most games; each frame costs one more emulated frame, so leave it off on heavy consoles.</string>
+    <string name="settings_auto_profile">Automatic settings for this phone</string>
+    <string name="settings_auto_profile_hint">Picks some core options, such as the internal resolution, from what this phone can take. What you change in a game’s menu always wins. Takes effect from the next game.</string>
     <string name="settings_ingame">Each core’s options and the position of the on-screen buttons are in the game menu: ≡ at the top of the controls, or Back while playing.</string>
     <string name="settings_tab_general">General</string>
     <string name="settings_tab_controls">Controls</string>
