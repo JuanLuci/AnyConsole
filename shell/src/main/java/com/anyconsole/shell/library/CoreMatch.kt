@@ -423,15 +423,16 @@ object CoreMatch {
     /**
      * Cores that open the file. Those that declare the extension come first and,
      * if there are any, the generic ones ("*") are left out. With [console] (the
-     * result of [sniff]), only that console's cores. The generic test core only
-     * opens [TEST_EXTENSION] files.
+     * result of [sniff]), only that console's cores, or those of the console
+     * that stands in for it ([STAND_IN]) when it has none. The generic test core
+     * only opens [TEST_EXTENSION] files.
      */
     fun candidates(fileName: String, cores: List<CoreInfo>, console: String? = null): List<CoreInfo> {
         val ext = extensionOf(fileName)
-        val exact = if (ext.isEmpty()) {
-            emptyList()
-        } else {
-            cores.filter { ext in it.extensions && (console == null || it.console == console) }
+        fun of(c: String?) = cores.filter { ext in it.extensions && (c == null || it.console == c) }
+        val exact = when {
+            ext.isEmpty() -> emptyList()
+            else -> of(console).ifEmpty { STAND_IN[console]?.let(::of).orEmpty() }
         }
         return exact.ifEmpty {
             cores.filter { ANY in it.extensions && (it.console != TEST_CONSOLE || ext == TEST_EXTENSION) }
@@ -454,6 +455,14 @@ object CoreMatch {
         val candidates = candidates(fileName, cores)
         return candidates.firstOrNull { it.id == coreId } ?: candidates.firstOrNull()
     }
+
+    /**
+     * A console whose games a core of another one runs. Gearsystem is a single
+     * `sms` service that lists `gg` and `bin`, and turns Game Gear on from the
+     * header's region code, so a Game Gear `.bin` goes to it unless a `gg`
+     * core lists the extension.
+     */
+    private val STAND_IN = mapOf("gg" to "sms")
 
     /** Why [resolve] found no core for a game, to pick the message. */
     enum class NoCore {

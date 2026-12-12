@@ -301,12 +301,27 @@ class CoreMatchTest {
     @Test
     fun aSniffedBinOnlyGoesToItsConsole() {
         val blastem = core("blastem", "md", "md", "gen", "bin")
-        val gearsystem = core("gearsystem", "sms", "sms", "bin")
-        val gearsystemGg = core("gearsystemgg", "gg", "gg", "bin")
+        val gearsystem = core("gearsystem", "sms", "sms", "gg", "sg", "bin", "rom")
         val stella = core("stella", "a2600", "a26", "bin")
-        val all = listOf(blastem, gearsystem, gearsystemGg, stella)
+        val all = listOf(blastem, gearsystem, stella)
         assertEquals(listOf(blastem), CoreMatch.candidates("Sonic.bin", all, CoreMatch.sniff("Sonic.bin", mem(megaDrive("SEGA GENESIS    ")))))
-        assertEquals(listOf(gearsystemGg), CoreMatch.candidates("s.bin", all, CoreMatch.sniff("s.bin", mem(tmrSega(5)))))
+        assertEquals(listOf(gearsystem), CoreMatch.candidates("alex.bin", all, CoreMatch.sniff("alex.bin", mem(tmrSega(4)))))
         assertEquals(all, CoreMatch.candidates("pitfall.bin", all, CoreMatch.sniff("pitfall.bin", mem(ByteArray(4096)))))
+    }
+
+    @Test
+    fun aGameGearBinGoesToTheMasterSystemCoreWithoutAGameGearOne() {
+        // Gearsystem as it is: one sms service that lists gg and bin.
+        val gearsystem = core("gearsystem", "sms", "sms", "gg", "sg", "bin", "rom")
+        val stella = core("stella", "a2600", "a26", "bin")
+        val gg = CoreMatch.sniff("Shinobi.bin", mem(tmrSega(6)))
+        assertEquals("gg", gg)
+        assertEquals(listOf(gearsystem), CoreMatch.candidates("Shinobi.bin", listOf(gearsystem, stella), gg))
+        // A Game Gear core that lists .bin wins.
+        val gearsystemGg = core("gearsystemgg", "gg", "gg", "bin")
+        assertEquals(listOf(gearsystemGg), CoreMatch.candidates("Shinobi.bin", listOf(gearsystem, gearsystemGg, stella), gg))
+        // Nothing stands in for the Mega Drive: without a core of it, a Mega Drive .bin has none.
+        val md = CoreMatch.sniff("Sonic.bin", mem(megaDrive("SEGA GENESIS    ")))
+        assertEquals(emptyList<CoreInfo>(), CoreMatch.candidates("Sonic.bin", listOf(gearsystem, stella), md))
     }
 }
