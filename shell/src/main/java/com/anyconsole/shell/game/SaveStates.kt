@@ -119,7 +119,7 @@ class SaveStates(root: File, game: String, core: String) {
         val target = file(name)
         if (!tmp.renameTo(target)) {
             target.delete()
-            if (!tmp.renameTo(target)) throw IOException("não deu pra gravar $name")
+            if (!tmp.renameTo(target)) throw IOException("could not write $name")
         }
         return true
     }

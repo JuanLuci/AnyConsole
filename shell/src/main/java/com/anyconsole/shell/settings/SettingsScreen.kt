@@ -261,6 +261,17 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
                         AcButton(stringResource(R.string.settings_open), icon = AcIcons.Palette, onClick = { showTheme = true })
                     }
                 }
+                item(key = "language") {
+                    // Read again on every recreation: on Android 13+ it can also change in the system's settings.
+                    var language by remember { mutableStateOf(AppLanguage.current(context)) }
+                    Setting(
+                        stringResource(R.string.settings_language),
+                        language?.let(AppLanguage::nameOf) ?: stringResource(R.string.settings_language_system),
+                    ) {
+                        language = AppLanguage.next(language)
+                        AppLanguage.choose(context, language)
+                    }
+                }
                 item(key = "library") { SectionTitle(stringResource(R.string.settings_library)) }
                 item(key = "covers") {
                     Setting(

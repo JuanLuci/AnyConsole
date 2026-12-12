@@ -6,5 +6,12 @@
     <string name="error_rom">Não foi possível abrir o arquivo do jogo.</string>
     <string name="core_crashed">O core parou de forma inesperada.</string>
     <string name="error_load_title">Não foi possível abrir o jogo</string>
+    <string name="error_core_refused">O core não conseguiu abrir este jogo.</string>
+    <string name="error_no_connection">sem conexão. Confira a rede e tente de novo.</string>
+    <string name="error_checksum">o download não confere com o arquivo esperado. Tente de novo.</string>
+    <string name="error_no_space">não há espaço livre suficiente neste aparelho.</string>
+    <string name="error_damaged">o pacote ou arquivo compactado está corrompido ou incompleto.</string>
+    <string name="error_newer_app">foi feito para uma versão mais nova do AnyConsole. Atualize o app.</string>
+    <string name="error_other">algo deu errado.</string>
     <string name="files_summary">Jogos em games; BIOS e saves de cada core em Apps de core</string>
 </resources>

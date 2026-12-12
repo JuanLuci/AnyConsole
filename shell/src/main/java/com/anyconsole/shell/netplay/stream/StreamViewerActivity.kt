@@ -7,6 +7,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Bundle
+import android.util.Log
 import android.view.Gravity
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -26,8 +27,11 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.anyconsole.core.ICore
 import com.anyconsole.shell.PadAxes
 import com.anyconsole.shell.R
+import com.anyconsole.shell.errors.Failure
+import com.anyconsole.shell.errors.text
 import com.anyconsole.shell.game.PadMapping
 import com.anyconsole.shell.netplay.LocalAddresses
+import com.anyconsole.shell.settings.AppLanguage
 import com.anyconsole.shell.touch.TouchControlsView
 import com.anyconsole.shell.touch.TouchSettings
 import com.anyconsole.shell.touch.TouchTracker
@@ -80,6 +84,11 @@ class StreamViewerActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var keyMap: Map<Int, Int> = PadMapping.DEFAULT
 
     @Volatile private var lastInput: StreamPacket.Input? = null
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase)
+        AppLanguage.attach(this, newBase)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -166,7 +175,7 @@ class StreamViewerActivity : ComponentActivity(), SurfaceHolder.Callback {
             StreamPacket.write(StreamPacket.Hello(STREAM_PROTOCOL_VERSION), output)
             output.flush()
             val hello = StreamPacket.read(input) as? StreamPacket.Hello ?: throw IOException("no hello")
-            if (hello.version != STREAM_PROTOCOL_VERSION) throw IOException(getString(R.string.stream_other_version))
+            if (hello.version != STREAM_PROTOCOL_VERSION) throw OtherVersion(hello.version)
             val config = StreamPacket.read(input) as? StreamPacket.Config ?: throw IOException("no config")
 
             width = config.width
@@ -180,8 +189,11 @@ class StreamViewerActivity : ComponentActivity(), SurfaceHolder.Callback {
             receive(input)
         } catch (_: java.io.EOFException) {
             if (!closing) runOnUiThread { showError(getString(R.string.stream_ended)) }
+        } catch (_: OtherVersion) {
+            if (!closing) runOnUiThread { showError(getString(R.string.stream_other_version)) }
         } catch (e: Exception) {
-            if (!closing) runOnUiThread { showError(e.message ?: e.javaClass.simpleName) }
+            Log.w(TAG, "Watching the stream failed", e)
+            if (!closing) runOnUiThread { showError(Failure.of(e).text(this, R.string.stream_failed)) }
         } finally {
             closing = true
             releaseDecoder()
@@ -323,11 +335,15 @@ class StreamViewerActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
     }
 
+    /** [message] is whole: the sentence, and the detail under it when there is one. */
     private fun showError(message: String) {
         touchControls.visibility = View.GONE
         status.visibility = View.VISIBLE
-        status.text = getString(R.string.stream_failed, message)
+        status.text = message
     }
+
+    /** The host speaks another version of the stream: both need the same AnyConsole. */
+    private class OtherVersion(version: Int) : IOException("other stream version: $version")
 
     // ---- The pad ----
 
@@ -384,6 +400,7 @@ class StreamViewerActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     companion object {
+        private const val TAG = "StreamViewer"
         private const val EXTRA_HOST = "com.anyconsole.extra.STREAM_HOST"
         private const val EXTRA_PORT = "com.anyconsole.extra.STREAM_PORT"
         private const val CONNECT_TIMEOUT_MS = 8_000

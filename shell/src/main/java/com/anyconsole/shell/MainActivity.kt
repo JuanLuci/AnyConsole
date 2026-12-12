@@ -1,5 +1,6 @@
 package com.anyconsole.shell
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
@@ -15,6 +16,7 @@ import com.anyconsole.shell.ui.library.Shortcuts
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.anyconsole.shell.settings.AppLanguage
 import com.anyconsole.shell.ui.AppRoot
 import com.anyconsole.shell.ui.theme.AnyConsoleTheme
 import com.anyconsole.shell.ui.theme.ThemeStore
@@ -23,6 +25,11 @@ class MainActivity : ComponentActivity() {
 
     /** Game from a home screen shortcut, waiting for the cores to open. */
     private var launchGame by mutableStateOf<String?>(null)
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase)
+        AppLanguage.attach(this, newBase)
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

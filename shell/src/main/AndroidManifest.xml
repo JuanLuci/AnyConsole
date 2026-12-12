@@ -32,11 +32,11 @@
             </intent-filter>
         </activity>
 
-        <!-- configChanges: rotating the screen or connecting a controller must not
-             recreate the activity, or the game would reload from scratch. -->
+        <!-- configChanges: rotating the screen, connecting a controller or changing the
+             app's language must not recreate the activity, or the game would reload from scratch. -->
         <activity
             android:name=".GameActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|locale|layoutDirection"
             android:exported="false"
             android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.AnyConsole.Game" />
@@ -44,7 +44,7 @@
         <!-- Streaming mode, guest side: watches another device's game and sends its pad back. -->
         <activity
             android:name=".netplay.stream.StreamViewerActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|locale|layoutDirection"
             android:exported="false"
             android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.AnyConsole.Game" />

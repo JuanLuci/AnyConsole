@@ -1,5 +1,7 @@
 package com.anyconsole.shell.netplay
 
+import android.util.Log
+import com.anyconsole.shell.errors.Failure
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
@@ -41,7 +43,7 @@ sealed interface NetState {
 
     /** This core can't play online (no rollback in it, or it can't save states). */
     data object Unsupported : NetState
-    data class Failed(val message: String) : NetState
+    data class Failed(val failure: Failure) : NetState
 
     /** The other side left or stopped answering. */
     data object Closed : NetState
@@ -158,7 +160,7 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
                 send(NetMessage.Begin(PLAYERS, inputDelay, window, token, state))
                 pump(b)
             } catch (e: Exception) {
-                if (!closed) report(NetState.Failed(e.message ?: e.javaClass.simpleName))
+                if (!closed) report(failed(e))
                 close()
             }
         }
@@ -224,6 +226,11 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
         if (!closed) onState(s)
     }
 
+    private fun failed(e: Exception): NetState {
+        Log.w(TAG, "Online play failed", e)
+        return NetState.Failed(Failure.of(e))
+    }
+
     private fun send(m: NetMessage) {
         val out = output ?: throw IOException("not connected")
         synchronized(out) { NetMessage.write(out, m) }
@@ -238,7 +245,7 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
             } catch (_: SocketTimeoutException) {
                 report(NetState.Closed)
             } catch (e: Exception) {
-                report(NetState.Failed(e.message ?: e.javaClass.simpleName))
+                report(failed(e))
             } finally {
                 close()
             }
@@ -433,6 +440,8 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
     }
 
     companion object {
+        private const val TAG = "NetLink"
+
         const val CONNECT_TIMEOUT_MS = 8_000
 
         /** Nothing heard for this long (pings come every second): the other side is gone. */

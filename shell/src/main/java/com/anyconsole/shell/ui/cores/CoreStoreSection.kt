@@ -17,11 +17,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.anyconsole.shell.R
+import com.anyconsole.shell.errors.text
 import com.anyconsole.shell.library.Consoles
 import com.anyconsole.shell.store.CoreCatalog
 import com.anyconsole.shell.store.CoreWarning
@@ -51,7 +53,7 @@ fun LazyGridScope.coreStoreItems(store: StoreState) {
         }
         is StoreState.Catalog.Failed -> item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(stringResource(R.string.store_failed, cat.message), style = AcTheme.type.body, color = AcTheme.colors.danger)
+                Text(cat.failure.text(LocalContext.current, R.string.store_failed), style = AcTheme.type.body, color = AcTheme.colors.danger)
                 AcButton(stringResource(R.string.store_retry), onClick = { store.refresh() })
             }
         }
@@ -119,7 +121,7 @@ private fun StoreCard(e: CoreCatalog.Entry, store: StoreState) {
                     color = c.textSecondary,
                 )
                 is StoreState.Status.Failed -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(status.message, style = AcTheme.type.caption, color = c.danger, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Text(status.failure.text(LocalContext.current, R.string.store_install_failed), style = AcTheme.type.caption, color = c.danger, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     AcButton(stringResource(R.string.store_retry), onClick = { store.install(e) })
                 }
             }

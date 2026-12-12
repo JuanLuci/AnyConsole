@@ -4,6 +4,7 @@ import android.content.Context
 import com.anyconsole.shell.BuildConfig
 import com.anyconsole.core.pkg.CoreManifest
 import com.anyconsole.core.pkg.CorePackage
+import com.anyconsole.core.pkg.PackageRejected
 import com.anyconsole.shell.CoreInfo
 import java.io.File
 import java.io.IOException
@@ -71,7 +72,7 @@ object CoreStore {
             val m = CorePackage.install(tmp, coresDir(context))
             if (m.id != entry.id) {
                 CorePackage.remove(coresDir(context), m.id)
-                throw IOException("o pacote ${entry.file} é do core ${m.id}, não ${entry.id}")
+                throw PackageRejected(PackageRejected.Reason.DAMAGED, "${entry.file} holds core ${m.id}, not ${entry.id}")
             }
             return m
         } finally {
@@ -102,7 +103,7 @@ object CoreStore {
         val got = digest.digest().joinToString("") { "%02x".format(it) }
         if (got != sha256.lowercase()) {
             out.delete()
-            throw IOException("o arquivo baixado não confere (sha256 $got, esperado $sha256)")
+            throw ChecksumMismatch("sha256 $got, expected $sha256")
         }
     }
 
@@ -111,7 +112,10 @@ object CoreStore {
     }
 
     /** HTTP error response (404: the catalog hasn't been published yet). */
-    class HttpError(val code: Int, url: String) : IOException("HTTP $code em $url")
+    class HttpError(val code: Int, url: String) : IOException("HTTP $code at $url")
+
+    /** The download isn't the file the catalog names (cut short, or changed on the way). */
+    class ChecksumMismatch(detail: String) : IOException(detail)
 
     private class Opened(val input: java.io.InputStream, val length: Long, val close: () -> Unit) : AutoCloseable {
         operator fun component1() = input

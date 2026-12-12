@@ -49,18 +49,20 @@ data class CoreManifest(
         fun parse(text: String): CoreManifest {
             val o = JSONObject(text)
             val format = o.optInt("format", FORMAT)
-            require(format <= FORMAT) { "core.json no formato $format; este app lê até o $FORMAT" }
+            if (format > FORMAT) {
+                throw PackageRejected(PackageRejected.Reason.NEWER_APP, "core.json in format $format; this app reads up to $FORMAT")
+            }
             val id = o.getString("id")
-            require(ID.matches(id)) { "id de core inválido: $id" }
+            require(ID.matches(id)) { "invalid core id: $id" }
             val library = o.getString("library")
-            require(LIBRARY.matches(library)) { "nome de biblioteca inválido: $library" }
+            require(LIBRARY.matches(library)) { "invalid library name: $library" }
             val services = o.getJSONArray("services").let { a ->
                 (0 until a.length()).map { i ->
                     val s = a.getJSONObject(i)
                     Service(s.getString("console"), s.optJSONArray("extensions").strings().map { it.lowercase() })
                 }
             }
-            require(services.isNotEmpty()) { "core $id sem console" }
+            require(services.isNotEmpty()) { "core $id has no console" }
             return CoreManifest(
                 id = id,
                 name = o.optString("name", id),

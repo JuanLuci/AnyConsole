@@ -10,6 +10,9 @@ import com.anyconsole.core.AppFilesProvider
 import com.anyconsole.shell.CoreInfo
 import com.anyconsole.shell.CoreRegistry
 import com.anyconsole.shell.R
+import com.anyconsole.shell.errors.Failure
+import com.anyconsole.shell.errors.text
+import com.anyconsole.shell.settings.AppLanguage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -43,6 +46,9 @@ import java.io.InputStream
 class Importer private constructor(context: Context) {
 
     private val app = context.applicationContext
+
+    /** For messages: the application's context in the language chosen in the app. */
+    private val strings get() = AppLanguage.localized(app)
     private val library = GameLibrary.get(app)
     private val drivers = GpuDriverVault.get(app)
     private val watched = WatchedFolders.get(app)
@@ -115,7 +121,7 @@ class Importer private constructor(context: Context) {
                 // Watched from now on: games copied there later are found by [rescan].
                 if (kept) watched.add(tree.toString(), DocumentTree.name(app.contentResolver, tree) ?: fallbackName(tree))
                 Staging.clearLeftovers(File(app.filesDir, "games"))
-                emit(Event.Message(app.getString(R.string.toast_folder_scanning)))
+                emit(Event.Message(strings.getString(R.string.toast_folder_scanning)))
                 val batch = Batch(ask = false)
                 runStep { addFolder(tree, CoreRegistry.query(app), batch) }
                 finish(batch, folder = true)
@@ -158,9 +164,9 @@ class Importer private constructor(context: Context) {
                 watched.setChecked(batch.seen, batch.learned)
                 val new = batch.added.filter { it.id !in batch.existing }
                 when {
-                    new.isEmpty() -> if (announceNothing) emit(Event.Message(app.getString(R.string.folders_nothing_new)))
-                    new.size == 1 -> emit(Event.Message(app.getString(R.string.toast_added, new.single().title)))
-                    else -> emit(Event.Message(app.getString(R.string.toast_folder_added, new.size)))
+                    new.isEmpty() -> if (announceNothing) emit(Event.Message(strings.getString(R.string.folders_nothing_new)))
+                    new.size == 1 -> emit(Event.Message(strings.getString(R.string.toast_added, new.single().title)))
+                    else -> emit(Event.Message(strings.getString(R.string.toast_folder_added, new.size)))
                 }
             }
         }
@@ -186,7 +192,7 @@ class Importer private constructor(context: Context) {
         val groups = GameFiles.group(plain, { names.getValue(it) }, { library.readSheet(it) })
         for (g in groups) {
             val name = names.getValue(g.main)
-            if (g.missing.isNotEmpty()) batch.notes += app.getString(R.string.toast_missing_files, name, g.missing.joinToString(", "))
+            if (g.missing.isNotEmpty()) batch.notes += strings.getString(R.string.toast_missing_files, name, g.missing.joinToString(", "))
             addGame(g.main, name, g.extras, cores, batch)
         }
     }
@@ -272,9 +278,9 @@ class Importer private constructor(context: Context) {
             .onFailure { Log.w(TAG, "GPU driver $name", it) }
             .getOrNull()
         batch.notes += when {
-            entry == null -> app.getString(R.string.gpu_not_driver, name)
-            entry.missing.isNotEmpty() -> app.getString(R.string.gpu_cannot_load, entry.name, entry.missing.joinToString())
-            else -> app.getString(R.string.gpu_added, entry.name)
+            entry == null -> strings.getString(R.string.gpu_not_driver, name)
+            entry.missing.isNotEmpty() -> strings.getString(R.string.gpu_cannot_load, entry.name, entry.missing.joinToString())
+            else -> strings.getString(R.string.gpu_added, entry.name)
         }
     }
 
@@ -311,7 +317,7 @@ class Importer private constructor(context: Context) {
             }
         } catch (e: Archives.Unreadable) {
             Log.w(TAG, "Archive $name", e)
-            batch.notes += app.getString(unreadableText(e.reason), name)
+            batch.notes += strings.getString(unreadableText(e.reason), name)
         }
     }
 
@@ -328,7 +334,7 @@ class Importer private constructor(context: Context) {
         val games = items.filter { opens(it.name, cores) || CoreMatch.extensionOf(it.name) in GameFiles.SHEETS }.toSet()
         val bios = items.filter { Bios.isCandidate(it.name, it.size) }.toSet()
         if (games.isEmpty() && bios.isEmpty()) {
-            batch.notes += app.getString(R.string.import_nothing_in_archive, archiveName)
+            batch.notes += strings.getString(R.string.import_nothing_in_archive, archiveName)
             return
         }
         val gameBytes = games.sumOf { it.size.coerceAtLeast(0) }
@@ -338,7 +344,7 @@ class Importer private constructor(context: Context) {
             gamesDir.mkdirs()
             val free = gamesDir.usableSpace
             if (gameBytes > free) {
-                batch.notes += app.getString(R.string.import_no_space, archiveName, sizeText(gameBytes), sizeText(free))
+                batch.notes += strings.getString(R.string.import_no_space, archiveName, sizeText(gameBytes), sizeText(free))
                 return
             }
         }
@@ -389,7 +395,7 @@ class Importer private constructor(context: Context) {
         val byFile = placed.associateWith { providerUri(it) }
         val groups = GameFiles.group(placed, { it.name }, { f -> runCatching { f.readText() }.getOrNull() })
         for (g in groups) {
-            if (g.missing.isNotEmpty()) batch.notes += app.getString(R.string.toast_missing_files, g.main.name, g.missing.joinToString(", "))
+            if (g.missing.isNotEmpty()) batch.notes += strings.getString(R.string.toast_missing_files, g.main.name, g.missing.joinToString(", "))
             // A loose sheet that lists nothing from the archive isn't a game.
             if (CoreMatch.extensionOf(g.main.name) in GameFiles.SHEETS && g.extras.isEmpty() && !opens(g.main.name, cores)) continue
             addGame(byFile.getValue(g.main), g.main.name, g.extras.map { byFile.getValue(it) }, cores, batch)
@@ -409,14 +415,14 @@ class Importer private constructor(context: Context) {
         runCatching { vault.keep(match, bytes) }.onFailure { Log.w(TAG, "Não guardou a BIOS ${match.path}", it) }
         val targets = CoreRegistry.query(app).filter { it.console in match.consoles }
         if (targets.isEmpty()) {
-            batch.notes += app.getString(R.string.import_bios_no_core, match.console)
+            batch.notes += strings.getString(R.string.import_bios_no_core, match.console)
             return true
         }
         val done = vault.install(match.path, bytes, targets)
         batch.notes += if (done.isEmpty()) {
-            app.getString(R.string.import_bios_failed, match.console)
+            strings.getString(R.string.import_bios_failed, match.console)
         } else {
-            app.getString(R.string.import_bios_installed, match.console, done.distinct().joinToString(", "))
+            strings.getString(R.string.import_bios_installed, match.console, done.distinct().joinToString(", "))
         }
         return true
     }
@@ -439,7 +445,7 @@ class Importer private constructor(context: Context) {
         val candidates = CoreMatch.candidates(name, cores, library.sniffConsole(uri, name, extras))
         when {
             candidates.isEmpty() -> if (batch.ask) {
-                batch.notes += if (ext.isEmpty()) app.getString(R.string.toast_no_core_for_file) else app.getString(R.string.toast_no_core_for_ext, ext)
+                batch.notes += if (ext.isEmpty()) strings.getString(R.string.toast_no_core_for_file) else strings.getString(R.string.toast_no_core_for_ext, ext)
             }
             candidates.size == 1 || !batch.ask -> {
                 if (library.games.value.any { it.id == uri.toString() }) batch.existing += uri.toString()
@@ -460,13 +466,13 @@ class Importer private constructor(context: Context) {
         batch.added.lastOrNull()?.let { emit(Event.Added(it)) }
         when {
             batch.added.isEmpty() -> if (folder && batch.notes.isEmpty() && batch.choose.isEmpty()) {
-                emit(Event.Message(app.getString(R.string.toast_folder_empty)))
+                emit(Event.Message(strings.getString(R.string.toast_folder_empty)))
             }
             new.isEmpty() -> emit(
-                Event.Message(if (folder) app.getString(R.string.toast_folder_nothing_new) else app.getString(R.string.toast_added, batch.added.last().title)),
+                Event.Message(if (folder) strings.getString(R.string.toast_folder_nothing_new) else strings.getString(R.string.toast_added, batch.added.last().title)),
             )
-            new.size == 1 -> emit(Event.Message(app.getString(R.string.toast_added, new.single().title)))
-            else -> emit(Event.Message(app.getString(R.string.toast_folder_added, new.size)))
+            new.size == 1 -> emit(Event.Message(strings.getString(R.string.toast_added, new.single().title)))
+            else -> emit(Event.Message(strings.getString(R.string.toast_folder_added, new.size)))
         }
         batch.choose.forEach { emit(it) }
     }
@@ -477,7 +483,7 @@ class Importer private constructor(context: Context) {
             block()
         } catch (e: Exception) {
             Log.w(TAG, "Adicionar falhou", e)
-            emit(Event.Message(app.getString(R.string.import_failed, e.message ?: e.javaClass.simpleName)))
+            emit(Event.Message(Failure.of(e).text(strings, R.string.import_failed)))
         }
     }
 

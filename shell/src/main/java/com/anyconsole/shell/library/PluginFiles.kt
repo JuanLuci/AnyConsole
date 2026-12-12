@@ -53,7 +53,7 @@ object PluginFiles {
                 var found = false
                 while (c.moveToNext()) if (c.getString(1) == part && c.getInt(2) == 1) found = true
                 found
-            } ?: throw FileNotFoundException("o core $pkg não respondeu")
+            } ?: throw FileNotFoundException("core $pkg did not answer")
             dir = if (exists) {
                 "$dir/$part"
             } else {
@@ -62,12 +62,12 @@ object PluginFiles {
                     putBoolean(CoreFilesBridge.EXTRA_DIR, true)
                 }
                 resolver.call(Uri.parse("content://${CoreFilesBridge.authority(pkg)}"), CoreFilesBridge.CREATE, dir, extras)
-                    ?.getString(CoreFilesBridge.EXTRA_ID) ?: throw FileNotFoundException("não deu pra criar $part")
+                    ?.getString(CoreFilesBridge.EXTRA_ID) ?: throw FileNotFoundException("could not create $part")
             }
         }
         val file = "$dir/${path.substringAfterLast('/')}"
         // "wt": the bridge's ParcelFileDescriptor creates the file and truncates what was there.
         resolver.openOutputStream(uri(pkg, file), "wt")?.use { it.write(bytes) }
-            ?: throw FileNotFoundException("não deu pra gravar $file")
+            ?: throw FileNotFoundException("could not write $file")
     }
 }

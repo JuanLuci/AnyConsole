@@ -95,6 +95,9 @@ import com.anyconsole.shell.profile.ProfileCores
 import com.anyconsole.shell.profile.ProfileResolver
 import com.anyconsole.shell.profile.readDeviceInfo
 import com.anyconsole.shell.profile.readProfileRules
+import com.anyconsole.shell.errors.Failure
+import com.anyconsole.shell.errors.text
+import com.anyconsole.shell.settings.AppLanguage
 import com.anyconsole.shell.settings.AppSettings
 import com.anyconsole.shell.settings.GameOverrides
 import com.anyconsole.shell.settings.GameView
@@ -550,6 +553,11 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     }
 
     private val deathRecipient = IBinder.DeathRecipient { runOnUiThread { fail(getString(R.string.core_crashed)) } }
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase)
+        AppLanguage.attach(this, newBase)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -1505,7 +1513,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                     getString(R.string.menu_state_failed)
                 }
             } catch (e: IOException) {
-                e.message ?: getString(R.string.menu_state_failed)
+                Log.w(TAG, "Saving state $slot failed", e)
+                Failure.of(e).text(this@GameActivity, R.string.menu_state_save_failed)
             }
             runOnUiThread {
                 if (result != null) {
@@ -1880,7 +1889,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 // The core refused the game (missing BIOS, no space, format...):
                 // the exception crosses binder with the reason.
                 Log.w(TAG, "Core não abriu $rom", e)
-                runOnUiThread { failWithDialog(e.message ?: getString(R.string.error_rom)) }
+                runOnUiThread { failWithDialog(Failure.fromCore(e.message).text(this@GameActivity)) }
             } finally {
                 inputFd?.close()
             }

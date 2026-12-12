@@ -7,5 +7,12 @@
     <string name="error_rom">Could not open the game file.</string>
     <string name="core_crashed">The core stopped unexpectedly.</string>
     <string name="error_load_title">Could not open the game</string>
+    <string name="error_core_refused">The core could not open this game.</string>
+    <string name="error_no_connection">no connection. Check the network and try again.</string>
+    <string name="error_checksum">the download doesn\'t match the file it should be. Try again.</string>
+    <string name="error_no_space">not enough free space on this device.</string>
+    <string name="error_damaged">the package or archive is damaged or incomplete.</string>
+    <string name="error_newer_app">it was made for a newer version of AnyConsole. Update the app.</string>
+    <string name="error_other">something went wrong.</string>
     <string name="files_summary">Games in games; BIOS and saves of each core in Core apps</string>
 </resources>

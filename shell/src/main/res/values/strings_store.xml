@@ -5,6 +5,7 @@
     <string name="store_subtitle">Cores from AnyConsole\'s releases. They run inside the app, no extra install.</string>
     <string name="store_loading">Loading the list…</string>
     <string name="store_failed">Couldn\'t load the list: %1$s</string>
+    <string name="store_install_failed">Couldn\'t install: %1$s</string>
     <string name="store_retry">Try again</string>
     <string name="store_install">Install</string>
     <string name="store_update">Update</string>

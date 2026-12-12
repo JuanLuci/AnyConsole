@@ -6,6 +6,8 @@
     <string name="settings_subtitle">Imagem, som, controles e o que cada jogo muda.</string>
     <string name="settings_appearance">Aparência</string>
     <string name="settings_theme">Tema</string>
+    <string name="settings_language">Idioma</string>
+    <string name="settings_language_system">Igual ao celular</string>
     <string name="settings_open">Abrir</string>
     <string name="settings_autosave">Continuar de onde parou</string>
     <string name="settings_runahead_hint">Voltar no tempo guarda os últimos segundos do jogo pra você voltar segurando o botão dele. O run-ahead tira o atraso do controle rodando frames à frente: 1 frame basta na maioria dos jogos; cada frame custa mais um frame emulado, então deixe desligado nos consoles pesados.</string>

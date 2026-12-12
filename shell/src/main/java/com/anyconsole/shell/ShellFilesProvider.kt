@@ -14,6 +14,7 @@ import android.provider.DocumentsContract.Document
 import com.anyconsole.core.AppFilesProvider
 import com.anyconsole.core.CoreFilesBridge
 import com.anyconsole.core.ICore
+import com.anyconsole.shell.settings.AppLanguage
 import java.io.File
 import java.io.FileNotFoundException
 
@@ -30,7 +31,7 @@ import java.io.FileNotFoundException
 class ShellFilesProvider : AppFilesProvider() {
     override val folders = listOf("games")
 
-    override fun summary(context: Context): String = context.getString(R.string.files_summary)
+    override fun summary(context: Context): String = AppLanguage.localized(context).getString(R.string.files_summary)
 
     // With both builds installed, the picker would show two "AnyConsole".
     override fun title(context: Context): String =

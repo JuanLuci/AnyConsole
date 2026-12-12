@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.NumberFormat
+import java.util.Locale
 
 /** On-screen controller preferences, apply to all games. */
 class TouchSettings(private val prefs: SharedPreferences) {
@@ -212,7 +214,14 @@ data class AimPrefs(
         }
 
         /** "×1,5", "15%". */
-        fun sensitivityLabel(v: Float) = "×" + (if (v == v.toInt().toFloat()) v.toInt().toString() else v.toString().replace('.', ','))
+        /** "×1.5" in English, "×1,5" in Portuguese: the decimal mark follows [locale], the app's language. */
+        fun sensitivityLabel(v: Float, locale: Locale = Locale.getDefault()): String {
+            val number = NumberFormat.getNumberInstance(locale).apply {
+                maximumFractionDigits = 2
+                isGroupingUsed = false
+            }
+            return "×" + number.format(v.toDouble())
+        }
         fun percentLabel(v: Float) = "${kotlin.math.round(v * 100).toInt()}%"
     }
 }
