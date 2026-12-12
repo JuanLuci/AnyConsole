@@ -205,4 +205,28 @@ class FolderWatchTest {
         assertEquals(checked, FolderWatch.decodeChecked(FolderWatch.encodeChecked(checked)))
         assertEquals(emptyMap<String, FolderWatch.Checked>(), FolderWatch.decodeChecked("[]"))
     }
+
+    @Test
+    fun aBinRememberedByOtherRulesIsReadAgain() {
+        val checked = mapOf("bios" to FolderWatch.Checked(512 * kb, bios = true), "Mystery.bin" to FolderWatch.Checked(3072 * kb, bios = false))
+        val raw = FolderWatch.encodeChecked(checked, version = 1)
+        assertEquals(checked, FolderWatch.decodeChecked(raw, version = 1))
+        // The rules changed: the .bin that named no console is forgotten, the BIOS stays.
+        val later = FolderWatch.decodeChecked(raw, version = 2)
+        assertEquals(mapOf("bios" to FolderWatch.Checked(512 * kb, bios = true)), later)
+        val reads = Reads()
+        scan(listOf(entry("Mystery.bin", 3072 * kb)), emptySet(), later, reads, sheets = emptyMap())
+        assertEquals(listOf("Mystery.bin"), reads.console)
+    }
+
+    @Test
+    fun theMemoryFromBeforeTheVersionKeepsOnlyBios() {
+        // Written before the rules had a version: the files alone.
+        val old = """{"content://a/document/bios":{"size":524288,"bios":true},"content://a/document/sonic.bin":{"size":524288}}"""
+        assertEquals(
+            mapOf("content://a/document/bios" to FolderWatch.Checked(512 * kb, bios = true)),
+            FolderWatch.decodeChecked(old),
+        )
+        assertEquals(1, FolderWatch.decodeChecked(FolderWatch.encodeChecked(FolderWatch.decodeChecked(old))).size)
+    }
 }

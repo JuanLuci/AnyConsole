@@ -96,11 +96,16 @@ pub const CORES: &[CoreSpec] = &[
     CoreSpec {
         file: "gearsystem_libretro",
         name: "Gearsystem",
-        exts: &[("sms", "sms"), ("gg", "gg"), ("sg", "sms")],
+        exts: &[("sms", "sms"), ("gg", "gg"), ("sg", "sms"), ("bin", "sms"), ("bin", "gg")],
         options: NONE,
     },
     CoreSpec { file: "stella_libretro", name: "Stella", exts: &[("a26", "a2600")], options: NONE },
-    CoreSpec { file: "blastem_libretro", name: "BlastEm", exts: &[("md", "md"), ("gen", "md"), ("smd", "md")], options: NONE },
+    CoreSpec {
+        file: "blastem_libretro",
+        name: "BlastEm",
+        exts: &[("md", "md"), ("gen", "md"), ("smd", "md"), ("bin", "md")],
+        options: NONE,
+    },
     CoreSpec { file: "sameboy_libretro", name: "SameBoy", exts: &[("gb", "gb"), ("gbc", "gbc")], options: NONE },
     CoreSpec {
         file: "nestopia_libretro",
@@ -361,7 +366,9 @@ fn nintendo_disc(read: &mut impl FnMut(u64, usize) -> Option<Vec<u8>>, at: u64) 
 ///   its sector 32) at the start of an XISO or after the video partition of
 ///   a full dump; default.xbe in its root is Xbox, default.xex Xbox 360;
 /// - PS3 `.iso`: "PlayStation3" in sector 1, or PS3_DISC.SFB at the root;
-/// - `.pkg`: the header's type, 1 on PS3 and 2 on PSP/Vita.
+/// - `.pkg`: the header's type, 1 on PS3 and 2 on PSP/Vita;
+/// - `.bin`: a Mega Drive or Master System/Game Gear cartridge by its header
+///   (see [`sega_cartridge`]).
 ///
 /// Windows only (shadPS4, the external emulator):
 /// - `.bin` (EBOOT.BIN): "SCE\0" is a PS3 SELF; ELF x86-64, or the signed
@@ -433,14 +440,15 @@ pub fn sniff_with(ext: &str, mut read: impl FnMut(u64, usize) -> Option<Vec<u8>>
         }
         "zip" => zip_console(&mut read),
         "bin" => {
-            let h = read(0, 0x14)?;
-            if h.starts_with(b"SCE\0") {
-                Some("ps3")
-            } else if h.starts_with(&[0x4F, 0x15, 0x3D, 0x1D]) || (h.starts_with(b"\x7fELF") && h[0x12..0x14] == [0x3E, 0]) {
-                Some("ps4")
-            } else {
-                None
+            if let Some(h) = read(0, 0x14) {
+                if h.starts_with(b"SCE\0") {
+                    return Some("ps3");
+                }
+                if h.starts_with(&[0x4F, 0x15, 0x3D, 0x1D]) || (h.starts_with(b"\x7fELF") && h[0x12..0x14] == [0x3E, 0]) {
+                    return Some("ps4");
+                }
             }
+            sega_cartridge(&mut read)
         }
         "pkg" => {
             let h = read(0, 8)?;
@@ -466,6 +474,64 @@ pub fn sniff_with(ext: &str, mut read: impl FnMut(u64, usize) -> Option<Vec<u8>>
         }
         _ => None,
     }
+}
+
+/// System names at 0x100 of a Mega Drive ROM header (first 15 characters).
+const MEGA_DRIVE_NAMES: &[&[u8]] = &[b"SEGA MEGA DRIVE", b"SEGA GENESIS", b"SEGA_MEGA_DRIVE", b" SEGA MEGA DRIV"];
+
+/// Where a Master System/Game Gear BIOS looks for "TMR SEGA".
+const TMR_SEGA_OFFSETS: [u64; 3] = [0x7FF0, 0x3FF0, 0x1FF0];
+
+/// A Sega cartridge dumped as `.bin`, the same as Android's
+/// `CoreMatch.segaCartridge`. Other consoles' `.bin` files (an Atari 2600
+/// dump, a disc track) have no header to go by: `None`.
+///
+/// Mega Drive: the ROM header at 0x100 starts with the system name, as Sega
+/// Retro's "ROM header" page describes. Besides "SEGA MEGA DRIVE" and "SEGA
+/// GENESIS", "SEGA_MEGA_DRIVE" and " SEGA MEGA DRIVE" (one byte late) show up
+/// in released games: both are in GNOME Games' list of system names and in
+/// file(1)'s magic ("SEGA" at 0x101). Only the first 15 characters count, as
+/// GNOME Games does: the 16th is sometimes junk. Not a Mega Drive game, though
+/// it starts with "SEGA":
+/// - a 32X game: "SEGA 32X" there, or the 32X's "MARS CHECK MODE" at 0x3C0
+///   (file(1)'s magic);
+/// - a boot ROM, such as the Mega CD BIOS, which has a Mega Drive header too:
+///   "BR" as the software type at 0x180 (file(1)'s magic: "Sega Mega CD Boot
+///   ROM image"), or "BOOT ROM" in one of the titles (0x120 and 0x150).
+///
+/// Master System and Game Gear: "TMR SEGA" at 0x7FF0, 0x3FF0 or 0x1FF0, where
+/// the console's BIOS looks for it, and the region code in the high 4 bits of
+/// the header's last byte: 3 and 4 are Master System, 5 to 7 Game Gear (SMS
+/// Power's "ROM header" page).
+fn sega_cartridge(read: &mut impl FnMut(u64, usize) -> Option<Vec<u8>>) -> Option<&'static str> {
+    if let Some(h) = read(0x100, 0x100) {
+        if h.starts_with(b"SEGA") || h.starts_with(b" SEGA") {
+            let system = &h[..15];
+            if !MEGA_DRIVE_NAMES.iter().any(|n| system.starts_with(n)) {
+                return None;
+            }
+            if read(0x3C0, 15).is_some_and(|m| m == b"MARS CHECK MODE") {
+                return None;
+            }
+            let titles = h[0x20..0x80].to_ascii_uppercase();
+            if &h[0x80..0x82] == b"BR" || titles.windows(8).any(|w| w == b"BOOT ROM") {
+                return None;
+            }
+            return Some("md");
+        }
+    }
+    for at in TMR_SEGA_OFFSETS {
+        let Some(t) = read(at, 16) else { continue };
+        if &t[..8] != b"TMR SEGA" {
+            continue;
+        }
+        return match t[15] >> 4 {
+            3 | 4 => Some("sms"),
+            5..=7 => Some("gg"),
+            _ => None,
+        };
+    }
+    None
 }
 
 /// Xbox or Xbox 360 by the XDVDFS volume: at 0 (XISO), or after the video
@@ -552,9 +618,16 @@ fn zip_console(read: &mut impl FnMut(u64, usize) -> Option<Vec<u8>>) -> Option<&
     None
 }
 
+/// Extensions a core opens only when the content names its console: a
+/// `.bin` with no Sega header is not a Mega Drive or Master System game.
+const BY_CONTENT: &[(&str, &str)] = &[("bin", "md"), ("bin", "sms"), ("bin", "gg")];
+
 /// Whether the core opens `path`, and with which console.
 fn opens(spec: &CoreSpec, ext: &str, sniffed: Option<&str>) -> Option<&'static str> {
-    spec.exts.iter().find(|(e, c)| *e == ext && sniffed.is_none_or(|s| s == *c)).map(|(_, c)| *c)
+    spec.exts
+        .iter()
+        .find(|&&(e, c)| e == ext && sniffed.map_or(!BY_CONTENT.contains(&(e, c)), |s| s == c))
+        .map(|(_, c)| *c)
 }
 
 /// Core and console to open `path`, among the installed ones.
@@ -782,6 +855,71 @@ mod tests {
         std::fs::write(dir.join("ps1.cue"), "FILE ps1.bin BINARY\n").unwrap();
         assert_eq!(sniff(&dir.join("jogo.cue")), Some("saturn"));
         assert_eq!(sniff(&dir.join("ps1.cue")), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A Mega Drive cartridge: `system` at 0x100, `title` at 0x120 and 0x150, `kind` at 0x180.
+    fn mega_drive(system: &[u8], title: &[u8], kind: &[u8]) -> Vec<u8> {
+        let mut d = vec![0u8; 0x400];
+        d[0x100..0x100 + system.len()].copy_from_slice(system);
+        d[0x120..0x120 + title.len()].copy_from_slice(title);
+        d[0x150..0x150 + title.len()].copy_from_slice(title);
+        d[0x180..0x180 + kind.len()].copy_from_slice(kind);
+        d
+    }
+
+    /// A Master System/Game Gear cartridge: "TMR SEGA" at `at`, `region` in the last byte's high 4 bits.
+    fn tmr_sega(region: u8, at: usize, size: usize) -> Vec<u8> {
+        let mut d = vec![0u8; size];
+        d[at..at + 8].copy_from_slice(b"TMR SEGA");
+        d[at + 15] = (region << 4) | 0x0C;
+        d
+    }
+
+    #[test]
+    fn sega_bins_go_by_header() {
+        for system in [&b"SEGA MEGA DRIVE "[..], b"SEGA GENESIS    ", b"SEGA_MEGA_DRIVE ", b" SEGA MEGA DRIVE"] {
+            assert_eq!(sniff_with("bin", mem(mega_drive(system, b"SONIC", b"GM"))), Some("md"), "{system:?}");
+        }
+        assert_eq!(sniff_with("bin", mem(mega_drive(b"SEGA PICO       ", b"PICO", b"GM"))), None);
+        // Boot ROMs: the Mega CD BIOS has a Mega Drive header too.
+        assert_eq!(sniff_with("bin", mem(mega_drive(b"SEGA GENESIS    ", b"BOOT ROM VERSION 1.10", b"BR"))), None);
+        assert_eq!(sniff_with("bin", mem(mega_drive(b"SEGA MEGA DRIVE ", b"CD2 BIOS", b"BR"))), None);
+        assert_eq!(sniff_with("bin", mem(mega_drive(b"SEGA MEGA DRIVE ", b"CD2 Boot Rom", b"  "))), None);
+        // 32X games.
+        assert_eq!(sniff_with("bin", mem(mega_drive(b"SEGA 32X        ", b"KNUCKLES", b"GM"))), None);
+        let mut mars = mega_drive(b"SEGA GENESIS    ", b"DOOM", b"GM");
+        mars[0x3C0..0x3CF].copy_from_slice(b"MARS CHECK MODE");
+        assert_eq!(sniff_with("bin", mem(mars)), None);
+
+        assert_eq!(sniff_with("bin", mem(tmr_sega(4, 0x7FF0, 0x8000))), Some("sms"));
+        assert_eq!(sniff_with("bin", mem(tmr_sega(3, 0x1FF0, 0x2000))), Some("sms"));
+        assert_eq!(sniff_with("bin", mem(tmr_sega(6, 0x7FF0, 0x8000))), Some("gg"));
+        assert_eq!(sniff_with("bin", mem(tmr_sega(7, 0x3FF0, 0x4000))), Some("gg"));
+        assert_eq!(sniff_with("bin", mem(tmr_sega(0, 0x7FF0, 0x8000))), None);
+
+        // No header (an Atari 2600 dump), or too short for one.
+        assert_eq!(sniff_with("bin", mem(vec![0x4C; 4096])), None);
+        assert_eq!(sniff_with("bin", mem(mega_drive(b"SEGA MEGA DRIVE ", b"SONIC", b"GM")[..0x180].to_vec())), None);
+        assert_eq!(sniff_with("bin", mem(tmr_sega(4, 0x7FF0, 0x8000)[..0x7FF8].to_vec())), None);
+        assert_eq!(sniff_with("bin", mem(Vec::new())), None);
+    }
+
+    #[test]
+    fn a_bin_goes_to_the_mega_drive_core_only_by_content() {
+        let dir = std::env::temp_dir().join(format!("anyconsole-sega-bin-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("blastem_libretro.dll"), b"").unwrap();
+        std::fs::write(dir.join("gearsystem_libretro.dll"), b"").unwrap();
+        let cores = scan(std::slice::from_ref(&dir), &[]);
+        let (sonic, alex, pitfall) = (dir.join("Sonic.bin"), dir.join("Alex Kidd.bin"), dir.join("pitfall.bin"));
+        std::fs::write(&sonic, mega_drive(b"SEGA GENESIS    ", b"SONIC", b"GM")).unwrap();
+        std::fs::write(&alex, tmr_sega(4, 0x7FF0, 0x8000)).unwrap();
+        std::fs::write(&pitfall, [0u8; 4096]).unwrap();
+        assert_eq!(match_core(&cores, &sonic).map(|(c, k)| (c.name, k)), Some(("BlastEm", "md")));
+        assert_eq!(match_core(&cores, &alex).map(|(c, k)| (c.name, k)), Some(("Gearsystem", "sms")));
+        assert!(match_core(&cores, &pitfall).is_none());
+        assert_eq!(candidates(&cores, &sonic).len(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
