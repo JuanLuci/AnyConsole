@@ -157,4 +157,8 @@
     <string name="import_bios_no_core">%1$s BIOS kept: it goes to its core when you install one.</string>
     <string name="import_bios_failed">Could not install the %1$s BIOS.</string>
     <string name="import_failed">Could not add: %1$s</string>
+    <string name="import_archive_encrypted">%1$s is password-protected, and AnyConsole cannot open protected archives. Extract it first, or use .zip or .7z.</string>
+    <string name="import_archive_multi_volume">%1$s is one part of a split archive. Extract it first, or use .zip or .7z.</string>
+    <string name="import_archive_unsupported">AnyConsole cannot open this kind of archive (%1$s). Extract it first, or use .zip or .7z.</string>
+    <string name="import_archive_damaged">%1$s is damaged or incomplete.</string>
 </resources>

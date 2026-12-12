@@ -155,4 +155,8 @@
     <string name="import_bios_no_core">BIOS de %1$s guardada: vai pro core dele quando você instalar um.</string>
     <string name="import_bios_failed">Não deu pra instalar a BIOS do %1$s.</string>
     <string name="import_failed">Não deu pra adicionar: %1$s</string>
+    <string name="import_archive_encrypted">%1$s tem senha, e o AnyConsole não abre arquivos com senha. Extraia antes, ou use .zip ou .7z.</string>
+    <string name="import_archive_multi_volume">%1$s é só uma parte de um arquivo dividido. Extraia antes, ou use .zip ou .7z.</string>
+    <string name="import_archive_unsupported">O AnyConsole não abre esse tipo de arquivo compactado (%1$s). Extraia antes, ou use .zip ou .7z.</string>
+    <string name="import_archive_damaged">%1$s está corrompido ou incompleto.</string>
 </resources>
