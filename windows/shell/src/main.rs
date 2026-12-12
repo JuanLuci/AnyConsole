@@ -15,6 +15,7 @@ mod icons;
 mod input;
 mod library;
 mod paths;
+mod pause;
 mod session;
 mod speed;
 #[cfg(test)]
