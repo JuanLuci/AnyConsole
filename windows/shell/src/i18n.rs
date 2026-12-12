@@ -120,6 +120,11 @@ pub struct Strings {
 
     // ---- library ----
     pub row_recent: &'static str,
+    pub row_favorites: &'static str,
+    /// What was searched, trimmed.
+    pub row_results: fn(&str) -> String,
+    pub search_hint: &'static str,
+    pub search_none: &'static str,
     pub no_cores_title: &'static str,
     pub no_cores_body: &'static str,
     pub rescan: &'static str,
@@ -147,6 +152,8 @@ pub struct Strings {
     pub details_added: &'static str,
     pub open_with: &'static str,
     pub remove_from_library: &'static str,
+    pub favorite: &'static str,
+    pub unfavorite: &'static str,
     pub close: &'static str,
 
     // ---- cores ----
@@ -414,6 +421,10 @@ pub static EN: Strings = Strings {
     nav_folder: "Folder",
 
     row_recent: "Recently played",
+    row_favorites: "Favorites",
+    row_results: |q| format!("Results for “{q}”"),
+    search_hint: "Search by name (Ctrl+F)",
+    search_none: "No game found.",
     no_cores_title: "Install your first core",
     no_cores_body: "Each emulator is a separate libretro DLL that runs in its own process. Put one (e.g. mgba_libretro.dll) in the \"cores\" folder next to AnyConsole or in %APPDATA%\\AnyConsole\\cores.",
     rescan: "Check again",
@@ -446,6 +457,8 @@ pub static EN: Strings = Strings {
     details_added: "Added",
     open_with: "Open with",
     remove_from_library: "Remove from library",
+    favorite: "Favorite",
+    unfavorite: "Unfavorite",
     close: "Close",
 
     cores_title: "Cores",
@@ -627,6 +640,10 @@ pub static PT: Strings = Strings {
     nav_folder: "Pasta",
 
     row_recent: "Jogados recentemente",
+    row_favorites: "Favoritos",
+    row_results: |q| format!("Resultados pra “{q}”"),
+    search_hint: "Busque pelo nome (Ctrl+F)",
+    search_none: "Nenhum jogo encontrado.",
     no_cores_title: "Instale seu primeiro core",
     no_cores_body: "Cada emulador é uma DLL libretro à parte, que roda no próprio processo. Coloque uma (ex.: mgba_libretro.dll) na pasta \"cores\" ao lado do AnyConsole ou em %APPDATA%\\AnyConsole\\cores.",
     rescan: "Procurar de novo",
@@ -656,6 +673,8 @@ pub static PT: Strings = Strings {
     details_added: "Adicionado",
     open_with: "Abrir com",
     remove_from_library: "Remover da biblioteca",
+    favorite: "Favoritar",
+    unfavorite: "Tirar dos favoritos",
     close: "Fechar",
 
     cores_title: "Cores",
@@ -881,6 +900,8 @@ mod tests {
         assert_eq!((EN.theme_default_name)(2), "My palette 2");
         assert_eq!((PT.online_host_hint)(55435), "Hospedar: você é o jogador 1 e o outro aparelho entra neste PC (porta 55435).");
         assert_eq!((EN.external_exit_code)("Dolphin", 3), "Dolphin closed with an error (code 3)");
+        assert_eq!((PT.row_results)("zelda"), "Resultados pra “zelda”");
+        assert_eq!((EN.row_results)("zelda"), "Results for “zelda”");
     }
 
     /// One of each, so a new state has to be added here (the match doesn't build without it).

@@ -14,6 +14,9 @@ const FOLDER: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24
 const REFRESH: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4.2h-4.2"/></svg>"##;
 const EDIT: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 19.5l1-4.2L15.8 5a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.7 18.5z"/></svg>"##;
 const TRASH: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 7h15M9.5 7V5h5v2M6.5 7l1 12.5h9l1-12.5"/></svg>"##;
+const SEARCH: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>"##;
+const STAR: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.6-5.1-2.7-5.1 2.7 1-5.6-4.1-4 5.7-.8z"/></svg>"##;
+const STAR_FILLED: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.6-5.1-2.7-5.1 2.7 1-5.6-4.1-4 5.7-.8z" fill="#fff"/></svg>"##;
 const ILLUSTRATION: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 140" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round"><path d="M28 26h62l10 10v78H28z"/><path d="M42 26v18h34V26M40 66h48"/><circle cx="132" cy="74" r="46"/><circle cx="132" cy="74" r="10"/><rect x="164" y="36" width="56" height="92" rx="10"/><rect x="174" y="48" width="36" height="30" rx="3"/><path d="M180 100h12M186 94v12"/><circle cx="208" cy="98" r="3.5"/></svg>"##;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +32,10 @@ pub enum Icon {
     Refresh,
     Edit,
     Trash,
+    Search,
+    /// Favorite: outline when it isn't one, filled when it is.
+    Star,
+    StarFilled,
     /// Empty state (240×140).
     Illustration,
 }
@@ -46,6 +53,9 @@ pub fn handle(icon: Icon) -> svg::Handle {
         Icon::Refresh => REFRESH,
         Icon::Edit => EDIT,
         Icon::Trash => TRASH,
+        Icon::Search => SEARCH,
+        Icon::Star => STAR,
+        Icon::StarFilled => STAR_FILLED,
         Icon::Illustration => ILLUSTRATION,
     };
     svg::Handle::from_memory(src.as_bytes())

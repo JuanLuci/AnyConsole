@@ -1,11 +1,11 @@
-//! Library: the hero game fixed on top and the rows scrolling below
-//! (the focused one sits at the top, see `App::scroll_to_focus`).
+//! Library: the search field and the hero game fixed on top, and the rows
+//! scrolling below (the focused one sits at the top, see `App::scroll_to_focus`).
 
-use iced::widget::{Space, button, column, container, image, row, scrollable, stack};
+use iced::widget::{Space, button, column, container, image, row, scrollable, stack, text_input};
 use iced::{Alignment, Color, Length, Padding};
 
-use super::{El, Kind, action, alpha, label};
-use crate::app::{self, App, Target};
+use super::{El, Kind, action, alpha, icon, label, ring};
+use crate::app::{self, App, Message, Shelf, Target, text_input_id};
 use crate::catalog;
 use crate::icons::Icon;
 use crate::library::{self, Game};
@@ -54,11 +54,17 @@ pub fn view(app: &App) -> El<'_> {
         None => Space::new().into(),
     };
     let mut rows = column![];
-    for (i, (name, games)) in app.rows().into_iter().enumerate() {
-        let tiles = row(games.into_iter().map(|g| tile(app, g))).spacing(TILE_GAP);
+    let found = app.rows();
+    if found.is_empty() {
+        // Only a search gets here: without one, every game is in its console's row.
+        rows = rows.push(label(t.search_none, size::BODY, MEDIUM, c.text_secondary));
+    }
+    for (i, r) in found.into_iter().enumerate() {
+        let shelf = r.shelf;
+        let tiles = row(r.games.into_iter().map(|g| tile(app, &shelf, g))).spacing(TILE_GAP);
         rows = rows.push(
             column![
-                label(name, size::HEADING, BOLD, c.text),
+                label(r.name, size::HEADING, BOLD, c.text),
                 scrollable(tiles).id(row_id(i)).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new().width(0).scroller_width(0))),
             ]
             .spacing(10)
@@ -70,7 +76,21 @@ pub fn view(app: &App) -> El<'_> {
         .direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(0).scroller_width(0)))
         .height(Length::Fill)
         .width(Length::Fill);
-    column![header, list].spacing(24).padding(Padding { top: 28.0, right: style::MARGIN, bottom: 0.0, left: style::MARGIN }).into()
+    column![search(app), header, list].spacing(24).padding(Padding { top: 28.0, right: style::MARGIN, bottom: 0.0, left: style::MARGIN }).into()
+}
+
+/// Filters the rows by title as you type (see `App::rows`).
+fn search(app: &App) -> El<'_> {
+    let c = app.colors;
+    let field = text_input(app.t.search_hint, &app.query)
+        .id(text_input_id(&Target::Search))
+        .on_input(Message::Query)
+        .font(style::font(MEDIUM))
+        .size(size::BODY)
+        .padding([10, 12])
+        .style(style::text_field(c));
+    let content = row![icon(Icon::Search, 18.0, c.text_muted), field].spacing(10).align_y(Alignment::Center).width(420);
+    ring(app, &Target::Search, style::RADIUS_BUTTON, content)
 }
 
 fn empty_state<'a>(app: &App, title: &'a str, body: String, button: El<'a>) -> El<'a> {
@@ -130,9 +150,9 @@ fn hero<'a>(app: &'a App, g: &'a Game) -> El<'a> {
     row![texts, art].spacing(24).align_y(Alignment::Center).into()
 }
 
-fn tile<'a>(app: &'a App, g: &'a Game) -> El<'a> {
+fn tile<'a>(app: &'a App, shelf: &Shelf, g: &'a Game) -> El<'a> {
     let c = app.colors;
-    let t = Target::Tile(g.path.clone());
+    let t = Target::Tile(shelf.clone(), g.path.clone());
     // Focused: the cursor's tile, or (without keyboard) the hero's.
     let focused = app.focused(&t) || (app.cursor.is_none() && app.selected.as_ref() == Some(&g.path));
     let (w, h) = style::TILE;
