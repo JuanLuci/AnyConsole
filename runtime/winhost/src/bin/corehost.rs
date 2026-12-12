@@ -140,7 +140,7 @@ mod windows_main {
                     quit = cmd == Command::Quit;
                     session::handle(cmd)
                 }
-                Err(e) => format!("err {e}"),
+                Err(e) => protocol::Error::other(e).reply(),
             };
             if writeln!(stdout, "{reply}").and_then(|_| stdout.flush()).is_err() {
                 break; // shell is gone
