@@ -137,12 +137,17 @@ harness and the test ROMs are in [docs/development.md](docs/development.md).
 
 Most retro cores run on a phone. Not checked on a device yet: the 11 newest
 retro cores, save backup restore and RetroAchievements with a real account.
-Known problems: Dolphin crashes in the Adreno driver, and the PS2 cores run at
-30–50 % speed.
+Among the heavy consoles, Dolphin runs Mario Party 8 (Wii) on a Snapdragon
+phone, and for PS2 start with ARMSX2: in the one game compared, it held a
+steadier frame rate than LRPS2.
+
+Online play connects by IP address: the same Wi-Fi, or
+[Tailscale](https://tailscale.com) on both devices to play over the internet.
 
 ## License
 
-AnyConsole is **source-available**, in two parts:
+AnyConsole is **source-available**, in two parts (full texts in
+[LICENSE.md](LICENSE.md)):
 
 - **The app** (`shell`, `windows/shell`) is under
   [PolyForm Shield 1.0.0](https://polyformproject.org/licenses/shield/1.0.0/).
