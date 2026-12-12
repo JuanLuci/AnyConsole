@@ -82,6 +82,25 @@ impl MenuItem {
     }
 }
 
+/// A row of the Games screen. A game can be in more than one (recent,
+/// favorites and its console's), so a tile's target says which row it's in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Shelf {
+    Recent,
+    Favorites,
+    /// Console id.
+    Console(String),
+    /// What the search field found.
+    Results,
+}
+
+/// A row of games as the screen shows it.
+pub struct Row<'a> {
+    pub shelf: Shelf,
+    pub name: String,
+    pub games: Vec<&'a Game>,
+}
+
 /// Everything that can take focus or a click.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -89,9 +108,11 @@ pub enum Target {
     RailAdd,
     RailAddFolder,
     // Library
+    /// The search field above the hero.
+    Search,
     Play,
     Details,
-    Tile(PathBuf),
+    Tile(Shelf, PathBuf),
     AddGame,
     AddFolder,
     // Cores
@@ -125,6 +146,8 @@ pub enum Target {
     NetStop,
     // Dialogs
     DialogCore(&'static str),
+    /// Adds the game to the favorites, or takes it out.
+    DialogFavorite,
     DialogPlay,
     DialogRemove,
     DialogClose,
@@ -247,6 +270,11 @@ pub struct App {
     pub installing: Vec<&'static str>,
     /// What was typed in the online menu's address field.
     pub net_addr: String,
+    /// What was typed in the Games screen's search field. Not blank: the
+    /// screen shows only the results.
+    pub query: String,
+    /// The hero game when the search started, back when it's cleared.
+    search_from: Option<PathBuf>,
 }
 
 #[derive(Clone)]
@@ -268,6 +296,8 @@ pub enum Message {
     EditorHex(String),
     /// Typing in the online menu's address field.
     NetAddr(String),
+    /// Typing in the Games screen's search field.
+    Query(String),
     Hue(f32),
     Saturation(f32),
     Brightness(f32),
@@ -332,6 +362,7 @@ pub fn progress(now: Instant, at: Instant, d: Duration) -> f32 {
 pub fn text_input_id(t: &Target) -> &'static str {
     match t {
         Target::Hex => "editor-hex",
+        Target::Search => "library-search",
         _ => "editor-name",
     }
 }
@@ -389,6 +420,8 @@ impl App {
             next_feed: 0,
             installing: Vec::new(),
             net_addr: String::new(),
+            query: String::new(),
+            search_from: None,
         };
         app.refresh_covers();
         app.selected = app.library.featured().map(|g| g.path.clone());
@@ -446,21 +479,40 @@ impl App {
         self.cores.iter().find(|k| k.file == file).map(|k| k.name).or_else(|| catalog::CORES.iter().find(|s| s.file == file).map(|s| s.name)).unwrap_or(file)
     }
 
-    /// Games in screen order (rows from top to bottom), for navigation.
-    pub fn rows(&self) -> Vec<(String, Vec<&Game>)> {
+    /// Games in screen order (rows from top to bottom), for navigation. While
+    /// searching, only the results (no row at all when nothing was found).
+    pub fn rows(&self) -> Vec<Row<'_>> {
+        let query = self.query.trim();
+        if !query.is_empty() {
+            let games = self.library.search(query);
+            if games.is_empty() {
+                return Vec::new();
+            }
+            return vec![Row { shelf: Shelf::Results, name: (self.t.row_results)(query), games }];
+        }
         let mut rows = Vec::new();
         let recent = self.library.recent(10);
         if !recent.is_empty() {
-            rows.push((self.t.row_recent.to_string(), recent));
+            rows.push(Row { shelf: Shelf::Recent, name: self.t.row_recent.to_string(), games: recent });
+        }
+        let favorites = self.library.favorites();
+        if !favorites.is_empty() {
+            rows.push(Row { shelf: Shelf::Favorites, name: self.t.row_favorites.to_string(), games: favorites });
         }
         for (console, games) in self.library.by_console() {
-            rows.push((self.console_full(&console).to_string(), games));
+            rows.push(Row { name: self.console_full(&console).to_string(), shelf: Shelf::Console(console), games });
         }
         rows
     }
 
-    /// The hero game.
+    /// The hero game. While searching, only one among the results: the
+    /// selected one if it is there, or else the first (none without results).
     pub fn featured(&self) -> Option<&Game> {
+        let query = self.query.trim();
+        if !query.is_empty() {
+            let results = self.library.search(query);
+            return self.selected.as_ref().and_then(|p| results.iter().find(|g| &g.path == p).copied()).or_else(|| results.first().copied());
+        }
         self.selected.as_ref().and_then(|p| self.game(p)).or_else(|| self.library.featured())
     }
 
@@ -491,7 +543,8 @@ impl App {
         if let Some(d) = &self.dialog {
             return match d {
                 Dialog::Details(p) => {
-                    let mut g = Vec::new();
+                    // The favorite button sits next to the title, on top.
+                    let mut g = vec![vec![Target::DialogFavorite]];
                     if let Some(game) = self.game(p) {
                         let cands = catalog::candidates(&self.cores, &game.path);
                         if cands.len() > 1 {
@@ -544,8 +597,11 @@ impl App {
                 if self.library.games.is_empty() {
                     return vec![vec![Target::AddGame, Target::AddFolder]];
                 }
-                let mut g = vec![vec![Target::Play, Target::Details]];
-                g.extend(self.rows().into_iter().map(|(_, games)| games.into_iter().map(|g| Target::Tile(g.path.clone())).collect()));
+                let mut g = vec![vec![Target::Search]];
+                if self.featured().is_some() {
+                    g.push(vec![Target::Play, Target::Details]);
+                }
+                g.extend(self.rows().into_iter().map(|r| r.games.into_iter().map(|g| Target::Tile(r.shelf.clone(), g.path.clone())).collect()));
                 g
             }
             Screen::Cores => {
@@ -580,9 +636,17 @@ impl App {
     }
 
     fn set_cursor(&mut self, t: Target) -> Task<Message> {
-        if let Target::Tile(p) = &t {
+        if let Target::Tile(_, p) = &t {
             self.select(p.clone());
         }
+        // Away from the search field (also after a mouse click put the caret
+        // there): it lets go of the keyboard, so Z, X, S, Q and W navigate again.
+        let unfocus = if self.screen == Screen::Library && self.rail_mode() && t != Target::Search {
+            // Focusing an id no widget has unfocuses every field.
+            iced::widget::operation::focus("no-field")
+        } else {
+            Task::none()
+        };
         if let Some(r) = &mut self.running {
             match &t {
                 Target::Menu(m) if m.expands() => {
@@ -601,11 +665,23 @@ impl App {
             }
         }
         let task = match &t {
-            Target::EditorName | Target::Hex => iced::widget::operation::focus(text_input_id(&t)),
+            Target::EditorName | Target::Hex | Target::Search => iced::widget::operation::focus(text_input_id(&t)),
             _ => Task::none(),
         };
         self.cursor = Some(t);
-        Task::batch([task, self.scroll_to_focus()])
+        Task::batch([unfocus, task, self.scroll_to_focus()])
+    }
+
+    /// Where the first direction lands: the screen's main button (on Games,
+    /// Play, not the search field above it).
+    fn home(&self, grid: &[Vec<Target>]) -> Target {
+        if self.running.is_none() && self.editor.is_some() {
+            return Target::EditorSlot(Slot::Accent);
+        }
+        if self.rail_mode() && grid.iter().flatten().any(|t| *t == Target::Play) {
+            return Target::Play;
+        }
+        grid[0][0].clone()
     }
 
     /// Direction from keyboard or controller.
@@ -617,8 +693,12 @@ impl App {
             let items: Vec<Target> = SCREENS.iter().map(|&s| Target::Rail(s)).chain([Target::RailAdd, Target::RailAddFolder]).collect();
             let i = items.iter().position(|t| Some(t) == self.cursor.as_ref()).unwrap_or(0);
             if dx > 0 {
-                let first = self.grid().first().and_then(|r| r.first().cloned());
-                return first.map_or(Task::none(), |t| self.set_cursor(t));
+                let grid = self.grid();
+                if grid.first().is_none_or(|r| r.is_empty()) {
+                    return Task::none();
+                }
+                let home = self.home(&grid);
+                return self.set_cursor(home);
             }
             if dy != 0 {
                 let j = (i as i32 + dy).clamp(0, items.len() as i32 - 1) as usize;
@@ -633,11 +713,8 @@ impl App {
         let pos = self.cursor.as_ref().and_then(|t| grid.iter().enumerate().find_map(|(r, row)| row.iter().position(|x| x == t).map(|c| (r, c))));
         let Some((r, c)) = pos else {
             // First direction: the default target (the main button).
-            let first = match (&self.running, self.editor.is_some()) {
-                (None, true) => Target::EditorSlot(Slot::Accent),
-                _ => grid[0][0].clone(),
-            };
-            return self.set_cursor(first);
+            let home = self.home(&grid);
+            return self.set_cursor(home);
         };
         // Color bars: left/right change the value.
         if dx != 0
@@ -668,7 +745,11 @@ impl App {
             return Task::none();
         }
         // From the middle of the rows up to the hero: lands on the main button.
-        let nc = if self.screen == Screen::Library && self.running.is_none() && self.dialog.is_none() && nr == 0 { 0 } else { c.min(grid[nr].len() - 1) };
+        let nc = if self.screen == Screen::Library && self.running.is_none() && self.dialog.is_none() && grid[nr][0] == Target::Play {
+            0
+        } else {
+            c.min(grid[nr].len() - 1)
+        };
         self.set_cursor(grid[nr][nc].clone())
     }
 
@@ -687,8 +768,9 @@ impl App {
             return Task::none();
         }
         match &self.cursor {
-            Some(Target::Tile(f)) => {
-                let Some((r, c)) = self.rows().iter().enumerate().find_map(|(r, (_, g))| g.iter().position(|g| &g.path == f).map(|c| (r, c)))
+            Some(Target::Tile(shelf, f)) => {
+                let rows = self.rows();
+                let Some((r, c)) = rows.iter().position(|row| row.shelf == *shelf).and_then(|r| rows[r].games.iter().position(|g| &g.path == f).map(|c| (r, c)))
                 else {
                     return Task::none();
                 };
@@ -697,9 +779,54 @@ impl App {
                     scroll_to(view::row_id(r), AbsoluteOffset { x: Some(c.saturating_sub(2) as f32 * view::TILE_PITCH), y: None }),
                 ])
             }
-            Some(Target::Play | Target::Details) => scroll_to(view::ROWS_ID, AbsoluteOffset { x: None, y: Some(0.0) }),
+            Some(Target::Search | Target::Play | Target::Details) => scroll_to(view::ROWS_ID, AbsoluteOffset { x: None, y: Some(0.0) }),
             _ => Task::none(),
         }
+    }
+
+    /// The rows back at their start (the search changed what they hold).
+    fn scroll_rows_to_start(&self) -> Task<Message> {
+        use iced::widget::operation::{AbsoluteOffset, scroll_to};
+        Task::batch([
+            scroll_to(view::ROWS_ID, AbsoluteOffset { x: None, y: Some(0.0) }),
+            scroll_to(view::row_id(0), AbsoluteOffset { x: Some(0.0), y: None }),
+        ])
+    }
+
+    /// Ctrl+F: the search field of the Games screen, from any screen.
+    fn find(&mut self) -> Task<Message> {
+        if !self.rail_mode() || self.cores.is_empty() || self.library.games.is_empty() {
+            return Task::none();
+        }
+        self.set_screen(Screen::Library);
+        let task = self.set_cursor(Target::Search);
+        Task::batch([task, iced::widget::operation::select_all(text_input_id(&Target::Search))])
+    }
+
+    /// Typing in the search. Starting one keeps the hero game; ending one
+    /// brings it back.
+    fn set_query(&mut self, q: String) -> Task<Message> {
+        let was = !self.query.trim().is_empty();
+        self.query = q;
+        let is = !self.query.trim().is_empty();
+        if !was && is {
+            self.search_from = self.selected.clone();
+        } else if was && !is && let Some(p) = self.search_from.take().filter(|p| self.game(p).is_some()) {
+            self.selected = Some(p);
+        }
+        self.scroll_rows_to_start()
+    }
+
+    /// Esc or B with something typed in the search: the usual rows again.
+    fn clear_search(&mut self) -> Task<Message> {
+        let scroll = self.set_query(String::new());
+        if matches!(self.cursor, Some(Target::Tile(Shelf::Results, _))) {
+            self.cursor = Some(Target::Search);
+        }
+        // Esc took the keyboard away from the field: give it back, so the
+        // next letters are typed rather than navigating.
+        let focus = if self.focused(&Target::Search) { iced::widget::operation::focus(text_input_id(&Target::Search)) } else { Task::none() };
+        Task::batch([scroll, focus])
     }
 
     // ---- actions ----
@@ -723,7 +850,15 @@ impl App {
                     return self.open_details(p, kb);
                 }
             }
-            Target::Tile(p) => {
+            Target::Search => {
+                // Enter with something typed: on to the first result.
+                let first = self.rows().first().filter(|r| r.shelf == Shelf::Results).and_then(|r| r.games.first()).map(|g| g.path.clone());
+                if kb && let Some(p) = first {
+                    return self.set_cursor(Target::Tile(Shelf::Results, p));
+                }
+                return iced::widget::operation::focus(text_input_id(&Target::Search));
+            }
+            Target::Tile(_, p) => {
                 // Mouse: the first click focuses, the second plays.
                 if kb || self.selected.as_ref() == Some(&p) {
                     return self.play(p);
@@ -810,6 +945,14 @@ impl App {
                     if let Some(g) = self.library.games.iter_mut().find(|g| g.path == p) {
                         g.core = file.to_string();
                     }
+                    self.save_library();
+                }
+            }
+            Target::DialogFavorite => {
+                if let Some(Dialog::Details(p)) = &self.dialog {
+                    let p = p.clone();
+                    let on = self.game(&p).is_some_and(|g| !g.favorite);
+                    self.library.set_favorite(&p, on);
                     self.save_library();
                 }
             }
@@ -1266,9 +1409,10 @@ impl App {
         }
     }
 
-    fn back(&mut self) {
+    fn back(&mut self) -> Task<Message> {
         if self.dialog.is_some() {
-            return self.close_dialog();
+            self.close_dialog();
+            return Task::none();
         }
         if let Some(r) = &self.running {
             if r.menu.is_some() {
@@ -1277,21 +1421,26 @@ impl App {
                     (r.expanded, &self.cursor)
                 {
                     self.cursor = Some(Target::Menu(m));
-                    return;
+                    return Task::none();
                 }
                 self.close_menu();
             }
-            return;
+            return Task::none();
         }
         if self.editor.is_some() {
-            return self.close_editor();
+            self.close_editor();
+            return Task::none();
         }
+        if self.screen == Screen::Library && !self.query.is_empty() {
+            return self.clear_search();
+        }
+        Task::none()
     }
 
     /// Y on the controller (S on the keyboard): tile details, palette editor.
     fn secondary(&mut self) -> Task<Message> {
         match self.cursor.clone() {
-            Some(Target::Tile(p)) if self.rail_mode() => self.open_details(p, true),
+            Some(Target::Tile(_, p)) if self.rail_mode() => self.open_details(p, true),
             Some(Target::Play) if self.rail_mode() => self.activate(Target::Details, true),
             Some(Target::Palette(id)) if self.rail_mode() => {
                 if let Some(p) = self.store.custom.iter().find(|p| p.id == id).cloned() {
@@ -1320,6 +1469,8 @@ impl App {
     fn confirm(&mut self) -> Task<Message> {
         match self.cursor.clone() {
             Some(t) => self.activate(t, true),
+            // Enter after typing in a field the mouse clicked: as from the field.
+            None if self.rail_mode() && self.screen == Screen::Library && !self.query.trim().is_empty() => self.activate(Target::Search, true),
             // Without focus, A acts like the first direction: shows where it is.
             None => self.nav(0, 0),
         }
@@ -1335,7 +1486,7 @@ impl App {
         self.now = Instant::now();
         let task = match message {
             Message::Click(t) => {
-                if self.dialog.is_none() || matches!(t, Target::DialogCore(_) | Target::DialogPlay | Target::DialogRemove | Target::DialogClose | Target::DeleteYes | Target::DeleteNo) {
+                if self.dialog.is_none() || matches!(t, Target::DialogCore(_) | Target::DialogFavorite | Target::DialogPlay | Target::DialogRemove | Target::DialogClose | Target::DeleteYes | Target::DeleteNo) {
                     // The mouse hides the keyboard outline, except inside the
                     // game menu and dialogs (where there's always an active item).
                     if self.running.as_ref().is_none_or(|r| r.menu.is_none()) && self.dialog.is_none() {
@@ -1408,6 +1559,7 @@ impl App {
                 self.net_addr = s.chars().filter(|c| !c.is_whitespace()).take(64).collect();
                 Task::none()
             }
+            Message::Query(s) => self.set_query(s.chars().take(64).collect()),
             Message::Hue(h) => self.edit(|e| e.set_hsv([h, e.hsv[1], e.hsv[2]])),
             Message::Saturation(v) => self.edit(|e| e.set_hsv([e.hsv[0], v, e.hsv[2]])),
             Message::Brightness(v) => self.edit(|e| e.set_hsv([e.hsv[0], e.hsv[1], v])),
@@ -1472,7 +1624,7 @@ impl App {
             tasks.push(self.secondary());
         }
         if has("B") {
-            self.back();
+            tasks.push(self.back());
         }
         Task::batch(tasks)
     }
@@ -1494,6 +1646,9 @@ impl App {
                     }
                     return Task::none();
                 }
+                if code == Code::KeyF && modifiers.control() {
+                    return if repeat { Task::none() } else { self.find() };
+                }
                 // A key a text field used (letters, left/right arrows) doesn't navigate.
                 if status == event::Status::Captured && !matches!(code, Code::Escape | Code::ArrowUp | Code::ArrowDown | Code::Enter) {
                     return Task::none();
@@ -1508,10 +1663,7 @@ impl App {
                     Code::ArrowLeft => self.nav(-1, 0),
                     Code::ArrowRight => self.nav(1, 0),
                     Code::Enter | Code::NumpadEnter | Code::KeyZ | Code::Space => self.confirm(),
-                    Code::Escape | Code::KeyX | Code::Backspace => {
-                        self.back();
-                        Task::none()
-                    }
+                    Code::Escape | Code::KeyX | Code::Backspace => self.back(),
                     Code::KeyS => self.secondary(),
                     Code::KeyQ => {
                         self.cycle_screen(-1);
@@ -1665,6 +1817,7 @@ pub mod testing {
             core: core.into(),
             added_at: crate::library::now() - 3 * 86_400,
             last_played,
+            favorite: false,
         }
     }
 
@@ -1721,18 +1874,31 @@ pub mod testing {
     }
 
     pub fn press(app: &mut App, code: Code) {
+        key(app, code, keyboard::Modifiers::empty(), event::Status::Ignored);
+    }
+
+    /// A key a focused text field already used (iced marks it captured).
+    pub fn type_key(app: &mut App, code: Code) {
+        key(app, code, keyboard::Modifiers::empty(), event::Status::Captured);
+    }
+
+    pub fn key(app: &mut App, code: Code, modifiers: keyboard::Modifiers, status: event::Status) {
         let _ = app.event(
             Event::Keyboard(keyboard::Event::KeyPressed {
                 key: keyboard::Key::Unidentified,
                 modified_key: keyboard::Key::Unidentified,
                 physical_key: Physical::Code(code),
                 location: keyboard::Location::Standard,
-                modifiers: keyboard::Modifiers::empty(),
+                modifiers,
                 text: None,
                 repeat: false,
             }),
-            event::Status::Ignored,
+            status,
         );
+    }
+
+    pub fn path_of(app: &App, title: &str) -> PathBuf {
+        app.library.games.iter().find(|g| g.title == title).expect("jogo").path.clone()
     }
 
     /// The palette editor, for tests that poke at it directly.
@@ -1748,8 +1914,8 @@ mod tests {
 
     #[test]
     fn the_app_speaks_the_language_it_was_given() {
-        assert_eq!(app_in(Lang::En, "graphite", true).rows()[0].0, "Recently played");
-        assert_eq!(app_in(Lang::Pt, "graphite", true).rows()[0].0, "Jogados recentemente");
+        assert_eq!(app_in(Lang::En, "graphite", true).rows()[0].name, "Recently played");
+        assert_eq!(app_in(Lang::Pt, "graphite", true).rows()[0].name, "Jogados recentemente");
         // An unknown console is named by the language, not by the catalog.
         assert_eq!(app_in(Lang::En, "graphite", true).console_full("nope"), "Other");
         assert_eq!(app_in(Lang::Pt, "graphite", true).console_full("nope"), "Outro");
@@ -1765,10 +1931,10 @@ mod tests {
         assert_eq!(app.cursor, Some(Target::Details));
         press(&mut app, Code::ArrowDown);
         // First row: recently played (Night Courier first).
-        let first = app.rows()[0].1[0].path.clone();
-        assert_eq!(app.cursor, Some(Target::Tile(app.rows()[0].1[1].path.clone())), "mantém a coluna");
+        let first = app.rows()[0].games[0].path.clone();
+        assert_eq!(app.cursor, Some(Target::Tile(Shelf::Recent, app.rows()[0].games[1].path.clone())), "mantém a coluna");
         press(&mut app, Code::ArrowLeft);
-        assert_eq!(app.cursor, Some(Target::Tile(first.clone())));
+        assert_eq!(app.cursor, Some(Target::Tile(Shelf::Recent, first.clone())));
         assert_eq!(app.selected, Some(first), "o destaque acompanha o foco");
         press(&mut app, Code::ArrowLeft);
         assert_eq!(app.cursor, Some(Target::Rail(Screen::Library)), "da primeira coluna pro trilho");
@@ -1784,7 +1950,7 @@ mod tests {
     #[test]
     fn up_from_rows_lands_on_play() {
         let mut app = app("graphite", true);
-        let t = Target::Tile(app.rows()[1].1[0].path.clone());
+        let t = Target::Tile(app.rows()[1].shelf.clone(), app.rows()[1].games[0].path.clone());
         let _ = app.set_cursor(t);
         press(&mut app, Code::ArrowUp);
         press(&mut app, Code::ArrowUp);
@@ -1855,5 +2021,162 @@ mod tests {
         press(&mut app, Code::Escape);
         press(&mut app, Code::Escape);
         assert!(app.running.as_ref().unwrap().menu.is_none(), "B fecha o menu");
+    }
+
+    #[test]
+    fn search_filters_as_you_type_and_keeps_the_letters() {
+        let mut app = app("graphite", true);
+        let pitfall = path_of(&app, "Pitfall!");
+        // Above the hero: up from Play.
+        press(&mut app, Code::ArrowDown);
+        assert_eq!(app.cursor, Some(Target::Play));
+        press(&mut app, Code::ArrowUp);
+        assert_eq!(app.cursor, Some(Target::Search));
+
+        let _ = app.update(Message::Query("PÍTFALL".into()));
+        let rows = app.rows();
+        assert_eq!(rows.len(), 1, "só os resultados");
+        assert_eq!(rows[0].shelf, Shelf::Results);
+        assert_eq!(rows[0].name, "Resultados pra “PÍTFALL”");
+        assert_eq!(rows[0].games.iter().map(|g| g.title.as_str()).collect::<Vec<_>>(), ["Pitfall!"]);
+        drop(rows);
+
+        // While typing, the navigation letters are letters: the field took them.
+        for code in [Code::KeyZ, Code::KeyX, Code::KeyS, Code::KeyQ, Code::KeyW, Code::Backspace] {
+            type_key(&mut app, code);
+        }
+        assert_eq!(app.cursor, Some(Target::Search));
+        assert_eq!(app.screen, Screen::Library);
+        assert!(app.dialog.is_none());
+        assert_eq!(app.query, "PÍTFALL");
+
+        // Enter: on to the first result; down from the field also gets there.
+        press(&mut app, Code::Enter);
+        assert_eq!(app.cursor, Some(Target::Tile(Shelf::Results, pitfall.clone())));
+        assert_eq!(app.selected, Some(pitfall.clone()));
+        press(&mut app, Code::ArrowUp);
+        press(&mut app, Code::ArrowUp);
+        assert_eq!(app.cursor, Some(Target::Search));
+        press(&mut app, Code::ArrowDown);
+        press(&mut app, Code::ArrowDown);
+        assert_eq!(app.cursor, Some(Target::Tile(Shelf::Results, pitfall)));
+
+        // Esc clears it: the usual rows, focus back on the field.
+        press(&mut app, Code::Escape);
+        assert_eq!(app.query, "");
+        assert_eq!(app.cursor, Some(Target::Search));
+        assert_eq!(app.rows()[0].shelf, Shelf::Recent);
+    }
+
+    #[test]
+    fn search_with_no_results_leaves_play_and_the_field() {
+        let mut app = app("graphite", true);
+        let _ = app.update(Message::Query("zzz".into()));
+        assert!(app.rows().is_empty());
+        assert!(app.featured().is_none(), "sem resultados, sem destaque");
+        assert_eq!(app.grid(), vec![vec![Target::Search]]);
+        press(&mut app, Code::ArrowDown);
+        press(&mut app, Code::ArrowDown);
+        assert_eq!(app.cursor, Some(Target::Search), "só o campo");
+        // Typed after a mouse click (no keyboard focus): Enter goes to the results.
+        let _ = app.update(Message::Query("night".into()));
+        app.cursor = None;
+        type_key(&mut app, Code::Enter);
+        assert_eq!(app.cursor, Some(Target::Tile(Shelf::Results, path_of(&app, "Night Courier"))));
+        // Blank: no search at all.
+        let _ = app.update(Message::Query("   ".into()));
+        assert_eq!(app.rows()[0].shelf, Shelf::Recent);
+        // B on the controller clears it too.
+        let _ = app.update(Message::Query("night".into()));
+        let _ = app.pad(button("B"));
+        assert_eq!(app.query, "");
+    }
+
+    #[test]
+    fn ctrl_f_focuses_the_search_from_any_screen() {
+        let mut app = app("graphite", true);
+        app.screen = Screen::Theme;
+        key(&mut app, Code::KeyF, keyboard::Modifiers::CTRL, event::Status::Ignored);
+        assert_eq!(app.screen, Screen::Library);
+        assert_eq!(app.cursor, Some(Target::Search));
+        // F alone does nothing; nor does Ctrl+F over a dialog.
+        app.cursor = Some(Target::Play);
+        press(&mut app, Code::KeyF);
+        assert_eq!(app.cursor, Some(Target::Play));
+        app.dialog = Some(Dialog::Details(app.library.games[0].path.clone()));
+        app.cursor = Some(Target::DialogPlay);
+        key(&mut app, Code::KeyF, keyboard::Modifiers::CTRL, event::Status::Ignored);
+        assert_eq!(app.cursor, Some(Target::DialogPlay));
+    }
+
+    #[test]
+    fn favorites_row_above_the_consoles() {
+        let mut app = app("graphite", true);
+        assert!(app.rows().iter().all(|r| r.shelf != Shelf::Favorites), "sem favoritos, sem fileira");
+        let night = path_of(&app, "Night Courier");
+        let star = path_of(&app, "Star Garden");
+        app.library.set_favorite(&night, true);
+        app.library.set_favorite(&star, true);
+        let shelves: Vec<Shelf> = app.rows().into_iter().map(|r| r.shelf).collect();
+        assert_eq!(shelves[..3], [Shelf::Recent, Shelf::Favorites, Shelf::Console("a2600".into())]);
+        assert_eq!(app.rows()[1].name, "Favoritos");
+
+        // Night Courier is in three rows (recent, favorites, Game Boy Advance):
+        // focus goes through each without getting stuck on the first.
+        press(&mut app, Code::ArrowDown);
+        press(&mut app, Code::ArrowDown);
+        assert_eq!(app.cursor, Some(Target::Tile(Shelf::Recent, night.clone())));
+        press(&mut app, Code::ArrowDown);
+        assert_eq!(app.cursor, Some(Target::Tile(Shelf::Favorites, night.clone())));
+        press(&mut app, Code::ArrowRight);
+        assert_eq!(app.cursor, Some(Target::Tile(Shelf::Favorites, star.clone())));
+        press(&mut app, Code::ArrowLeft);
+        press(&mut app, Code::ArrowDown);
+        assert_eq!(app.cursor, Some(Target::Tile(Shelf::Console("a2600".into()), path_of(&app, "Pitfall!"))));
+        press(&mut app, Code::ArrowUp);
+        assert_eq!(app.cursor, Some(Target::Tile(Shelf::Favorites, night.clone())));
+        // S on a favorite's tile: its details, with the favorite button on top.
+        press(&mut app, Code::KeyS);
+        assert_eq!(app.grid()[0], vec![Target::DialogFavorite]);
+        assert_eq!(app.cursor, Some(Target::DialogPlay));
+        press(&mut app, Code::ArrowUp);
+        assert_eq!(app.cursor, Some(Target::DialogFavorite));
+        press(&mut app, Code::Escape);
+        assert!(app.dialog.is_none());
+    }
+
+    #[test]
+    fn from_the_rail_right_goes_to_play_not_the_search() {
+        let mut app = app("graphite", true);
+        app.cursor = Some(Target::Rail(Screen::Library));
+        press(&mut app, Code::ArrowRight);
+        assert_eq!(app.cursor, Some(Target::Play));
+    }
+
+    #[test]
+    fn while_searching_the_hero_is_a_result() {
+        let mut app = app("graphite", true);
+        let night = path_of(&app, "Night Courier");
+        let pitfall = path_of(&app, "Pitfall!");
+        assert_eq!(app.featured().map(|g| g.path.clone()), Some(night.clone()));
+        // Night Courier isn't a result: the first result takes the hero.
+        let _ = app.update(Message::Query("pit".into()));
+        assert_eq!(app.featured().map(|g| g.path.clone()), Some(pitfall.clone()));
+        // The selected game, when it is a result, stays in the hero.
+        let _ = app.update(Message::Query("gba".into()));
+        assert_eq!(app.featured().map(|g| g.path.clone()), Some(night.clone()));
+        let lumen = path_of(&app, "Lumen Drift");
+        let _ = app.set_cursor(Target::Tile(Shelf::Results, lumen.clone()));
+        assert_eq!(app.featured().map(|g| g.path.clone()), Some(lumen));
+        // Words from the file name and the console's short name count too.
+        let _ = app.update(Message::Query("gba night".into()));
+        assert_eq!(app.rows()[0].games.iter().map(|g| g.title.as_str()).collect::<Vec<_>>(), ["Night Courier"]);
+        // Cleared: the game selected before the search comes back.
+        let _ = app.set_cursor(Target::Tile(Shelf::Results, night.clone()));
+        let _ = app.update(Message::Query("pit".into()));
+        let _ = app.set_cursor(Target::Tile(Shelf::Results, pitfall.clone()));
+        assert_eq!(app.selected, Some(pitfall));
+        press(&mut app, Code::Escape);
+        assert_eq!(app.selected, Some(night));
     }
 }

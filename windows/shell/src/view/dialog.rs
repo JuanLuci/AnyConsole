@@ -21,8 +21,15 @@ pub fn view<'a>(app: &'a App, d: &'a Dialog) -> El<'a> {
                 row![label(k, size::CAPTION, MEDIUM, c.text_secondary).width(96), label(v, size::BODY, MEDIUM, c.text).width(Length::Fill)].spacing(12).into()
             };
             let added = (t.ago)(Ago::between(g.added_at, library::now()));
+            let (star, fav) = if g.favorite { (Icon::StarFilled, t.unfavorite) } else { (Icon::Star, t.favorite) };
+            let title = row![
+                label(g.title.as_str(), size::TITLE, EXTRA_BOLD, c.text).width(Length::Fill),
+                action(app, Target::DialogFavorite, Some(star), fav, Kind::Ghost),
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center);
             let mut col = column![
-                label(g.title.as_str(), size::TITLE, EXTRA_BOLD, c.text),
+                title,
                 Space::new().height(4),
                 line(t.details_file, g.path.display().to_string()),
                 line(t.details_console, app.console_full(&g.console).to_string()),

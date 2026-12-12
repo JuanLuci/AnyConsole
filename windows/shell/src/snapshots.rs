@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use crate::app::testing::{self, running};
-use crate::app::{App, Dialog, MenuItem, Screen, Target};
+use crate::app::{App, Dialog, MenuItem, Screen, Shelf, Target};
 use crate::i18n::Lang;
 use crate::theme::{self, Palette, Slot};
 use crate::{MANROPE_BOLD, MANROPE_EXTRABOLD, MANROPE_MEDIUM, states, style};
@@ -49,8 +49,8 @@ fn shoot_all(lang: Lang, prefix: &str) {
     // Keyboard: focus on Play, then on a tile in the second row.
     app.cursor = Some(Target::Play);
     shoot(&app, prefix, "library-play");
-    app.cursor = Some(Target::Tile(app.rows()[1].1[0].path.clone()));
-    app.selected = Some(app.rows()[1].1[0].path.clone());
+    app.cursor = Some(Target::Tile(app.rows()[1].shelf.clone(), app.rows()[1].games[0].path.clone()));
+    app.selected = Some(app.rows()[1].games[0].path.clone());
     app.show((app.t.games_added)(2));
     shoot(&app, prefix, "library-focus");
     app.toast = None;
@@ -66,6 +66,28 @@ fn shoot_all(lang: Lang, prefix: &str) {
     app.dialog = Some(Dialog::Details(app.library.games[0].path.clone()));
     app.cursor = Some(Target::DialogPlay);
     shoot(&app, prefix, "details");
+    app.dialog = None;
+    app.cursor = None;
+
+    // Search: typing in the field, then nothing found.
+    app.query = "night".into();
+    app.cursor = Some(Target::Search);
+    shoot(&app, prefix, "library-search");
+    app.query = "zzz".into();
+    shoot(&app, prefix, "library-search-none");
+    app.query.clear();
+    app.cursor = None;
+
+    // Two favorites: their row above the consoles, and the button in the details.
+    for i in [0, 3] {
+        let p = app.library.games[i].path.clone();
+        app.library.set_favorite(&p, true);
+    }
+    app.cursor = Some(Target::Tile(Shelf::Favorites, app.library.games[3].path.clone()));
+    shoot(&app, prefix, "library-favorites");
+    app.dialog = Some(Dialog::Details(app.library.games[0].path.clone()));
+    app.cursor = Some(Target::DialogFavorite);
+    shoot(&app, prefix, "details-favorite");
     app.dialog = None;
     app.cursor = None;
 

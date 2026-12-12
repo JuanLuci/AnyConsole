@@ -21,6 +21,9 @@ pub struct Game {
     pub added_at: u64,
     #[serde(default)]
     pub last_played: Option<u64>,
+    /// Written only when set, so files from before favorites stay as they were.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub favorite: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -88,6 +91,7 @@ impl Library {
             core: core.file.to_string(),
             added_at: now(),
             last_played: None,
+            favorite: false,
         });
         Added::New
     }
@@ -100,6 +104,35 @@ impl Library {
         if let Some(g) = self.games.iter_mut().find(|g| g.path == path) {
             g.last_played = Some(now());
         }
+    }
+
+    pub fn set_favorite(&mut self, path: &Path, on: bool) {
+        if let Some(g) = self.games.iter_mut().find(|g| g.path == path) {
+            g.favorite = on;
+        }
+    }
+
+    /// Favorites by title, accents aside ("Água" with the A's, not after Z).
+    pub fn favorites(&self) -> Vec<&Game> {
+        let mut v: Vec<&Game> = self.games.iter().filter(|g| g.favorite).collect();
+        v.sort_by_cached_key(|g| search_key(&g.title));
+        v
+    }
+
+    /// Games with every word of `query` (see [`search_matches`]) in their
+    /// title, file name or console's short name, as on Android ("gba night"),
+    /// by title like [`Library::favorites`].
+    pub fn search(&self, query: &str) -> Vec<&Game> {
+        let mut v: Vec<&Game> = self
+            .games
+            .iter()
+            .filter(|g| {
+                let file = g.path.file_name().map(|f| f.to_string_lossy()).unwrap_or_default();
+                search_matches(query, &format!("{} {file} {}", g.title, catalog::console(&g.console).short))
+            })
+            .collect();
+        v.sort_by_cached_key(|g| search_key(&g.title));
+        v
     }
 
     /// Most recently played first (only the ones already played).
@@ -125,7 +158,7 @@ impl Library {
             (info.id == catalog::UNKNOWN_CONSOLE, info.full.to_lowercase())
         });
         for (_, v) in &mut rows {
-            v.sort_by_key(|g| g.title.to_lowercase());
+            v.sort_by_cached_key(|g| search_key(&g.title));
         }
         rows
     }
@@ -134,6 +167,48 @@ impl Library {
     /// last one added.
     pub fn featured(&self) -> Option<&Game> {
         self.recent(1).first().copied().or_else(|| self.games.iter().max_by_key(|g| g.added_at))
+    }
+}
+
+/// Lowercase and without accents, for search: "Pokémon" and "POKEMON" both
+/// become "pokemon".
+pub fn search_key(s: &str) -> String {
+    s.chars().flat_map(char::to_lowercase).filter(|c| !('\u{300}'..='\u{36f}').contains(c)).map(unaccent).collect()
+}
+
+/// `text` has every word of `query`, ignoring case and accents. A blank query
+/// matches nothing: the screen shows the usual rows then.
+pub fn search_matches(query: &str, text: &str) -> bool {
+    let (query, text) = (search_key(query), search_key(text));
+    let mut words = query.split_whitespace().peekable();
+    words.peek().is_some() && words.all(|w| text.contains(w))
+}
+
+/// The base letter of a lowercase Latin letter with a diacritic (Latin-1 and
+/// Latin Extended-A); any other character as it is. Combining marks (a title
+/// written decomposed) are dropped before, in [`search_key`].
+fn unaccent(c: char) -> char {
+    match c {
+        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => 'a',
+        'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => 'c',
+        'ď' | 'đ' => 'd',
+        'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => 'e',
+        'ĝ' | 'ğ' | 'ġ' | 'ģ' => 'g',
+        'ĥ' | 'ħ' => 'h',
+        'ì' | 'í' | 'î' | 'ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' => 'i',
+        'ĵ' => 'j',
+        'ķ' => 'k',
+        'ĺ' | 'ļ' | 'ľ' | 'ŀ' | 'ł' => 'l',
+        'ñ' | 'ń' | 'ņ' | 'ň' => 'n',
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ŏ' | 'ő' => 'o',
+        'ŕ' | 'ŗ' | 'ř' => 'r',
+        'ś' | 'ŝ' | 'ş' | 'š' => 's',
+        'ţ' | 'ť' | 'ŧ' => 't',
+        'ù' | 'ú' | 'û' | 'ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' => 'u',
+        'ŵ' => 'w',
+        'ý' | 'ÿ' | 'ŷ' => 'y',
+        'ź' | 'ż' | 'ž' => 'z',
+        c => c,
     }
 }
 
@@ -333,6 +408,71 @@ mod tests {
         assert_eq!(back.games, lib.games);
         std::fs::remove_file(&file).unwrap();
         assert!(Library::load(&file).games.is_empty(), "sem arquivo: biblioteca vazia");
+    }
+
+    #[test]
+    fn search_ignores_case_and_accents() {
+        assert_eq!(search_key("Pokémon ÉDITION Ação"), "pokemon edition acao");
+        // Decomposed (e + combining acute) like composed.
+        assert_eq!(search_key("Poke\u{301}mon"), "pokemon");
+        assert!(search_matches("pokemon", "Pokémon Crystal"));
+        assert!(search_matches("POKÉMON", "pokemon crystal"));
+        assert!(search_matches("cry  poke", "Pokémon Crystal"), "every word, in any order");
+        assert!(!search_matches("pokemon gold", "Pokémon Crystal"));
+        assert!(!search_matches("", "Pokémon Crystal"));
+        assert!(!search_matches("   ", "Pokémon Crystal"));
+        assert!(search_matches("são", "Sao Paulo Racer"));
+        assert!(search_matches("lodz", "Łódź Drift"));
+    }
+
+    #[test]
+    fn search_and_favorites_by_title() {
+        let mut lib = Library::default();
+        for f in ["Zelda Dreams.gba", "Água Viva.gb", "agua fresca.a26", "Outro.gba"] {
+            assert_eq!(lib.add(&cores(), Path::new(f)), Added::New);
+        }
+        let titles = |v: Vec<&Game>| v.into_iter().map(|g| g.title.clone()).collect::<Vec<_>>();
+        assert_eq!(titles(lib.search("AGUA")), ["agua fresca", "Água Viva"]);
+        assert_eq!(titles(lib.search("viva água")), ["Água Viva"]);
+        assert!(lib.search("").is_empty());
+        // The file name and the console's short name count too.
+        lib.games[3].title = "Something Else".into();
+        assert_eq!(titles(lib.search("outro")), ["Something Else"], "nome do arquivo");
+        assert_eq!(titles(lib.search("gba zelda")), ["Zelda Dreams"], "sigla do console");
+        assert_eq!(titles(lib.search("gba")), ["Something Else", "Zelda Dreams"]);
+
+        assert!(lib.favorites().is_empty());
+        lib.set_favorite(Path::new("Zelda Dreams.gba"), true);
+        lib.set_favorite(Path::new("Água Viva.gb"), true);
+        assert_eq!(titles(lib.favorites()), ["Água Viva", "Zelda Dreams"]);
+        lib.set_favorite(Path::new("Zelda Dreams.gba"), false);
+        assert_eq!(titles(lib.favorites()), ["Água Viva"]);
+    }
+
+    #[test]
+    fn old_library_files_load_with_every_game() {
+        // A library.json from before favorites: no "favorite" field anywhere.
+        let old = br#"{"games":[
+            {"path":"C:\\jogos\\a.gba","title":"A","console":"gba","core":"mgba_libretro","added_at":1,"last_played":5},
+            {"path":"C:\\jogos\\b.gb","title":"B","console":"gb","core":"mgba_libretro","added_at":2}
+        ]}"#;
+        let file = std::env::temp_dir().join(format!("anyconsole-old-lib-{}.json", std::process::id()));
+        std::fs::write(&file, old).unwrap();
+        let mut lib = Library::load(&file);
+        assert_eq!(lib.games.len(), 2, "every game kept");
+        assert!(lib.games.iter().all(|g| !g.favorite));
+        assert_eq!(lib.games[0].last_played, Some(5));
+
+        // Not a favorite: the field isn't written. A favorite: it is, and comes back.
+        lib.save(&file).unwrap();
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("favorite"));
+        let b = lib.games[1].path.clone();
+        lib.set_favorite(&b, true);
+        lib.save(&file).unwrap();
+        let back = Library::load(&file);
+        assert_eq!(back.games, lib.games);
+        assert!(back.games[1].favorite);
+        std::fs::remove_file(&file).unwrap();
     }
 
     #[test]
