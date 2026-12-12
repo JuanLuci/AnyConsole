@@ -89,7 +89,12 @@ fn search(app: &App) -> El<'_> {
         .size(size::BODY)
         .padding([10, 12])
         .style(style::text_field(c));
-    let content = row![icon(Icon::Search, 18.0, c.text_muted), field].spacing(10).align_y(Alignment::Center).width(420);
+    // The magnifier gets the same room from the outline as the text has.
+    let content = row![icon(Icon::Search, 18.0, c.text_muted), field]
+        .spacing(10)
+        .align_y(Alignment::Center)
+        .padding(Padding { left: 12.0, ..Padding::ZERO })
+        .width(420);
     ring(app, &Target::Search, style::RADIUS_BUTTON, content)
 }
 

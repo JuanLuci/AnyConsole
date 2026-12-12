@@ -273,6 +273,8 @@ pub struct App {
     /// What was typed in the Games screen's search field. Not blank: the
     /// screen shows only the results.
     pub query: String,
+    /// The hero game when the search started, back when it's cleared.
+    search_from: Option<PathBuf>,
 }
 
 #[derive(Clone)]
@@ -419,6 +421,7 @@ impl App {
             installing: Vec::new(),
             net_addr: String::new(),
             query: String::new(),
+            search_from: None,
         };
         app.refresh_covers();
         app.selected = app.library.featured().map(|g| g.path.clone());
@@ -502,8 +505,14 @@ impl App {
         rows
     }
 
-    /// The hero game.
+    /// The hero game. While searching, only one among the results: the
+    /// selected one if it is there, or else the first (none without results).
     pub fn featured(&self) -> Option<&Game> {
+        let query = self.query.trim();
+        if !query.is_empty() {
+            let results = self.library.search(query);
+            return self.selected.as_ref().and_then(|p| results.iter().find(|g| &g.path == p).copied()).or_else(|| results.first().copied());
+        }
         self.selected.as_ref().and_then(|p| self.game(p)).or_else(|| self.library.featured())
     }
 
@@ -588,7 +597,10 @@ impl App {
                 if self.library.games.is_empty() {
                     return vec![vec![Target::AddGame, Target::AddFolder]];
                 }
-                let mut g = vec![vec![Target::Search], vec![Target::Play, Target::Details]];
+                let mut g = vec![vec![Target::Search]];
+                if self.featured().is_some() {
+                    g.push(vec![Target::Play, Target::Details]);
+                }
                 g.extend(self.rows().into_iter().map(|r| r.games.into_iter().map(|g| Target::Tile(r.shelf.clone(), g.path.clone())).collect()));
                 g
             }
@@ -791,13 +803,30 @@ impl App {
         Task::batch([task, iced::widget::operation::select_all(text_input_id(&Target::Search))])
     }
 
+    /// Typing in the search. Starting one keeps the hero game; ending one
+    /// brings it back.
+    fn set_query(&mut self, q: String) -> Task<Message> {
+        let was = !self.query.trim().is_empty();
+        self.query = q;
+        let is = !self.query.trim().is_empty();
+        if !was && is {
+            self.search_from = self.selected.clone();
+        } else if was && !is && let Some(p) = self.search_from.take().filter(|p| self.game(p).is_some()) {
+            self.selected = Some(p);
+        }
+        self.scroll_rows_to_start()
+    }
+
     /// Esc or B with something typed in the search: the usual rows again.
     fn clear_search(&mut self) -> Task<Message> {
-        self.query.clear();
+        let scroll = self.set_query(String::new());
         if matches!(self.cursor, Some(Target::Tile(Shelf::Results, _))) {
             self.cursor = Some(Target::Search);
         }
-        self.scroll_rows_to_start()
+        // Esc took the keyboard away from the field: give it back, so the
+        // next letters are typed rather than navigating.
+        let focus = if self.focused(&Target::Search) { iced::widget::operation::focus(text_input_id(&Target::Search)) } else { Task::none() };
+        Task::batch([scroll, focus])
     }
 
     // ---- actions ----
@@ -1530,10 +1559,7 @@ impl App {
                 self.net_addr = s.chars().filter(|c| !c.is_whitespace()).take(64).collect();
                 Task::none()
             }
-            Message::Query(s) => {
-                self.query = s.chars().take(64).collect();
-                self.scroll_rows_to_start()
-            }
+            Message::Query(s) => self.set_query(s.chars().take(64).collect()),
             Message::Hue(h) => self.edit(|e| e.set_hsv([h, e.hsv[1], e.hsv[2]])),
             Message::Saturation(v) => self.edit(|e| e.set_hsv([e.hsv[0], v, e.hsv[2]])),
             Message::Brightness(v) => self.edit(|e| e.set_hsv([e.hsv[0], e.hsv[1], v])),
@@ -2047,10 +2073,11 @@ mod tests {
         let mut app = app("graphite", true);
         let _ = app.update(Message::Query("zzz".into()));
         assert!(app.rows().is_empty());
-        assert_eq!(app.grid(), vec![vec![Target::Search], vec![Target::Play, Target::Details]]);
+        assert!(app.featured().is_none(), "sem resultados, sem destaque");
+        assert_eq!(app.grid(), vec![vec![Target::Search]]);
         press(&mut app, Code::ArrowDown);
         press(&mut app, Code::ArrowDown);
-        assert_eq!(app.cursor, Some(Target::Play), "nada abaixo do destaque");
+        assert_eq!(app.cursor, Some(Target::Search), "só o campo");
         // Typed after a mouse click (no keyboard focus): Enter goes to the results.
         let _ = app.update(Message::Query("night".into()));
         app.cursor = None;
@@ -2124,5 +2151,32 @@ mod tests {
         app.cursor = Some(Target::Rail(Screen::Library));
         press(&mut app, Code::ArrowRight);
         assert_eq!(app.cursor, Some(Target::Play));
+    }
+
+    #[test]
+    fn while_searching_the_hero_is_a_result() {
+        let mut app = app("graphite", true);
+        let night = path_of(&app, "Night Courier");
+        let pitfall = path_of(&app, "Pitfall!");
+        assert_eq!(app.featured().map(|g| g.path.clone()), Some(night.clone()));
+        // Night Courier isn't a result: the first result takes the hero.
+        let _ = app.update(Message::Query("pit".into()));
+        assert_eq!(app.featured().map(|g| g.path.clone()), Some(pitfall.clone()));
+        // The selected game, when it is a result, stays in the hero.
+        let _ = app.update(Message::Query("gba".into()));
+        assert_eq!(app.featured().map(|g| g.path.clone()), Some(night.clone()));
+        let lumen = path_of(&app, "Lumen Drift");
+        let _ = app.set_cursor(Target::Tile(Shelf::Results, lumen.clone()));
+        assert_eq!(app.featured().map(|g| g.path.clone()), Some(lumen));
+        // Words from the file name and the console's short name count too.
+        let _ = app.update(Message::Query("gba night".into()));
+        assert_eq!(app.rows()[0].games.iter().map(|g| g.title.as_str()).collect::<Vec<_>>(), ["Night Courier"]);
+        // Cleared: the game selected before the search comes back.
+        let _ = app.set_cursor(Target::Tile(Shelf::Results, night.clone()));
+        let _ = app.update(Message::Query("pit".into()));
+        let _ = app.set_cursor(Target::Tile(Shelf::Results, pitfall.clone()));
+        assert_eq!(app.selected, Some(pitfall));
+        press(&mut app, Code::Escape);
+        assert_eq!(app.selected, Some(night));
     }
 }

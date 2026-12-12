@@ -119,10 +119,18 @@ impl Library {
         v
     }
 
-    /// Games whose title has every word of `query` (see [`search_matches`]),
+    /// Games with every word of `query` (see [`search_matches`]) in their
+    /// title, file name or console's short name, as on Android ("gba night"),
     /// by title like [`Library::favorites`].
     pub fn search(&self, query: &str) -> Vec<&Game> {
-        let mut v: Vec<&Game> = self.games.iter().filter(|g| search_matches(query, &g.title)).collect();
+        let mut v: Vec<&Game> = self
+            .games
+            .iter()
+            .filter(|g| {
+                let file = g.path.file_name().map(|f| f.to_string_lossy()).unwrap_or_default();
+                search_matches(query, &format!("{} {file} {}", g.title, catalog::console(&g.console).short))
+            })
+            .collect();
         v.sort_by_cached_key(|g| search_key(&g.title));
         v
     }
@@ -150,7 +158,7 @@ impl Library {
             (info.id == catalog::UNKNOWN_CONSOLE, info.full.to_lowercase())
         });
         for (_, v) in &mut rows {
-            v.sort_by_key(|g| g.title.to_lowercase());
+            v.sort_by_cached_key(|g| search_key(&g.title));
         }
         rows
     }
@@ -427,6 +435,11 @@ mod tests {
         assert_eq!(titles(lib.search("AGUA")), ["agua fresca", "Água Viva"]);
         assert_eq!(titles(lib.search("viva água")), ["Água Viva"]);
         assert!(lib.search("").is_empty());
+        // The file name and the console's short name count too.
+        lib.games[3].title = "Something Else".into();
+        assert_eq!(titles(lib.search("outro")), ["Something Else"], "nome do arquivo");
+        assert_eq!(titles(lib.search("gba zelda")), ["Zelda Dreams"], "sigla do console");
+        assert_eq!(titles(lib.search("gba")), ["Something Else", "Zelda Dreams"]);
 
         assert!(lib.favorites().is_empty());
         lib.set_favorite(Path::new("Zelda Dreams.gba"), true);
