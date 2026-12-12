@@ -18,11 +18,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.anyconsole.shell.R
 import com.anyconsole.shell.library.Consoles
 import com.anyconsole.shell.store.CoreCatalog
+import com.anyconsole.shell.store.CoreWarning
+import com.anyconsole.shell.store.CoreWarnings
 import com.anyconsole.shell.store.StoreState
 import com.anyconsole.shell.ui.components.AcButton
 import com.anyconsole.shell.ui.components.AcButtonStyle
@@ -83,6 +86,7 @@ private fun StoreCard(e: CoreCatalog.Entry, store: StoreState) {
                 )
             }
         }
+        CoreWarnings.of(e.id)?.let { WarningNote(it) }
         Spacer(Modifier.height(10.dp))
         Text(
             listOfNotNull(
@@ -120,5 +124,32 @@ private fun StoreCard(e: CoreCatalog.Entry, store: StoreState) {
                 }
             }
         }
+    }
+}
+
+/** Label and one line that explains it, read together by screen readers. */
+@Composable
+private fun WarningNote(w: CoreWarning) {
+    val c = AcTheme.colors
+    val color = c.warning(w)
+    val (label, body) = when (w) {
+        CoreWarning.EXPERIMENTAL -> R.string.store_warning_experimental to R.string.store_warning_experimental_body
+        CoreWarning.HEAVY -> R.string.store_warning_heavy to R.string.store_warning_heavy_body
+    }
+    Column(
+        Modifier
+            .padding(top = 12.dp)
+            .semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            stringResource(label),
+            style = AcTheme.type.label,
+            color = color,
+            modifier = Modifier
+                .border(1.dp, color, AcTheme.shapes.small)
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+        )
+        Text(stringResource(body), style = AcTheme.type.caption, color = c.textSecondary)
     }
 }
