@@ -16,6 +16,7 @@ mod input;
 mod library;
 mod paths;
 mod session;
+mod speed;
 #[cfg(test)]
 mod snapshots;
 mod states;

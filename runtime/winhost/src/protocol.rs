@@ -34,7 +34,7 @@
 //! |---|---|---|
 //! | `option <key> <value>` | `ok` | Session option (Android's `ICore.setOption`): a core variable (e.g. `mgba_skip_bios ON`) or a contract one (`anyconsole.audio off`). Before `load` it already applies when the game loads; after that, the core sees the change on the next frame (GET_VARIABLE_UPDATE). A value not in the core's list: the core's default stays. |
 //! | `load <rom>` | `ok core=<name> version=<v> width=<w> height=<h> max_width=<w> max_height=<h> fps=<f> rate=<hz> render=<software/opengl/vulkan>` | Loads the ROM. Emulation stays **paused**. `render=opengl`/`vulkan`: the core draws on the GPU (`hw.rs`) and the frame reaches the region already read back, in the same format. |
-//! | `resume` | `ok` | Runs in real time (paced by audio or, with `--no-audio`, by a timer at the core's fps). |
+//! | `resume` | `ok` | Runs in real time (paced by audio or, with `--no-audio`, by a timer at the core's fps), at the game speed (see [Game speed](#game-speed)). |
 //! | `pause` | `ok frame=<n>` | Pauses and writes the SRAM. |
 //! | `step <n>` | `ok frame=<n>` | Paused only: runs `n` frames as fast as possible and replies with the total frames run. Frame `n` is already in the frame region when the reply arrives. |
 //! | `save-state <file>` | `ok bytes=<n>` | Writes the save state (atomic write). |
@@ -54,6 +54,15 @@
 //! goes along with each frame in the frame region ([`anyconsole_ipc::frame::FrameMeta`]).
 //!
 //! Input written to the channel between two `step`s applies from the next frame on.
+//!
+//! # Game speed
+//!
+//! `option anyconsole.speed <x>` (Android's `ICore.OPTION_SPEED`) sets how fast the game runs
+//! in real time: `1` normal, `2` fast forward, `0.5` slow motion (from `0.1` to `16`; anything
+//! else is `1`). It applies from the next frame, also while running. Away from `1` the sound is
+//! muted and a timer sets the pace; back at `1` the pace counts from that frame, so the game
+//! doesn't run a burst of frames to catch up. It has no effect online (`net-start`) or on `step`.
+//! The corehost starts at `1`; see `pace.rs`.
 //!
 //! # Errors
 //!

@@ -90,10 +90,14 @@ Keyboard and XInput controllers:
 | S | Open game details, or edit a palette |
 | Q / W | Switch screens |
 | F11 or Alt+Enter | Full screen |
+| Space (held, in game) | Fast forward |
 
 In game, Esc or Select + Start opens the menu:
 - four save-state slots with thumbnails (`%APPDATA%\AnyConsole\states`);
 - switching core, when more than one core opens the game;
+- game speed: ×0.5, normal, ×2 or ×4 (back to normal when the game closes).
+  Away from normal the sound is muted and a small label in the corner shows
+  the speed; online the game always runs at normal speed;
 - reset and quit.
 
 Other screens:

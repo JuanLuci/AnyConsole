@@ -4,11 +4,13 @@
 use anyconsole_winhost::online;
 use iced::widget::{Space, button, column, container, image, row, stack, text_input};
 use iced::{Alignment, ContentFit, Length, Padding};
+use iced::alignment::Horizontal;
 
 use super::{El, alpha, label, ring};
 use crate::app::{self, App, MENU, MenuItem, Message, Running, Target};
 use crate::catalog;
 use crate::i18n::Ago;
+use crate::speed::SPEEDS;
 use crate::states;
 use crate::style::{self, BOLD, EXTRA_BOLD, MEDIUM, size};
 
@@ -43,6 +45,14 @@ pub fn view(app: &App) -> El<'_> {
         }
         None => frame.into(),
     };
+    // Fast forward or slow motion: the speed, in the other corner.
+    let base: El = if r.speed_now != 1.0 {
+        let c = app.colors;
+        let badge = container(label((app.t.speed)(r.speed_now), size::CAPTION, BOLD, c.text)).padding([6, 10]).style(style::toast(c));
+        stack![base, container(badge).padding(12).width(Length::Fill).align_x(Horizontal::Right)].into()
+    } else {
+        base
+    };
     if r.menu.is_none() {
         return base;
     }
@@ -50,6 +60,7 @@ pub fn view(app: &App) -> El<'_> {
     if let Some(m) = r.expanded {
         layer = layer.push(match m {
             MenuItem::SwitchCore => cores_panel(app, r),
+            MenuItem::Speed => speed_panel(app, r),
             MenuItem::Online => online_panel(app, r),
             _ => slots_panel(app, r, m),
         });
@@ -90,6 +101,30 @@ fn online_panel<'a>(app: &'a App, r: &'a Running) -> El<'a> {
         ]
         .spacing(10)
         .width(380),
+    )
+    .padding(20)
+    .style(style::panel(c))
+    .into()
+}
+
+/// "Game speed": slow motion, normal and fast forward; the key holds fast forward too.
+fn speed_panel<'a>(app: &'a App, r: &'a Running) -> El<'a> {
+    let c = app.colors;
+    let tx = app.t;
+    let chips = SPEEDS.iter().enumerate().map(|(i, &s)| {
+        let t = Target::Speed(i);
+        let current = s == r.speed;
+        let b = button(label((tx.speed)(s), size::LABEL, BOLD, if current { c.text } else { c.text_secondary }))
+            .on_press(Message::Click(t.clone()))
+            .padding([10, 14])
+            .style(style::chip(c, current));
+        ring(app, &t, style::RADIUS_BUTTON, b)
+    });
+    let note = if r.online.is_some() { tx.speed_online } else { tx.speed_hint };
+    container(
+        column![label(tx.menu_speed, size::HEADING, BOLD, c.text), row(chips).spacing(4), label(note, size::CAPTION, MEDIUM, c.text_secondary)]
+            .spacing(12)
+            .width(360),
     )
     .padding(20)
     .style(style::panel(c))
