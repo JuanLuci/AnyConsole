@@ -129,6 +129,9 @@ fn shoot_all(lang: Lang, prefix: &str) {
     game.running.as_mut().unwrap().expanded = Some(MenuItem::SwitchCore);
     game.cursor = Some(Target::SwitchCore("mgba_libretro"));
     shoot(&game, prefix, "game-cores");
+    game.running.as_mut().unwrap().expanded = Some(MenuItem::Online);
+    game.cursor = Some(Target::NetHost);
+    shoot(&game, prefix, "game-online");
     game.running.as_mut().unwrap().menu = None;
     shoot(&game, prefix, "game");
 }

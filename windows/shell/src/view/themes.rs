@@ -173,7 +173,8 @@ fn editor<'a>(app: &'a App, e: &'a Editor) -> El<'a> {
             .style(style::chip(c, selected));
         ring(app, &t, style::RADIUS_BUTTON, b)
     }))
-    .spacing(2);
+    .spacing(2)
+    .wrap();
 
     let hue_stops: Vec<Color> = (0..=6).map(|i| theme::color(theme::from_hsv(i as f32 * 60.0, 1.0, 1.0))).collect();
     let current = theme::color(e.draft.get(e.slot));
@@ -231,7 +232,8 @@ fn editor<'a>(app: &'a App, e: &'a Editor) -> El<'a> {
         hex,
     ]
     .spacing(8)
-    .width(340);
+    // The four color chips fit on one line in both languages.
+    .width(372);
 
     let issues = theme::issues(&e.draft);
     let mut notes = column![].spacing(4);
