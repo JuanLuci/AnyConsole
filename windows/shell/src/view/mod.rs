@@ -14,6 +14,7 @@ use crate::icons::{self, Icon};
 use crate::style::{self, MEDIUM, size};
 use crate::theme::Colors;
 
+pub use game::OPTIONS_ID;
 pub use library::{ROW_HEIGHT, ROWS_ID, TILE_PITCH, row_id};
 
 pub type El<'a> = Element<'a, Message>;

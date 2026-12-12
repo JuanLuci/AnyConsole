@@ -19,6 +19,7 @@ use anyconsole_winhost::online::Commands;
 use anyconsole_winhost::protocol;
 use anyconsole_winhost::spawn::CoreProcess;
 
+use crate::core_options::{self, CoreOption};
 use crate::i18n::Strings;
 
 /// Maximum frame size of the region. Covers the 2D consoles and the PS1
@@ -122,8 +123,9 @@ pub struct Paths<'a> {
     pub core: &'a Path,
     pub save_dir: &'a Path,
     pub system_dir: &'a Path,
-    /// Libretro options sent before `load` (`catalog::CoreSpec::options`).
-    pub options: &'a [(&'a str, &'a str)],
+    /// Libretro options sent before `load`, in order: the catalog's, then the user's
+    /// (`core_options::startup`).
+    pub options: &'a [(String, String)],
 }
 
 const LOG_LINES: usize = 200;
@@ -262,6 +264,16 @@ impl Session {
         self.cmd(&format!("load-state {}", path.display()), Duration::from_secs(10)).map(|_| ())
     }
 
+    /// The options the core declared (`get-options`). A reply that can't be read is an empty list.
+    pub fn get_options(&mut self) -> Result<Vec<CoreOption>, String> {
+        self.cmd("get-options", Duration::from_secs(5)).map(|r| core_options::parse(&r))
+    }
+
+    /// Changes one of the core's options (some cores only apply it on the next game).
+    pub fn set_option(&mut self, key: &str, value: &str) -> Result<(), String> {
+        self.cmd(&format!("option {key} {value}"), Duration::from_secs(5)).map(|_| ())
+    }
+
     /// Game speed: 1 normal, 2 fast forward, 0.5 slow motion (see `crate::speed`).
     pub fn set_speed(&mut self, speed: f32) -> Result<(), String> {
         self.cmd(&format!("option anyconsole.speed {}", crate::speed::option_value(speed)), Duration::from_secs(5)).map(|_| ())
@@ -386,8 +398,8 @@ mod tests {
         let rom = repo.join("../AnyConsole-deps/roms/nes/240pee.nes");
         let tmp = std::env::temp_dir().join(format!("anyconsole-opt-{}", std::process::id()));
         std::fs::create_dir_all(&tmp).unwrap();
-        let options = crate::catalog::spec("nestopia_libretro").unwrap().options;
-        let s = Session::start(Paths { corehost: &corehost, core: &core, save_dir: &tmp, system_dir: &tmp, options }, &rom, &crate::i18n::PT)
+        let options = core_options::startup(crate::catalog::spec("nestopia_libretro").unwrap().options, None);
+        let s = Session::start(Paths { corehost: &corehost, core: &core, save_dir: &tmp, system_dir: &tmp, options: &options }, &rom, &crate::i18n::PT)
             .unwrap_or_else(|e| panic!("start: {e}"));
         assert_eq!(s.info.width, 256);
         s.quit();

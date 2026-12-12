@@ -2,7 +2,7 @@
 //! switching opening to the right of the menu).
 
 use anyconsole_winhost::online;
-use iced::widget::{Space, button, column, container, image, row, stack, text_input};
+use iced::widget::{Space, button, column, container, image, row, scrollable, stack, text_input};
 use iced::{Alignment, ContentFit, Length, Padding};
 use iced::alignment::Horizontal;
 
@@ -16,6 +16,9 @@ use crate::style::{self, BOLD, EXTRA_BOLD, MEDIUM, size};
 
 /// Width of the menu panel.
 const PANEL: f32 = 320.0;
+
+/// The core options list (scrolled to follow the focus, see `App::scroll_to_focus`).
+pub const OPTIONS_ID: &str = "core-options";
 
 pub fn view(app: &App) -> El<'_> {
     let Some(r) = &app.running else { return Space::new().into() };
@@ -61,6 +64,7 @@ pub fn view(app: &App) -> El<'_> {
         layer = layer.push(match m {
             MenuItem::SwitchCore => cores_panel(app, r),
             MenuItem::Speed => speed_panel(app, r),
+            MenuItem::CoreOptions => options_panel(app, r),
             MenuItem::Online => online_panel(app, r),
             _ => slots_panel(app, r, m),
         });
@@ -126,6 +130,51 @@ fn speed_panel<'a>(app: &'a App, r: &'a Running) -> El<'a> {
             .spacing(12)
             .width(360),
     )
+    .padding(20)
+    .style(style::panel(c))
+    .into()
+}
+
+/// "Core options": every option the core declared, with its value. Some cores declare over a
+/// hundred, so the list scrolls (and follows the focus); a long name wraps.
+fn options_panel<'a>(app: &'a App, r: &'a Running) -> El<'a> {
+    let c = app.colors;
+    let tx = app.t;
+    let reset = button(label(tx.core_options_reset, size::LABEL, BOLD, c.text))
+        .on_press(Message::Click(Target::OptionsReset))
+        .padding([10, 14])
+        .style(style::chip(c, false));
+    let mut list = column![].spacing(2);
+    for (i, o) in r.options.iter().enumerate() {
+        let t = Target::CoreOption(i);
+        let line = row![
+            label(o.desc.as_str(), size::BODY, MEDIUM, c.text).width(Length::FillPortion(3)),
+            label(o.value.as_str(), size::BODY, BOLD, c.accent).width(Length::FillPortion(2)).align_x(Horizontal::Right),
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center);
+        list = list.push(button(line).on_press(Message::Click(t.clone())).width(Length::Fill).padding([10, 14]).style(style::menu_item(c, app.focused(&t))));
+    }
+    let body: El = if r.options.is_empty() {
+        label(tx.core_options_none, size::BODY, MEDIUM, c.text_secondary).into()
+    } else {
+        scrollable(list.padding(Padding { right: 12.0, ..Padding::ZERO }))
+            .id(OPTIONS_ID)
+            .direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(4).scroller_width(4)))
+            .height(Length::Fill)
+            .into()
+    };
+    container(
+        column![
+            label(tx.menu_core_options, size::HEADING, BOLD, c.text),
+            label(tx.core_options_hint, size::CAPTION, MEDIUM, c.text_secondary),
+            ring(app, &Target::OptionsReset, style::RADIUS_BUTTON, reset),
+            body,
+        ]
+        .spacing(12)
+        .width(520),
+    )
+    .height(Length::Fill)
     .padding(20)
     .style(style::panel(c))
     .into()

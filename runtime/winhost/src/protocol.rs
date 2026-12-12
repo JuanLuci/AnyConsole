@@ -33,6 +33,7 @@
 //! | Command | Reply | What it does |
 //! |---|---|---|
 //! | `option <key> <value>` | `ok` | Session option (Android's `ICore.setOption`): a core variable (e.g. `mgba_skip_bios ON`) or a contract one (`anyconsole.audio off`). Before `load` it already applies when the game loads; after that, the core sees the change on the next frame (GET_VARIABLE_UPDATE). A value not in the core's list: the core's default stays. |
+//! | `get-options` | `ok <json>` | The options the core declared, for the app's menu (see [Core options](#core-options)). |
 //! | `load <rom>` | `ok core=<name> version=<v> width=<w> height=<h> max_width=<w> max_height=<h> fps=<f> rate=<hz> render=<software/opengl/vulkan>` | Loads the ROM. Emulation stays **paused**. `render=opengl`/`vulkan`: the core draws on the GPU (`hw.rs`) and the frame reaches the region already read back, in the same format. |
 //! | `resume` | `ok` | Runs in real time (paced by audio or, with `--no-audio`, by a timer at the core's fps), at the game speed (see [Game speed](#game-speed)). |
 //! | `pause` | `ok frame=<n>` | Pauses and writes the SRAM. |
@@ -63,6 +64,15 @@
 //! muted and a timer sets the pace; back at `1` the pace counts from that frame, so the game
 //! doesn't run a burst of frames to catch up. It has no effect online (`net-start`) or on `step`.
 //! The corehost starts at `1`; see `pace.rs`.
+//!
+//! # Core options
+//!
+//! `get-options` answers with the same JSON as Android's `ICore.getOptions` (API 5), on the
+//! reply's line after `ok `: `[{"key","desc","value","values":["a","b"]}]`, in the core's order,
+//! with `value` the current one (what `option` asked for, if the core accepts it; otherwise the
+//! core's default). Line breaks inside the texts are escaped, so the reply stays one line. It's
+//! `[]` before `load` and for a core without options. Changing one is `option <key> <value>`:
+//! some cores apply it right away, others only on the next game.
 //!
 //! # Errors
 //!
@@ -193,6 +203,7 @@ pub enum Command<'a> {
     SaveSram,
     Reset,
     Status,
+    GetOptions,
     NetStart { players: usize, local: usize, delay: u32, window: u32, host: bool, file: &'a str },
     NetStop,
     NetPush(&'a str),
@@ -224,6 +235,7 @@ pub fn parse(line: &str) -> Result<Command<'_>, String> {
         "save-sram" => Command::SaveSram,
         "reset" => Command::Reset,
         "status" => Command::Status,
+        "get-options" => Command::GetOptions,
         "net-start" => {
             let bad = || format!("net-start: use <players> <local> <delay> <window> <host/guest> <file>, got '{arg}'");
             let mut words = arg.splitn(6, ' ');
@@ -272,6 +284,7 @@ mod tests {
         assert_eq!(parse("step 120"), Ok(Command::Step(120)));
         assert_eq!(parse("step"), Ok(Command::Step(1)));
         assert_eq!(parse("quit"), Ok(Command::Quit));
+        assert_eq!(parse("get-options\r\n"), Ok(Command::GetOptions));
         assert_eq!(parse("option mgba_skip_bios ON\r\n"), Ok(Command::Option("mgba_skip_bios", "ON")));
         assert_eq!(parse("option fceumm_palette  real time  "), Ok(Command::Option("fceumm_palette", "real time")));
         assert!(parse("option").is_err());

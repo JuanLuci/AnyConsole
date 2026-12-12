@@ -181,6 +181,7 @@ pub fn handle(cmd: Command) -> String {
             RUNNING.load(Acquire) as u8,
             lock(&SESSION).is_some() as u8
         )),
+        Command::GetOptions => Ok(env::with_options(|o| o.describe())),
         Command::NetStart { players, local, delay, window, host, file } => {
             net_start(players, local, delay, window, host, Path::new(file))
         }
@@ -773,4 +774,28 @@ unsafe extern "C" fn input_state(port: c_uint, device: c_uint, index: c_uint, id
     let pads = lock(&IO.pads);
     let Some(pad) = pads.get(port as usize) else { return 0 };
     input_value(pad.buttons, &pad.axes, device, index, id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `get-options` answers with `Options::describe` on the reply's line: `[]` while no core
+    /// declared anything, then the variables with the value `option` asked for.
+    #[test]
+    fn get_options_answers_with_the_declared_variables() {
+        assert_eq!(handle(Command::GetOptions), "ok []");
+        env::with_options(|o| {
+            o.declare("test_region", "Region; Auto|NTSC|PAL");
+            o.declare("test_name", "A \"long\"\nname; on|off");
+        });
+        env::set_option("test_region", "PAL");
+        assert_eq!(
+            handle(Command::GetOptions),
+            r#"ok [{"key":"test_region","desc":"Region","value":"PAL","values":["Auto","NTSC","PAL"]},{"key":"test_name","desc":"A \"long\"\nname","value":"on","values":["on","off"]}]"#
+        );
+        assert!(!handle(Command::GetOptions).contains('\n'), "one line per reply");
+        env::with_options(CoreOptions::reset_core);
+        assert_eq!(handle(Command::GetOptions), "ok []");
+    }
 }
