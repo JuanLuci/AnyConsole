@@ -81,7 +81,12 @@ class Importer private constructor(context: Context) {
          * no archives, BIOS or GPU drivers, and only games new to the library.
          */
         val quiet: Boolean = false,
+        /** Files a quiet rescan already found not to be games; empty reads them all again. */
+        val checked: Map<String, FolderWatch.Checked> = emptyMap(),
     ) {
+        /** Quiet rescan: every file it listed, and what it learned about them. */
+        val seen = HashSet<String>()
+        val learned = HashMap<String, FolderWatch.Checked>()
         val added = ArrayList<Game>()
         val existing = HashSet<String>()
         val notes = ArrayList<String>()
@@ -137,7 +142,8 @@ class Importer private constructor(context: Context) {
                 val folders = watched.folders.value
                 if (folders.isEmpty()) return@withLock
                 val cores = CoreRegistry.query(app)
-                val batch = Batch(ask = false, quiet = true)
+                // "Scan now" looks at everything again.
+                val batch = Batch(ask = false, quiet = true, checked = if (announceNothing) emptyMap() else watched.checked)
                 for (f in folders) {
                     val tree = Uri.parse(f.uri)
                     val readable = hasReadPermission(tree) && DocumentTree.name(app.contentResolver, tree) != null
@@ -149,6 +155,7 @@ class Importer private constructor(context: Context) {
                         Log.w(TAG, "Rescan ${f.uri}", e)
                     }
                 }
+                watched.setChecked(batch.seen, batch.learned)
                 val new = batch.added.filter { it.id !in batch.existing }
                 when {
                     new.isEmpty() -> if (announceNothing) emit(Event.Message(app.getString(R.string.folders_nothing_new)))
@@ -190,14 +197,13 @@ class Importer private constructor(context: Context) {
         val resolver = app.contentResolver
         val folders = FolderScan.folders(DocumentTree.root(tree)) { DocumentTree.list(resolver, tree, it) }
         for (files in folders) {
+            if (batch.quiet) {
+                addQuietly(files, cores, batch)
+                continue
+            }
             val rest = ArrayList<FolderScan.Entry<Uri>>()
             for (f in files) {
                 when {
-                    // Archives and drivers fall out in [FolderScan.games]: no core opens their extension here.
-                    batch.quiet -> {
-                        val bios = Bios.isCandidate(f.name, f.size) && readBios(f.name, f.size) { resolver.openInputStream(f.ref) } != null
-                        if (!bios) rest += f
-                    }
                     isDriverZip(f.ref, f.name) -> addDriver(f.name, batch) { resolver.openInputStream(f.ref) }
                     Archives.isArchive(f.name) && !Bios.isNamed(f.name) && !keepsWhole(f.ref, f.name, cores) -> runStep { addArchive(f.ref, f.name, cores, batch) }
                     Bios.isCandidate(f.name, f.size) && installIfBios(f.name, f.size, batch) { resolver.openInputStream(f.ref) } -> Unit
@@ -210,14 +216,40 @@ class Importer private constructor(context: Context) {
                 knownConsole = { library.sniffConsole(it.ref, it.name) != null },
                 read = { library.readSheet(it) },
             )
-            val keep = if (batch.quiet) {
-                FolderWatch.fresh(games.map { it.main.ref.toString() }, library.games.value.map { it.id }, watched.removed).toSet()
-            } else {
-                null
-            }
-            for (g in games) {
-                if (keep == null || g.main.ref.toString() in keep) addGame(g.main.ref, g.main.name, g.extras.map { it.ref }, cores, batch)
-            }
+            for (g in games) addGame(g.main.ref, g.main.name, g.extras.map { it.ref }, cores, batch)
+        }
+    }
+
+    /**
+     * One folder's [files] in a quiet rescan: only plain game files new to the
+     * library. Archives and drivers fall out in [FolderScan.games], since no core
+     * opens their extension here; what needs reading is up to [FolderWatch.quietScan].
+     */
+    private suspend fun addQuietly(files: List<FolderScan.Entry<Uri>>, cores: List<CoreInfo>, batch: Batch) {
+        val resolver = app.contentResolver
+        val inLibrary = library.games.value
+        val known = HashSet<String>()
+        for (g in inLibrary) {
+            known += FolderWatch.documentKey(g.id)
+            g.extras.mapTo(known) { FolderWatch.documentKey(it.toString()) }
+        }
+        val removed = watched.removed
+        removed.mapTo(known, FolderWatch::documentKey)
+        files.mapTo(batch.seen) { FolderWatch.documentKey(it.ref.toString()) }
+        val found = FolderWatch.quietScan(
+            files,
+            key = { FolderWatch.documentKey(it.toString()) },
+            known = known,
+            checked = batch.checked,
+            opens = { name -> opens(name, cores) },
+            isBios = { f -> readBios(f.name, f.size) { resolver.openInputStream(f.ref) } != null },
+            knownConsole = { library.sniffConsole(it.ref, it.name) != null },
+            read = { library.readSheet(it) },
+        )
+        batch.learned += found.learned
+        val keep = FolderWatch.fresh(found.games.map { it.main.ref.toString() }, inLibrary.map { it.id }, removed).toSet()
+        for (g in found.games) {
+            if (g.main.ref.toString() in keep) addGame(g.main.ref, g.main.name, g.extras.map { it.ref }, cores, batch)
         }
     }
 

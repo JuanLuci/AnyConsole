@@ -50,6 +50,80 @@ object FolderWatch {
         return found.filter { skip.add(documentKey(it)) }
     }
 
+    /**
+     * A file a quiet rescan read and found not to be a game: a BIOS, or a .bin
+     * whose content names no console. Not read again while its [size] stays.
+     */
+    data class Checked(val size: Long, val bios: Boolean)
+
+    /** What a quiet rescan found in one folder: the [games] to add and what it learned about the others. */
+    class Found<T>(val games: List<GameFiles.Group<FolderScan.Entry<T>>>, val learned: Map<String, Checked>)
+
+    /**
+     * The quiet rescan of one folder's [files], deciding from the listing what
+     * needs reading. Files [known] (keys of the library's games, their extras
+     * and removed games, see [documentKey]) and files [checked] before with the
+     * same size are not read: no BIOS check ([isBios]), no console check
+     * ([knownConsole]). Sheets are still [read], so a new track doesn't become a
+     * game of its own. [opens]: some installed core opens that file name.
+     */
+    fun <T> quietScan(
+        files: List<FolderScan.Entry<T>>,
+        key: (T) -> String,
+        known: Set<String>,
+        checked: Map<String, Checked>,
+        opens: (String) -> Boolean,
+        isBios: (FolderScan.Entry<T>) -> Boolean,
+        knownConsole: (FolderScan.Entry<T>) -> Boolean,
+        read: (T) -> String?,
+    ): Found<T> {
+        val learned = HashMap<String, Checked>()
+        fun memo(e: FolderScan.Entry<T>): Checked? = checked[key(e.ref)]?.takeIf { e.size >= 0 && it.size == e.size }
+        fun skipsReading(e: FolderScan.Entry<T>) = key(e.ref) in known || memo(e) != null
+        val rest = ArrayList<FolderScan.Entry<T>>()
+        for (f in files) {
+            // A BIOS is never a game, and never a track of one.
+            if (memo(f)?.bios == true) continue
+            if (!skipsReading(f) && Bios.isCandidate(f.name, f.size) && isBios(f)) {
+                if (f.size >= 0) learned[key(f.ref)] = Checked(f.size, bios = true)
+                continue
+            }
+            rest += f
+        }
+        val games = FolderScan.games(
+            rest,
+            opens = opens,
+            knownConsole = { e ->
+                // Already in the library, removed, or seen to name no console: fresh drops it either way.
+                if (skipsReading(e)) {
+                    false
+                } else {
+                    knownConsole(e).also { if (!it && e.size >= 0) learned[key(e.ref)] = Checked(e.size, bios = false) }
+                }
+            },
+            read = read,
+        )
+        return Found(games.filter { key(it.main.ref) !in known }, learned)
+    }
+
+    fun encodeChecked(checked: Map<String, Checked>): String = JSONObject().apply {
+        for ((k, c) in checked) put(k, JSONObject().put("size", c.size).apply { if (c.bios) put("bios", true) })
+    }.toString()
+
+    fun decodeChecked(raw: String?): Map<String, Checked> {
+        if (raw.isNullOrEmpty()) return emptyMap()
+        return try {
+            val o = JSONObject(raw)
+            o.keys().asSequence().mapNotNull { k ->
+                val c = o.optJSONObject(k) ?: return@mapNotNull null
+                if (!c.has("size")) return@mapNotNull null
+                k to Checked(c.optLong("size", -1), c.optBoolean("bios"))
+            }.toMap()
+        } catch (e: JSONException) {
+            emptyMap()
+        }
+    }
+
     fun encode(list: List<WatchedFolder>): String = JSONArray().apply {
         for (f in list) put(JSONObject().put("uri", f.uri).put("name", f.name).apply { if (f.missing) put("missing", true) })
     }.toString()
@@ -82,6 +156,16 @@ class WatchedFolders(private val prefs: SharedPreferences) {
     /** Games removed from the library while a folder was watched: a quiet rescan leaves them out. */
     val removed: Set<String> get() = prefs.getStringSet(KEY_REMOVED, emptySet()).orEmpty()
 
+    /** Files a quiet rescan found not to be games ([FolderWatch.Checked]), by [FolderWatch.documentKey]. */
+    val checked: Map<String, FolderWatch.Checked> get() = FolderWatch.decodeChecked(prefs.getString(KEY_CHECKED, null))
+
+    /** After a rescan: what it [learned], over what is still [seen] in the folders. */
+    @Synchronized
+    fun setChecked(seen: Set<String>, learned: Map<String, FolderWatch.Checked>) {
+        val next = checked.filterKeys { it in seen } + learned
+        prefs.edit().putString(KEY_CHECKED, FolderWatch.encodeChecked(next)).apply()
+    }
+
     @Synchronized
     fun add(uri: String, name: String) = save(FolderWatch.added(_folders.value, WatchedFolder(uri, name)))
 
@@ -91,7 +175,7 @@ class WatchedFolders(private val prefs: SharedPreferences) {
         val next = _folders.value.filterNot { it.uri == uri }
         save(next)
         // With nothing watched, nothing can bring a removed game back by itself.
-        if (next.isEmpty()) prefs.edit().remove(KEY_REMOVED).apply()
+        if (next.isEmpty()) prefs.edit().remove(KEY_REMOVED).remove(KEY_CHECKED).apply()
     }
 
     @Synchronized
@@ -125,6 +209,7 @@ class WatchedFolders(private val prefs: SharedPreferences) {
     companion object {
         private const val KEY_FOLDERS = "folders"
         private const val KEY_REMOVED = "removed"
+        private const val KEY_CHECKED = "checked"
 
         @Volatile
         private var instance: WatchedFolders? = null
