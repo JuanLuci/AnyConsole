@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Circular sample queue with one producer (emulation thread) and one
-//! consumer (AAudio's real-time callback). No lock or allocation on the
-//! consumer side, which must not block.
+//! consumer (the real-time audio thread: AAudio's callback on Android, the
+//! WASAPI event thread in `anyconsole-winhost` on Windows). No lock or
+//! allocation on the consumer side, which must not block.
 
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicUsize, Ordering::*};

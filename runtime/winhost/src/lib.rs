@@ -20,8 +20,6 @@ pub mod padlink;
 pub mod pixels;
 pub mod png;
 pub mod protocol;
-pub mod resample;
-pub mod ring;
 
 #[cfg(windows)]
 pub mod audio;

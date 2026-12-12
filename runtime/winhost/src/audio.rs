@@ -25,8 +25,9 @@ use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use crate::resample::Resampler;
-use crate::ring::Ring;
+use anyconsole_retro::resample::Resampler;
+use anyconsole_retro::ring::Ring;
+
 use crate::win::*;
 
 /// Buffer requested from WASAPI: 20 ms (in 100 ns units).

@@ -2,9 +2,11 @@
 //! Sample rate conversion, stereo, 16 bits.
 //!
 //! Cores use rates the hardware doesn't have (the GBA, for example, outputs at
-//! 32768 or 65536 Hz), and AAudio's low-latency path only accepts the device's
-//! native rate. Linear interpolation: cheap and with no delay, good enough for
-//! 8/16/32-bit console sound. Can be swapped for sinc if needed.
+//! 32768 or 65536 Hz), and the audio output works at the device's rate:
+//! AAudio's low-latency path only accepts the native rate on Android, and on
+//! Windows `anyconsole-winhost` opens WASAPI at the mix format's rate. Linear
+//! interpolation: cheap and with no delay, good enough for 8/16/32-bit console
+//! sound. Can be swapped for sinc if needed.
 
 pub struct Resampler {
     /// How many input frames we advance per output frame.
