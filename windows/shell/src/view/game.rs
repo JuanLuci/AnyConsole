@@ -120,7 +120,7 @@ fn speed_panel<'a>(app: &'a App, r: &'a Running) -> El<'a> {
             .style(style::chip(c, current));
         ring(app, &t, style::RADIUS_BUTTON, b)
     });
-    let note = if r.online.is_some() { tx.speed_online } else { tx.speed_hint };
+    let note = if r.online_now() { tx.speed_online } else { tx.speed_hint };
     container(
         column![label(tx.menu_speed, size::HEADING, BOLD, c.text), row(chips).spacing(4), label(note, size::CAPTION, MEDIUM, c.text_secondary)]
             .spacing(12)

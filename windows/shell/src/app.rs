@@ -186,6 +186,13 @@ pub struct Running {
     pub speed_now: f32,
 }
 
+impl Running {
+    /// Playing online right now (see [`speed::online`]).
+    pub fn online_now(&self) -> bool {
+        speed::online(self.online.is_some(), self.online.as_ref().is_some_and(|o| o.status().ended))
+    }
+}
+
 /// Palette editor. The controls use the current theme; only the preview uses
 /// the draft, so a bad palette never makes the editor unreadable.
 pub struct Editor {
@@ -1279,7 +1286,7 @@ impl App {
         let Some(r) = &mut self.running else { return };
         let Some(&s) = SPEEDS.get(i) else { return };
         r.speed = s;
-        let online = r.online.is_some();
+        let online = r.online_now();
         self.apply_speed();
         if !online {
             self.close_menu();
@@ -1299,7 +1306,7 @@ impl App {
     /// Tells the corehost the speed the game should run at, when it changed.
     fn apply_speed(&mut self) {
         let Some(r) = &mut self.running else { return };
-        let want = speed::effective(r.speed, r.fast, r.online.is_some());
+        let want = speed::effective(r.speed, r.fast, r.online_now());
         if want == r.speed_now {
             return;
         }
@@ -1646,6 +1653,8 @@ impl App {
         if self.toast.is_some() && self.now >= self.toast_until {
             self.toast = None;
         }
+        // An online session that ended by itself gives the menu's speed back.
+        self.apply_speed();
         if let Some(r) = &self.running {
             if self.input.menu.swap(false, Ordering::Relaxed) && r.menu.is_none() {
                 self.open_menu();
@@ -2305,6 +2314,19 @@ mod tests {
         // Slow motion, picked with the mouse.
         let _ = app.update(Message::Click(Target::Speed(0)));
         assert_eq!(speed_now(&app), 0.5);
+    }
+
+    #[test]
+    fn the_clock_applies_a_speed_that_was_waiting() {
+        let mut app = app("graphite", true);
+        running(&mut app, false);
+        // Picked while online: the speed waited at 1. When the session ends by itself,
+        // the next tick of the controller clock sends the menu's speed.
+        let r = app.running.as_mut().unwrap();
+        r.speed = 2.0;
+        assert_eq!(speed_now(&app), 1.0);
+        let _ = app.update(Message::Pad(0));
+        assert_eq!(speed_now(&app), 2.0);
     }
 
     #[test]

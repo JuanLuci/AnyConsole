@@ -19,6 +19,13 @@ pub fn effective(menu: f32, held: bool, online: bool) -> f32 {
     }
 }
 
+/// Playing online right now: there is a session and it hasn't ended. One that ended by
+/// itself (the other side left, the connection dropped) stays until "Stop", but the game
+/// is alone again and the menu's speed applies.
+pub fn online(session: bool, ended: bool) -> bool {
+    session && !ended
+}
+
 /// The value of `option anyconsole.speed`: "0.5", "1", "2"...
 pub fn option_value(speed: f32) -> String {
     speed.to_string()
@@ -37,6 +44,14 @@ mod tests {
         assert_eq!(effective(4.0, true, false), 4.0, "already faster than the key");
         assert_eq!(effective(4.0, false, true), 1.0);
         assert_eq!(effective(2.0, true, true), 1.0);
+    }
+
+    #[test]
+    fn an_ended_session_is_not_online() {
+        assert!(!online(false, false));
+        assert!(online(true, false));
+        assert!(!online(true, true), "the other side left: alone again");
+        assert_eq!(effective(2.0, false, online(true, true)), 2.0);
     }
 
     #[test]
