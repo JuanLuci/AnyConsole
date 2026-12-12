@@ -15,4 +15,8 @@
     <string name="store_size">%1$.1f MB</string>
     <string name="store_empty_body">No emulator yet. Download the cores for the consoles you play; they run inside the app.</string>
     <string name="store_unpublished">The core store is not online yet. Cores installed as apps keep working.</string>
+    <string name="store_warning_experimental">Experimental</string>
+    <string name="store_warning_experimental_body">Still early: it may not start, or may close in the middle of a game, even on a strong phone.</string>
+    <string name="store_warning_heavy">Heavy</string>
+    <string name="store_warning_heavy_body">Works, but needs a strong phone to run at full speed.</string>
 </resources>
