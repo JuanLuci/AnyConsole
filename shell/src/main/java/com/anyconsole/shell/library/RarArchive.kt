@@ -1,32 +1,75 @@
 package com.anyconsole.shell.library
 
-import me.zhanghai.android.libarchive.Archive
-import me.zhanghai.android.libarchive.ArchiveEntry
-import me.zhanghai.android.libarchive.ArchiveException
-import java.io.Closeable
+import com.github.junrar.Archive
+import com.github.junrar.ArchiveOptions
+import com.github.junrar.exception.InitDeciphererFailedException
+import com.github.junrar.exception.MissingNextVolumeException
+import com.github.junrar.exception.MissingPreviousVolumeException
+import com.github.junrar.exception.RarException
+import com.github.junrar.exception.UnsupportedDictionarySizeException
+import com.github.junrar.exception.UnsupportedRarEncryptedException
+import com.github.junrar.exception.UnsupportedRarMethodException
+import com.github.junrar.exception.UnsupportedRarVersionException
+import com.github.junrar.exception.WrongPasswordException
+import com.github.junrar.io.SeekableReadOnlyByteChannel
+import com.github.junrar.rarfile.FileHeader
+import com.github.junrar.rarfile.HostSystem
+import com.github.junrar.rarfile.rar5.Rar5RedirType
+import com.github.junrar.volume.Volume
+import com.github.junrar.volume.VolumeManager
+import java.io.EOFException
 import java.io.IOException
-import java.io.InputStream
+import java.io.OutputStream
 import java.nio.Buffer
 import java.nio.ByteBuffer
 import java.nio.channels.SeekableByteChannel
 
 /**
- * .rar (RAR4 and RAR5) through libarchive (BSD), via libarchive-android (Apache 2.0).
+ * .rar (RAR4 and RAR5) through junrar, which is plain Java under the UnRAR license
+ * (see LICENSE.md: allowed in `shell` only). As that license asks: this code may not
+ * be used to develop a RAR (WinRAR) compatible archiver.
  *
- * libarchive only reads forward, so [Archives.Reader.items] costs one pass over the
- * headers and [Archives.Reader.read] opens the archive again. What libarchive can't
- * do (encrypted headers, split archives) is caught from the archive's own first header
- * before any native code runs, so the user gets a message instead of a vague error.
+ * Before junrar sees the archive, its first header says whether the file list is
+ * encrypted or the archive is one part of several; after junrar reads the file list,
+ * each entry says whether it is encrypted, a link, or needs a dictionary bigger than
+ * the memory the app can spare. All of those are refused with an [Archives.Reason]
+ * before anything is extracted.
+ *
+ * Extraction runs on the caller's thread and pushes the content into the caller's
+ * stream ([Archive.extractFile]); [Archive.getInputStream] would start a thread.
  */
 internal object RarArchive {
 
-    fun open(channel: SeekableByteChannel): Archives.Reader {
+    /** [memory]: the most a dictionary may take, in bytes (see [heapBudget]). */
+    fun open(channel: SeekableByteChannel, memory: Long = heapBudget()): Archives.Reader {
         val head = ByteArray(HEAD_BYTES)
         channel.position(0)
         val got = readFully(channel, head)
         val info = RarHeader.parse(head.copyOf(got)) ?: throw Archives.Unreadable(Archives.Reason.DAMAGED)
         RarHeader.refusal(info)?.let { throw Archives.Unreadable(it) }
-        return EntryReader { LibArchiveEntries(channel, info) }
+
+        val options = ArchiveOptions.builder().maxDictionarySize(memory.coerceAtLeast(1)).build()
+        val archive = junrar {
+            channel.position(0)
+            Archive(OneVolume(channel), options)
+        }
+        try {
+            if (archive.hasBrokenHeaders()) throw Archives.Unreadable(Archives.Reason.DAMAGED)
+            return JunrarReader(archive, junrar { archive.fileHeaders }, memory)
+        } catch (e: Throwable) {
+            runCatching { archive.close() }
+            throw e
+        }
+    }
+
+    /**
+     * Half of the heap still free: what a dictionary may take while the importer's own
+     * buffers and the rest of the app keep running.
+     */
+    fun heapBudget(): Long {
+        val rt = Runtime.getRuntime()
+        val used = rt.totalMemory() - rt.freeMemory()
+        return ((rt.maxMemory() - used) / 2).coerceAtLeast(1)
     }
 
     /** Enough for the signature and the first header of both versions. */
@@ -37,13 +80,196 @@ internal object RarArchive {
         while (buf.hasRemaining() && channel.read(buf) >= 0) Unit
         return buf.position()
     }
+
+    /** Runs a junrar call, turning its failures into what the importer understands. */
+    private inline fun <T> junrar(call: () -> T): T = try {
+        call()
+    } catch (e: RarException) {
+        throw RarFailure.of(e)
+    } catch (e: OutOfMemoryError) {
+        throw Archives.Unreadable(Archives.Reason.MEMORY, e)
+    }
+}
+
+/** What each junrar failure means to the user. */
+internal object RarFailure {
+
+    fun reasonFor(e: RarException): Archives.Reason = when (e) {
+        is UnsupportedRarEncryptedException, is WrongPasswordException, is InitDeciphererFailedException ->
+            Archives.Reason.ENCRYPTED
+        is MissingNextVolumeException, is MissingPreviousVolumeException -> Archives.Reason.MULTI_VOLUME
+        is UnsupportedDictionarySizeException -> Archives.Reason.MEMORY
+        is UnsupportedRarMethodException, is UnsupportedRarVersionException -> Archives.Reason.UNSUPPORTED
+        else -> Archives.Reason.DAMAGED
+    }
+
+    /**
+     * junrar wraps everything it catches in a [RarException]. A read error of the file
+     * itself is passed on as it is (the importer reports it like any other); the end of
+     * the file arriving too soon means the archive is cut short.
+     */
+    fun of(e: RarException): IOException {
+        val io = generateSequence(e.cause) { it.cause }.firstOrNull { it is IOException }
+        if (io != null && io !is EOFException) return io as IOException
+        return Archives.Unreadable(reasonFor(e), e)
+    }
+}
+
+/**
+ * The entries of an open junrar [Archive]. Folders and links are left out; the rest
+ * must be readable as they are, or the whole archive is refused here, before the
+ * importer starts writing.
+ */
+internal class JunrarReader(
+    private val archive: Archive,
+    headers: List<FileHeader>,
+    memory: Long,
+) : Archives.Reader {
+
+    private val files = headers.filter { !it.isDirectory && !isLink(it) }
+
+    init {
+        // Solid archives decompress skipped entries too, so every entry counts.
+        if (headers.any { dictionaryOf(it) > memory }) throw Archives.Unreadable(Archives.Reason.MEMORY)
+        if (files.any { it.isEncrypted }) throw Archives.Unreadable(Archives.Reason.ENCRYPTED)
+    }
+
+    override val items = files.map { Archives.Item(Archives.clean(it.fileName), if (it.isUnpSizeUnknown) -1 else it.fullUnpackSize) }
+
+    override fun read(visit: (Archives.Item, Archives.Content) -> Unit) {
+        for ((header, item) in files.zip(items)) {
+            visit(item) { out -> extract(header, out) }
+        }
+    }
+
+    private fun extract(header: FileHeader, out: OutputStream) {
+        val watched = Watched(out)
+        try {
+            archive.extractFile(header, watched)
+        } catch (e: RarException) {
+            // A failure of the destination (full disk, cancelled import) is not the archive's.
+            watched.failure?.let { throw it }
+            throw RarFailure.of(e)
+        } catch (e: OutOfMemoryError) {
+            throw Archives.Unreadable(Archives.Reason.MEMORY, e)
+        }
+    }
+
+    override fun close() = archive.close()
+
+    companion object {
+        /** RAR 1.5 to 4.x decode with a fixed 4 MiB window. */
+        private const val RAR4_WINDOW = 4L shl 20
+
+        private const val S_IFMT = 0xF000
+        private const val S_IFLNK = 0xA000
+
+        fun dictionaryOf(h: FileHeader): Long = if (h.isRar5Container) h.rar5WinSize else RAR4_WINDOW
+
+        /** Symbolic and hard links, and RAR5's file copies: nothing of their own to extract. */
+        fun isLink(h: FileHeader): Boolean {
+            val redirection = h.redirection?.type
+            if (redirection != null && redirection != Rar5RedirType.NONE) return true
+            return h.hostOS == HostSystem.unix && h.fileAttr and S_IFMT == S_IFLNK
+        }
+    }
+
+    /** Remembers what the destination itself threw, which junrar would wrap. */
+    private class Watched(private val out: OutputStream) : OutputStream() {
+        var failure: Throwable? = null
+
+        override fun write(b: Int) = guard { out.write(b) }
+
+        override fun write(b: ByteArray, off: Int, len: Int) = guard { out.write(b, off, len) }
+
+        override fun flush() = guard { out.flush() }
+
+        private inline fun guard(block: () -> Unit) {
+            try {
+                block()
+            } catch (t: Throwable) {
+                failure = t
+                throw t
+            }
+        }
+    }
+}
+
+/** The one volume junrar gets: the channel the importer opened. */
+private class OneVolume(private val file: SeekableByteChannel) : VolumeManager {
+    override fun nextVolume(archive: Archive, lastVolume: Volume?): Volume? =
+        if (lastVolume != null) {
+            null
+        } else {
+            object : Volume {
+                override fun getChannel(): SeekableReadOnlyByteChannel = ChannelReader(file)
+                override fun getLength() = file.size()
+                override fun getArchive() = archive
+            }
+        }
+}
+
+/**
+ * junrar's view of a [SeekableByteChannel], with a small read buffer: junrar reads
+ * headers a few bytes at a time. Closing it leaves the channel to its owner.
+ */
+internal class ChannelReader(private val channel: SeekableByteChannel) : SeekableReadOnlyByteChannel {
+    private val buf = ByteBuffer.allocate(64 * 1024).also { (it as Buffer).limit(0) }
+
+    /** Where [buf]'s first byte is in the file. */
+    private var start = 0L
+
+    override fun getPosition() = start + buf.position()
+
+    override fun setPosition(pos: Long) {
+        if (pos >= start && pos <= start + buf.limit()) {
+            (buf as Buffer).position((pos - start).toInt())
+        } else {
+            start = pos
+            (buf as Buffer).limit(0)
+        }
+    }
+
+    private fun fill(): Boolean {
+        start += buf.position()
+        (buf as Buffer).clear()
+        channel.position(start)
+        val n = channel.read(buf)
+        (buf as Buffer).flip()
+        return n > 0
+    }
+
+    override fun read(): Int {
+        if (!buf.hasRemaining() && !fill()) return -1
+        return buf.get().toInt() and 0xFF
+    }
+
+    override fun read(buffer: ByteArray, off: Int, count: Int): Int {
+        if (count == 0) return 0
+        if (!buf.hasRemaining() && !fill()) return -1
+        val n = minOf(count, buf.remaining())
+        buf.get(buffer, off, n)
+        return n
+    }
+
+    override fun readFully(buffer: ByteArray, count: Int): Int {
+        var done = 0
+        while (done < count) {
+            val n = read(buffer, done, count - done)
+            if (n < 0) throw EOFException()
+            done += n
+        }
+        return count
+    }
+
+    override fun close() = Unit
 }
 
 /**
  * The first header of a .rar, read by hand from the format's public description
- * (RARLAB's "RAR 5.0 archive format" and the RAR 4 technote). Only the flags the
- * importer needs: whether it is a part of a split archive, solid, or has its file
- * list encrypted.
+ * (RARLAB's "RAR 5.0 archive format" and the RAR 4 technote). Only what must be
+ * refused before junrar reads further: a file list that is encrypted, or an archive
+ * that is one part of several.
  */
 internal object RarHeader {
 
@@ -64,22 +290,6 @@ internal object RarHeader {
         info.encryptedHeaders -> Archives.Reason.ENCRYPTED
         info.volume -> Archives.Reason.MULTI_VOLUME
         else -> null
-    }
-
-    /**
-     * Turns a libarchive error into a reason. Its messages aren't an API, so the
-     * header comes first; the words are only a fallback.
-     */
-    fun reasonFor(info: Info, message: String?): Archives.Reason {
-        val m = message.orEmpty().lowercase()
-        return when {
-            "encrypt" in m || "passphrase" in m || "password" in m -> Archives.Reason.ENCRYPTED
-            "volume" in m -> Archives.Reason.MULTI_VOLUME
-            // libarchive reads solid RAR5, but not solid RAR4.
-            info.version == 4 && info.solid -> Archives.Reason.UNSUPPORTED
-            "unsupported" in m || "not supported" in m || "unavailable" in m -> Archives.Reason.UNSUPPORTED
-            else -> Archives.Reason.DAMAGED
-        }
     }
 
     // RAR 1.5 to 4.x: HEAD_CRC(2) HEAD_TYPE(1) HEAD_FLAGS(2) HEAD_SIZE(2), main header type 0x73.
@@ -131,160 +341,4 @@ internal object RarHeader {
 
     private fun ByteArray.startsWith(prefix: ByteArray) =
         size >= prefix.size && prefix.indices.all { this[it] == prefix[it] }
-}
-
-/** One forward pass over an archive's entries. */
-internal interface Entries : Closeable {
-    data class Entry(val path: String, val size: Long, val isFile: Boolean, val encrypted: Boolean)
-
-    /** The next entry, or null at the end. */
-    fun next(): Entry?
-
-    /** The content of the entry [next] returned last, readable until the next call. */
-    fun data(): InputStream
-}
-
-/**
- * [Archives.Reader] over a format that can only be read forward: [items] is one
- * pass, [read] another, each with its own [Entries] from [open].
- */
-internal class EntryReader(private val open: () -> Entries) : Archives.Reader {
-
-    override val items: List<Archives.Item> = open().use { e ->
-        val list = ArrayList<Archives.Item>()
-        while (true) {
-            val entry = e.next() ?: break
-            if (!entry.isFile) continue
-            if (entry.encrypted) throw Archives.Unreadable(Archives.Reason.ENCRYPTED)
-            list += entry.toItem()
-        }
-        list
-    }
-
-    override fun read(visit: (Archives.Item, InputStream) -> Unit) {
-        open().use { e ->
-            while (true) {
-                val entry = e.next() ?: break
-                if (!entry.isFile) continue
-                visit(entry.toItem(), e.data())
-            }
-        }
-    }
-
-    override fun close() = Unit
-
-    private fun Entries.Entry.toItem() = Archives.Item(Archives.clean(path), size)
-}
-
-/** [Entries] from libarchive, reading [channel] from the start. Only RAR formats are enabled. */
-private class LibArchiveEntries(private val channel: SeekableByteChannel, private val info: RarHeader.Info) : Entries {
-
-    private val readBuffer = ByteBuffer.allocateDirect(BUFFER)
-    private val dataBuffer = ByteBuffer.allocateDirect(BUFFER)
-    private val archive: Long
-
-    init {
-        channel.position(0)
-        archive = Archive.readNew()
-        try {
-            guard {
-                Archive.readSupportFormatRar(archive)
-                Archive.readSupportFormatRar5(archive)
-                Archive.readSetCallbackData(archive, channel)
-                Archive.readSetReadCallback<SeekableByteChannel>(archive) { _, _ ->
-                    (readBuffer as Buffer).clear()
-                    val n = try {
-                        channel.read(readBuffer)
-                    } catch (e: IOException) {
-                        throw ArchiveException(Archive.ERRNO_FATAL, "read", e)
-                    }
-                    if (n < 0) {
-                        null
-                    } else {
-                        (readBuffer as Buffer).flip()
-                        readBuffer
-                    }
-                }
-                Archive.readSetSkipCallback<SeekableByteChannel>(archive) { _, _, request ->
-                    try {
-                        val from = channel.position()
-                        val to = minOf(channel.size(), from + request)
-                        channel.position(to)
-                        to - from
-                    } catch (e: IOException) {
-                        throw ArchiveException(Archive.ERRNO_FATAL, "skip", e)
-                    }
-                }
-                Archive.readSetSeekCallback<SeekableByteChannel>(archive) { _, _, offset, whence ->
-                    try {
-                        val base = when (whence) {
-                            SEEK_CUR -> channel.position()
-                            SEEK_END -> channel.size()
-                            else -> 0L
-                        }
-                        channel.position(base + offset)
-                        channel.position()
-                    } catch (e: IOException) {
-                        throw ArchiveException(Archive.ERRNO_FATAL, "seek", e)
-                    }
-                }
-                Archive.readOpen1(archive)
-            }
-        } catch (e: Throwable) {
-            runCatching { Archive.readFree(archive) }
-            throw e
-        }
-    }
-
-    override fun next(): Entries.Entry? = guard {
-        val entry = Archive.readNextHeader(archive)
-        if (entry == 0L) return@guard null
-        val path = ArchiveEntry.pathnameUtf8(entry) ?: ArchiveEntry.pathname(entry)?.let { String(it, Charsets.UTF_8) } ?: ""
-        Entries.Entry(
-            path = path,
-            size = if (ArchiveEntry.sizeIsSet(entry)) ArchiveEntry.size(entry) else -1,
-            isFile = ArchiveEntry.filetype(entry) == ArchiveEntry.AE_IFREG,
-            encrypted = ArchiveEntry.isEncrypted(entry),
-        )
-    }
-
-    override fun data(): InputStream = object : InputStream() {
-        override fun read(): Int {
-            val one = ByteArray(1)
-            return if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 0xFF
-        }
-
-        override fun read(b: ByteArray, off: Int, len: Int): Int {
-            if (len == 0) return 0
-            // Buffer's own methods: ByteBuffer's overrides don't exist on older Android.
-            val buf: Buffer = dataBuffer
-            buf.clear()
-            buf.limit(minOf(len, buf.capacity()))
-            guard { Archive.readData(archive, dataBuffer) }
-            val n = buf.position()
-            if (n == 0) return -1
-            buf.flip()
-            dataBuffer.get(b, off, n)
-            return n
-        }
-    }
-
-    // Everything that was needed is already read; an error while freeing changes nothing.
-    override fun close() {
-        runCatching { Archive.readFree(archive) }
-    }
-
-    /** libarchive's errors become [Archives.Unreadable]; the channel's own stay as they are. */
-    private inline fun <T> guard(block: () -> T): T = try {
-        block()
-    } catch (e: ArchiveException) {
-        if (e.cause is IOException) throw e.cause as IOException
-        throw Archives.Unreadable(RarHeader.reasonFor(info, e.message), e)
-    }
-
-    private companion object {
-        const val BUFFER = 256 * 1024
-        const val SEEK_CUR = 1
-        const val SEEK_END = 2
-    }
 }

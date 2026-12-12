@@ -4,7 +4,7 @@ import org.apache.commons.compress.archivers.sevenz.SevenZFile
 import org.apache.commons.compress.archivers.zip.ZipFile
 import java.io.Closeable
 import java.io.IOException
-import java.io.InputStream
+import java.io.OutputStream
 import java.nio.channels.SeekableByteChannel
 
 /**
@@ -32,14 +32,22 @@ object Archives {
         val items: List<Item>
 
         /**
-         * Goes through the items in order; [visit] can read the stream (only
+         * Goes through the items in order; [visit] can write the content out (only
          * during the call) or ignore it.
          */
-        fun read(visit: (Item, InputStream) -> Unit)
+        fun read(visit: (Item, Content) -> Unit)
+    }
+
+    /**
+     * An item's content. Written out rather than read, because the .rar reader can
+     * only push what it decompresses into a stream.
+     */
+    fun interface Content {
+        fun writeTo(out: OutputStream)
     }
 
     /** Why an archive can't be read, in terms the user can act on. */
-    enum class Reason { ENCRYPTED, MULTI_VOLUME, UNSUPPORTED, DAMAGED }
+    enum class Reason { ENCRYPTED, MULTI_VOLUME, UNSUPPORTED, DAMAGED, MEMORY }
 
     /** The archive itself can't be read (not the disk or the destination). */
     class Unreadable(val reason: Reason, cause: Throwable? = null) : IOException("archive: $reason", cause)
@@ -57,9 +65,9 @@ object Archives {
 
         override val items = entries.map { Item(clean(it.name), it.size) }
 
-        override fun read(visit: (Item, InputStream) -> Unit) {
+        override fun read(visit: (Item, Content) -> Unit) {
             for ((entry, item) in entries.zip(items)) {
-                zip.getInputStream(entry).use { visit(item, it) }
+                visit(item) { out -> zip.getInputStream(entry).use { it.copyTo(out, BUFFER) } }
             }
         }
 
@@ -69,16 +77,18 @@ object Archives {
     private class SevenZReader(private val file: SevenZFile) : Reader {
         override val items = file.entries.filter { !it.isDirectory && !it.isAntiItem }.map { Item(clean(it.name), it.size) }
 
-        override fun read(visit: (Item, InputStream) -> Unit) {
+        override fun read(visit: (Item, Content) -> Unit) {
             while (true) {
                 val entry = file.nextEntry ?: break
                 if (entry.isDirectory || entry.isAntiItem) continue
-                visit(Item(clean(entry.name), entry.size), file.getInputStream(entry))
+                visit(Item(clean(entry.name), entry.size)) { out -> file.getInputStream(entry).copyTo(out, BUFFER) }
             }
         }
 
         override fun close() = file.close()
     }
+
+    private const val BUFFER = 1 shl 20
 
     /** Windows backslashes become "/", with no leading "/". */
     internal fun clean(path: String) = path.replace('\\', '/').trimStart('/')

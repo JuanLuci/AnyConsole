@@ -19,6 +19,11 @@ Third-party code and fonts keep their own licenses, next to them: for example
 [rcheevos](runtime/retro/rcheevos/LICENSE) (MIT) and
 [Manrope](shell/src/main/assets/licenses/OFL-Manrope.txt) (SIL OFL).
 
+The Android app reads .rar files with [junrar](shell/src/main/assets/licenses/UnRAR-junrar.txt),
+which is under the UnRAR license. That code may not be used to develop a RAR (WinRAR)
+compatible archiver. The UnRAR license is not GPL compatible, so junrar is used only in
+`shell`, never in `core-api`, `runtime` or `libretro-host`.
+
 The emulators are not in this repository. Each one keeps its own license, listed
 in the [cores repository](https://github.com/emucore-works/cores).
 

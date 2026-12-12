@@ -221,6 +221,7 @@ class Importer private constructor(context: Context) {
         Archives.Reason.MULTI_VOLUME -> R.string.import_archive_multi_volume
         Archives.Reason.UNSUPPORTED -> R.string.import_archive_unsupported
         Archives.Reason.DAMAGED -> R.string.import_archive_damaged
+        Archives.Reason.MEMORY -> R.string.import_archive_memory
     }
 
     private suspend fun extract(reader: Archives.Reader, archiveName: String, cores: List<CoreInfo>, batch: Batch) {
@@ -249,10 +250,10 @@ class Importer private constructor(context: Context) {
         _progress.value = Progress(archiveName, 0, total)
         val written = ArrayList<File>()
         try {
-            reader.read { item, input ->
+            reader.read { item, content ->
                 val isGame = item in games
                 if (item in bios) {
-                    val bytes = input.readBytes()
+                    val bytes = java.io.ByteArrayOutputStream().also { content.writeTo(it) }.toByteArray()
                     done += item.size.coerceAtLeast(0)
                     _progress.value = Progress(archiveName, done, total)
                     if (installIfBios(item.name, bytes.size.toLong(), batch) { bytes.inputStream() }) return@read
@@ -266,19 +267,15 @@ class Importer private constructor(context: Context) {
                 val out = File(dest, item.name)
                 written += out
                 out.outputStream().use { o ->
-                    val buf = ByteArray(1 shl 20)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        o.write(buf, 0, n)
+                    content.writeTo(Counting(o) { n ->
                         done += n
                         _progress.value = Progress(archiveName, done, total)
-                    }
+                    })
                 }
             }
         } catch (e: Exception) {
-            // What was left half-done is useless.
-            written.lastOrNull()?.delete()
+            // A game with only some of its files is useless.
+            discard(written, dest)
             throw e
         } finally {
             _progress.value = null
@@ -413,6 +410,37 @@ class Importer private constructor(context: Context) {
             if (items.any { CoreMatch.extensionOf(it.name) in DOS_PROGRAMS }) return true
             return arcade && items.size >= 2 &&
                 items.none { CoreMatch.extensionOf(it.name) in GameFiles.SHEETS || Bios.hasBiosName(it.name) }
+        }
+
+        /** Deletes what an extraction that failed wrote, and [dest] if that leaves it empty. */
+        internal fun discard(written: List<File>, dest: File) {
+            written.forEach { it.delete() }
+            if (dest.list()?.isEmpty() == true) dest.delete()
+        }
+
+        /** Passes writes on to [out] and tells [progress] how many bytes, about once a megabyte. */
+        private class Counting(out: java.io.OutputStream, private val progress: (Long) -> Unit) : java.io.FilterOutputStream(out) {
+            private var pending = 0L
+
+            override fun write(b: Int) {
+                out.write(b)
+                count(1)
+            }
+
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                out.write(b, off, len)
+                count(len.toLong())
+            }
+
+            override fun flush() {
+                out.flush()
+                if (pending > 0) progress(pending).also { pending = 0 }
+            }
+
+            private fun count(n: Long) {
+                pending += n
+                if (pending >= 1 shl 20) progress(pending).also { pending = 0 }
+            }
         }
 
         /** Reads up to [limit] bytes (the whole BIOS, never a game). */

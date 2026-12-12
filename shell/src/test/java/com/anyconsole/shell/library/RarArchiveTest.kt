@@ -1,26 +1,48 @@
 package com.anyconsole.shell.library
 
+import com.github.junrar.exception.CorruptHeaderException
+import com.github.junrar.exception.CrcErrorException
+import com.github.junrar.exception.MissingNextVolumeException
+import com.github.junrar.exception.RarException
+import com.github.junrar.exception.UnsupportedDictionarySizeException
+import com.github.junrar.exception.UnsupportedRarEncryptedException
+import com.github.junrar.exception.UnsupportedRarMethodException
+import com.github.junrar.exception.WrongPasswordException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.ByteArrayInputStream
-import java.io.InputStream
+import java.io.ByteArrayOutputStream
+import java.io.EOFException
+import java.io.File
+import java.io.IOException
+import java.io.OutputStream
 import java.io.RandomAccessFile
 
 /**
- * libarchive is native code built for Android, so it can't run here. These tests
- * cover what is around it: the extension, the first header (built by hand from the
- * format description, no real .rar files), the error mapping and the reader logic
- * over a fake [Entries].
+ * junrar is plain Java, so these tests open real .rar files (in `resources/rar`).
+ * They were built by hand from RARLAB's format descriptions with the files stored
+ * uncompressed, and hold only the text below: no RAR tool was available to make
+ * compressed ones (see the pull request).
  */
 class RarArchiveTest {
 
     @get:Rule
     val tmp = TemporaryFolder()
+
+    private val cue = "FILE \"Jogo (USA).bin\" BINARY\r\n  TRACK 01 MODE1/2352\r\n    INDEX 01 00:00:00\r\n".toByteArray()
+    private val track = "AnyConsole test track. Not a real game. ".repeat(64).toByteArray().copyOf(2352)
+    private val readme = "Arquivo de teste do AnyConsole: so texto.\n".toByteArray()
+
+    private val game = linkedMapOf(
+        "Jogo/Jogo (USA).cue" to cue,
+        "Jogo/Jogo (USA).bin" to track,
+        "leia-me.txt" to readme,
+    )
 
     // ---- Extension ----
 
@@ -89,25 +111,32 @@ class RarArchiveTest {
     fun refusals() {
         assertEquals(Archives.Reason.ENCRYPTED, RarHeader.refusal(RarHeader.parse(main4(0x0081))!!))
         assertEquals(Archives.Reason.MULTI_VOLUME, RarHeader.refusal(RarHeader.parse(main5(0x01))!!))
-        assertNull(RarHeader.refusal(RarHeader.parse(main5(0x04))!!)) // libarchive reads solid RAR5
+        assertNull(RarHeader.refusal(RarHeader.parse(main5(0x04))!!)) // junrar reads solid archives
         assertNull(RarHeader.refusal(RarHeader.parse(main4(0x0008))!!)) // solid RAR4 with one file still works
     }
 
+    // ---- junrar's failures ----
+
     @Test
-    fun libarchiveErrors() {
-        val plain5 = RarHeader.Info(5, volume = false, solid = false, encryptedHeaders = false)
-        val solid4 = RarHeader.Info(4, volume = false, solid = true, encryptedHeaders = false)
-        assertEquals(Archives.Reason.ENCRYPTED, RarHeader.reasonFor(plain5, "RAR encryption support unavailable"))
-        assertEquals(Archives.Reason.ENCRYPTED, RarHeader.reasonFor(plain5, "Passphrase required for this entry"))
-        assertEquals(Archives.Reason.MULTI_VOLUME, RarHeader.reasonFor(plain5, "Can't find next volume"))
-        assertEquals(Archives.Reason.UNSUPPORTED, RarHeader.reasonFor(solid4, "RAR solid archive support unavailable"))
-        assertEquals(Archives.Reason.UNSUPPORTED, RarHeader.reasonFor(solid4, "Truncated input file"))
-        assertEquals(Archives.Reason.UNSUPPORTED, RarHeader.reasonFor(plain5, "Unsupported compression method for RAR file"))
-        assertEquals(Archives.Reason.DAMAGED, RarHeader.reasonFor(plain5, "Checksum error in data"))
-        assertEquals(Archives.Reason.DAMAGED, RarHeader.reasonFor(plain5, null))
+    fun junrarErrors() {
+        assertEquals(Archives.Reason.ENCRYPTED, RarFailure.reasonFor(UnsupportedRarEncryptedException()))
+        assertEquals(Archives.Reason.ENCRYPTED, RarFailure.reasonFor(WrongPasswordException()))
+        assertEquals(Archives.Reason.MULTI_VOLUME, RarFailure.reasonFor(MissingNextVolumeException()))
+        assertEquals(Archives.Reason.MEMORY, RarFailure.reasonFor(UnsupportedDictionarySizeException()))
+        assertEquals(Archives.Reason.UNSUPPORTED, RarFailure.reasonFor(UnsupportedRarMethodException()))
+        assertEquals(Archives.Reason.DAMAGED, RarFailure.reasonFor(CrcErrorException()))
+        assertEquals(Archives.Reason.DAMAGED, RarFailure.reasonFor(CorruptHeaderException()))
     }
 
-    // ---- Opening: refused before any native code runs ----
+    @Test
+    fun readErrorsOfTheFileStayReadErrors() {
+        val io = IOException("the card was removed")
+        assertSame(io, RarFailure.of(RarException(io)))
+        // The file ending too soon is the archive's fault.
+        assertEquals(Archives.Reason.DAMAGED, (RarFailure.of(RarException(EOFException())) as Archives.Unreadable).reason)
+    }
+
+    // ---- Opening: refused from the first header, before junrar ----
 
     private fun openRar(content: ByteArray): Archives.Reason {
         val f = tmp.newFile("jogo.rar").apply { writeBytes(content + ByteArray(100)) }
@@ -137,68 +166,145 @@ class RarArchiveTest {
         assertEquals(Archives.Reason.DAMAGED, openRar("PK\u0003\u0004".toByteArray()))
     }
 
-    // ---- Reader over the entries ----
+    // ---- Real archives ----
 
-    private class Fake(private val entries: List<Pair<Entries.Entry, ByteArray>>) : Entries {
-        var at = -1
-        var closed = false
-
-        override fun next(): Entries.Entry? = entries.getOrNull(++at)?.first
-
-        override fun data(): InputStream = ByteArrayInputStream(entries[at].second)
-
-        override fun close() {
-            closed = true
-        }
+    private fun fixture(name: String): File = File(tmp.newFolder(), name).also { f ->
+        f.writeBytes(javaClass.getResourceAsStream("/rar/$name")!!.use { it.readBytes() })
     }
 
-    private fun file(path: String, data: ByteArray) = Entries.Entry(path, data.size.toLong(), isFile = true, encrypted = false) to data
+    private fun <T> withRar(name: String, memory: Long = RarArchive.heapBudget(), block: (Archives.Reader) -> T): T {
+        val f = fixture(name)
+        return RandomAccessFile(f, "r").channel.use { ch -> RarArchive.open(ch, memory).use(block) }
+    }
 
-    private val track = ByteArray(300_000) { (it % 251).toByte() }
-    private val entries = listOf(
-        Entries.Entry("Jogo", 0, isFile = false, encrypted = false) to ByteArray(0),
-        file("Jogo\\Jogo (USA).cue", "FILE \"Jogo (USA).bin\" BINARY".toByteArray()),
-        file("Jogo\\Jogo (USA).bin", track),
-        file("/leia-me.txt", "oi".toByteArray()),
-    )
+    private fun reasonOpening(name: String, memory: Long = RarArchive.heapBudget()): Archives.Reason = try {
+        withRar(name, memory) { }
+        fail("opened $name")
+        throw AssertionError()
+    } catch (e: Archives.Unreadable) {
+        e.reason
+    }
+
+    private fun readAll(r: Archives.Reader, only: (Archives.Item) -> Boolean = { true }): Map<String, ByteArray> {
+        val got = LinkedHashMap<String, ByteArray>()
+        r.read { item, content -> if (only(item)) got[item.path] = ByteArrayOutputStream().also { content.writeTo(it) }.toByteArray() }
+        return got
+    }
+
+    private fun assertReadsTheGame(name: String) = withRar(name) { r ->
+        assertEquals(game.map { (path, data) -> Archives.Item(path, data.size.toLong()) }, r.items)
+        val got = readAll(r)
+        for ((path, data) in game) assertEquals("$name: $path", String(data), String(got.getValue(path)))
+    }
 
     @Test
-    fun listsFilesOnlyWithCleanPaths() {
-        val opened = ArrayList<Fake>()
-        val reader = EntryReader { Fake(entries).also { opened += it } }
-        assertEquals(
-            listOf(
-                Archives.Item("Jogo/Jogo (USA).cue", 28),
-                Archives.Item("Jogo/Jogo (USA).bin", 300_000),
-                Archives.Item("leia-me.txt", 2),
-            ),
-            reader.items,
-        )
-        assertTrue(opened.single().closed)
-    }
+    fun rar4() = assertReadsTheGame("rar4.rar")
+
+    @Test
+    fun rar4Solid() = assertReadsTheGame("rar4-solid.rar")
+
+    @Test
+    fun rar5() = assertReadsTheGame("rar5.rar")
+
+    @Test
+    fun rar5Solid() = assertReadsTheGame("rar5-solid.rar")
 
     @Test
     fun readsOneItemAndSkipsTheRest() {
-        val reader = EntryReader { Fake(entries) }
-        val got = HashMap<String, ByteArray>()
-        val seen = ArrayList<Archives.Item>()
-        reader.read { item, input ->
-            seen += item
-            if (item.name == "Jogo (USA).bin") got[item.path] = input.readBytes()
+        for (name in listOf("rar4-solid.rar", "rar5-solid.rar")) {
+            // Solid: the last item needs the ones before it decoded, though nobody asked for them.
+            val got = withRar(name) { r -> readAll(r) { it.name == "leia-me.txt" } }
+            assertEquals(name, listOf("leia-me.txt"), got.keys.toList())
+            assertEquals(name, String(readme), String(got.getValue("leia-me.txt")))
         }
-        // The same items as the list, so the importer can match them.
-        assertEquals(reader.items, seen)
-        assertEquals(track.toList(), got.getValue("Jogo/Jogo (USA).bin").toList())
     }
 
     @Test
-    fun encryptedEntryIsRefused() {
-        val locked = entries + (Entries.Entry("segredo.iso", 10, isFile = true, encrypted = true) to ByteArray(10))
-        try {
-            EntryReader { Fake(locked) }
-            fail("listed an encrypted entry")
+    fun encryptedEntriesAreRefused() {
+        assertEquals(Archives.Reason.ENCRYPTED, reasonOpening("rar4-encrypted.rar"))
+        assertEquals(Archives.Reason.ENCRYPTED, reasonOpening("rar5-encrypted.rar"))
+    }
+
+    @Test
+    fun damagedContentIsReportedWhenRead() {
+        for (name in listOf("rar4-damaged.rar", "rar5-damaged.rar")) {
+            withRar(name) { r ->
+                try {
+                    readAll(r)
+                    fail("read $name")
+                } catch (e: Archives.Unreadable) {
+                    assertEquals(name, Archives.Reason.DAMAGED, e.reason)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun cutInAHeaderIsRefusedBeforeExtracting() {
+        assertEquals(Archives.Reason.DAMAGED, reasonOpening("rar4-cut-header.rar"))
+    }
+
+    @Test
+    fun cutInTheDataIsDamagedWhenRead() {
+        val reason = try {
+            withRar("rar4-truncated.rar") { r -> readAll(r) }
+            fail("read a cut archive")
+            throw AssertionError()
         } catch (e: Archives.Unreadable) {
-            assertEquals(Archives.Reason.ENCRYPTED, e.reason)
+            e.reason
+        }
+        assertEquals(Archives.Reason.DAMAGED, reason)
+    }
+
+    @Test
+    fun linksAreLeftOut() {
+        for (name in listOf("rar4-links.rar", "rar5-links.rar")) {
+            withRar(name) { r ->
+                assertEquals(name, listOf(Archives.Item("leia-me.txt", readme.size.toLong())), r.items)
+                assertEquals(name, listOf("leia-me.txt"), readAll(r).keys.toList())
+            }
+        }
+    }
+
+    @Test
+    fun dictionaryBiggerThanTheMemoryIsRefused() {
+        // The entry asks for a 2 MiB dictionary.
+        assertEquals(Archives.Reason.MEMORY, reasonOpening("rar5-dictionary-2m.rar", memory = 1L shl 20))
+        withRar("rar5-dictionary-2m.rar", memory = 4L shl 20) { r -> assertEquals(1, r.items.size) }
+        // RAR4 always decodes with a 4 MiB window.
+        assertEquals(Archives.Reason.MEMORY, reasonOpening("rar4.rar", memory = 1L shl 20))
+    }
+
+    /** What comes out of extracting a game into a destination that throws [failure]. */
+    private fun thrownWriting(failure: Throwable): Throwable? = try {
+        withRar("rar5.rar") { r ->
+            r.read { item, content ->
+                if (item.name == "Jogo (USA).bin") content.writeTo(object : OutputStream() {
+                    override fun write(b: Int) = throw failure
+                    override fun write(b: ByteArray, off: Int, len: Int) = throw failure
+                })
+            }
+        }
+        null
+    } catch (t: Throwable) {
+        t
+    }
+
+    @Test
+    fun failuresOfTheDestinationAreNotTheArchives() {
+        // A full disk, and a cancelled import (coroutines cancel with an IllegalStateException).
+        val full = IOException("No space left on device")
+        assertSame(full, thrownWriting(full))
+        val cancelled = IllegalStateException("cancelled")
+        assertSame(cancelled, thrownWriting(cancelled))
+    }
+
+    @Test
+    fun theChannelIsLeftToItsOwner() {
+        val f = fixture("rar5.rar")
+        RandomAccessFile(f, "r").channel.use { ch ->
+            RarArchive.open(ch).close()
+            assertTrue(ch.isOpen)
         }
     }
 }

@@ -161,4 +161,5 @@
     <string name="import_archive_multi_volume">%1$s is one part of a split archive. Extract it first, or use .zip or .7z.</string>
     <string name="import_archive_unsupported">AnyConsole cannot open this kind of archive (%1$s). Extract it first, or use .zip or .7z.</string>
     <string name="import_archive_damaged">%1$s is damaged or incomplete.</string>
+    <string name="import_archive_memory">%1$s needs more memory to extract than this device can give AnyConsole. Extract it on a computer first, or use .zip or .7z.</string>
 </resources>

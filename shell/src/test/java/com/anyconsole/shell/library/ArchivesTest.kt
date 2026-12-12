@@ -51,7 +51,7 @@ class ArchivesTest {
             Archives.open(f.name, ch).use { r ->
                 assertEquals(files.keys.toList(), r.items.map { it.path })
                 assertEquals(files.values.map { it.size.toLong() }, r.items.map { it.size })
-                r.read { item, input -> if (item.name !in skip) got[item.path] = input.readBytes() }
+                r.read { item, content -> if (item.name !in skip) got[item.path] = java.io.ByteArrayOutputStream().also { content.writeTo(it) }.toByteArray() }
             }
         }
         return got
