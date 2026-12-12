@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! Rollback netplay engine: runs the game ahead on predicted remote inputs and,
 //! when the real inputs arrive and differ, goes back to the last saved state
 //! and re-simulates (silently) up to the present.

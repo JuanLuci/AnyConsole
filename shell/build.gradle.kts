@@ -72,7 +72,7 @@ dependencies {
     // .zip and .7z in "Add"; xz decodes the LZMA/LZMA2 inside .7z.
     implementation(libs.commons.compress)
     implementation(libs.xz)
-    // The libretro adapter (MIT) for the GitHub build's core service.
+    // The libretro adapter (MPL 2.0) for the GitHub build's core service.
     "githubImplementation"(project(":libretro-host"))
 
     implementation(libs.androidx.core.ktx)

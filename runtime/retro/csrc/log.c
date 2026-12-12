@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 // retro_log_printf_t is variadic (printf style), and stable Rust can't define
 // variadic functions. This shim formats the message and hands it to Rust.
 #include <stdarg.h>

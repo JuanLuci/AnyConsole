@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! A netplay session on the core's side: the rollback engine plus the text the
 //! shell and the core exchange through the binder (the core has no network, the
 //! shell owns the socket and just forwards these lines to the other device).

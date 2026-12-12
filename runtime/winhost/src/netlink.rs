@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! What two AnyConsoles say to each other over TCP: the same messages as
 //! `NetMessage.kt` on Android (Java's `DataOutputStream`: big-endian, strings
 //! as `writeUTF`), so a PC can play with a phone.

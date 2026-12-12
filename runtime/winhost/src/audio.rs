@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! Audio output through WASAPI (shared mode), in the core process.
 //!
 //! Same design as AAudio on Android (`runtime/retro/src/audio.rs`): an

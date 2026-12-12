@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! Copy of `runtime/retro/src/ring.rs`, which another workstream is changing right now.
 //! TODO: unify when the Android and Windows adapters share the libretro
 //! session (probably in a common crate).

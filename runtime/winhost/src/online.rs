@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! Online play for a shell: plays with another AnyConsole (a phone, or another PC) over TCP,
 //! the Windows end of `NetLink.kt`. The corehost does the rollback (`net-*` commands, see
 //! [`crate::protocol`]); this side only carries the pad lines between the two and makes

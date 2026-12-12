@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! Presents the core's frames on an ANativeWindow (the shell's Surface).
 //!
 //! The window buffer gets the size of the core's frame plus black bars, in

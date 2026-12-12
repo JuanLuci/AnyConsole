@@ -43,9 +43,11 @@ is still allowed for testing.
 
 ### Licenses
 
-- The contract (`core-api`) and the libretro adapter (`libretro-host`,
-  `runtime/retro`, `runtime/ipc`) are **MIT**: they can be used in a plugin of
-  any license. The adapter includes rcheevos (RetroAchievements, MIT,
+- The contract (`core-api`) and the shared-memory channels (`runtime/ipc`) are
+  **MIT**; the libretro adapter (`libretro-host`, `runtime/retro`) is **MPL 2.0**.
+  All of them can be used in a plugin of any license, GPL included; whoever
+  distributes a plugin with changes to the adapter's files has to publish those
+  changes. The adapter includes rcheevos (RetroAchievements, MIT,
   in `runtime/retro/rcheevos`, version 12.5.0).
 - The plugin inherits the license of the emulator it packages (GPL, for example).
   Since the core runs in another process and only talks through the contract, the shell

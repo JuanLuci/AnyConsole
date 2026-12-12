@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! `anyconsole-headless.exe`: plays the shell's role with no screen and no sound,
 //! to test cores on Windows.
 //!

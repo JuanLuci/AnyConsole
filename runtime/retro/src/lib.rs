@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! libretro -> AnyConsole adapter.
 //!
 //! Runs any libretro core (mGBA, Nestopia, PCSX-ReARMed...) inside an

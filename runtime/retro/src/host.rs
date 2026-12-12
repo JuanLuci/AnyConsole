@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! libretro session: loads the core, runs the emulation on its own thread and
 //! handles the callbacks (video, audio, input, environment).
 //!

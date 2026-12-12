@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! JNI for `com.anyconsole.retro.RetroNative` (module libretro-host).
 
 use core::ffi::CStr;

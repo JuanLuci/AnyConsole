@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! RetroAchievements in the core process. rcheevos' rc_client (through the glue
 //! in `csrc/cheevos.c`) runs here, close to the game's memory; the network stays
 //! with the shell, because the plugin has no internet permission:

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! The slice of Vulkan (and of libretro_vulkan.h) that Vulkan hardware
 //! rendering uses (`vkctx.rs`, plus `hwvk.rs` on Android and `vkread.rs` on
 //! the desktop).

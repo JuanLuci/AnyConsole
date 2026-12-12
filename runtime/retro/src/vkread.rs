@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! Vulkan hardware rendering on the desktop: the core's half is `vkctx.rs`;
 //! here there is no window of ours. Each frame the image the core passed with
 //! `set_image` is copied into a host-visible buffer (vkCmdCopyImageToBuffer, on

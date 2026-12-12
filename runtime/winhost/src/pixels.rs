@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! Conversion from libretro pixel formats to the frame shared memory
 //! format: XRGB8888 (LE `u32` `0xFFRRGGBB`, bytes B, G, R, 0xFF).
 

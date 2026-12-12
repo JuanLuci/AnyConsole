@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! Minimal declarations of Win32, the WASAPI COM interfaces and WGL, without
 //! the `windows` crate: only what the corehost uses. The vtables follow the
 //! method order in mmdeviceapi.h and audioclient.h; methods we don't use become `usize`.

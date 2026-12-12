@@ -126,9 +126,9 @@ harness and the test ROMs are in [docs/development.md](docs/development.md).
 | `windows/shell` | The Windows app (Rust + [iced](https://github.com/iced-rs/iced)) | PolyForm Shield |
 | `core-api` | Shell ⇄ core contract (AIDL, input channel, C header) | MIT |
 | `runtime/ipc` | Shared-memory input and frame channels (Rust) | MIT |
-| `runtime/retro` | libretro adapter (Rust) | MIT |
-| `runtime/winhost` | Windows core host and headless test harness | MIT |
-| `libretro-host` | Android plugin wrapper for libretro cores | MIT |
+| `runtime/retro` | libretro adapter (Rust) | MPL 2.0 |
+| `runtime/winhost` | Windows core host and headless test harness | MPL 2.0 |
+| `libretro-host` | Android plugin wrapper for libretro cores | MPL 2.0 |
 | `cores/testpattern` | Example plugin with no emulator (draws a test pattern) | MIT |
 | `tools` | Headless test scripts and our own test ROMs | MIT |
 | `docs` | Design notes, decisions and plans | |
@@ -146,13 +146,16 @@ Online play connects by IP address: the same Wi-Fi, or
 
 ## License
 
-AnyConsole is **source-available**, in two parts (full texts in
-[LICENSE.md](LICENSE.md)):
+AnyConsole is **source-available** (full texts in [LICENSE.md](LICENSE.md)):
 
 - **The app** (`shell`, `windows/shell`) is under
   [PolyForm Shield 1.0.0](https://polyformproject.org/licenses/shield/1.0.0/).
   In plain words: you may read, build, use and change it, and use it for
   anything except making a product that competes with AnyConsole.
-- **The contract, runtime, plugin wrappers and the example plugin** are MIT, so
-  anyone can build cores for AnyConsole, open or closed.
+- **The libretro adapter, the Windows core host and the plugin wrapper**
+  (`runtime/retro`, `runtime/winhost`, `libretro-host`) are under
+  [MPL 2.0](https://mozilla.org/MPL/2.0/): use them anywhere, next to GPL or
+  closed code, but if you distribute changes to these files, publish them.
+- **The contract, the shared-memory channels and the example plugin** are MIT,
+  so anyone can build cores for AnyConsole, open or closed.
 - Each emulator keeps its own license, listed in the cores repository.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! Session options: the contract ones (`anyconsole.*`, sent by the shell through
 //! `ICore.setOption`) and the libretro core's variables (SET_VARIABLES /
 //! GET_VARIABLE).

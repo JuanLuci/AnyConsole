@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! `anyconsole-corehost.exe`: AnyConsole's core process on Windows.
 //! Protocol and arguments: `anyconsole_winhost::protocol`.
 

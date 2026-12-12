@@ -10,7 +10,7 @@ import java.io.File
 /**
  * Runs a downloaded core (GitHub version) in the app's `:core` process: the
  * UI never loads the core, just like the APK plugins, which run in their own
- * process. It only uses MIT code (this file, libretro-host, core-api):
+ * process. It only uses MIT and MPL 2.0 code (this file, core-api, libretro-host):
  * nothing from the shell runs alongside the GPL core. The shell picks which one with [ICore.OPTION_RUNTIME_CORE] before
  * the load; the rest (options, variables, system files) comes from core.json.
  */

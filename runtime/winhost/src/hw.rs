@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! Hardware rendering (OpenGL and Vulkan) in the corehost.
 //!
 //! When the core asks for SET_HW_RENDER with OpenGL (compatibility or core

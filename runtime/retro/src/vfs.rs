@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! libretro file interface (`RETRO_ENVIRONMENT_GET_VFS_INTERFACE`,
 //! versions 1 to 4 of `retro_vfs_interface`).
 //!

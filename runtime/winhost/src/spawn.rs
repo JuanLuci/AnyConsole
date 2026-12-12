@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! Starts the core process (`anyconsole-corehost.exe`) the way the shell
 //! needs, which `std::process::Command` doesn't do:
 //!

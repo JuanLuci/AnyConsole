@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 fn main() {
     println!("cargo::rerun-if-changed=csrc/log.c");
     // The log shim goes into every target: env.rs serves the Android host

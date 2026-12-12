@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: MIT */
+/* SPDX-License-Identifier: MPL-2.0 */
 /*
  * Glue between rcheevos' rc_client (RetroAchievements) and the Rust runtime
  * (cheevos.rs). The rcheevos structs stay here; only numbers and strings go

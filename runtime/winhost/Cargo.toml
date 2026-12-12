@@ -2,7 +2,7 @@
 name = "anyconsole-winhost"
 version = "0.1.0"
 edition = "2024"
-license = "MIT"
+license = "MPL-2.0"
 description = "AnyConsole core process on Windows (anyconsole-corehost) and headless harness (anyconsole-headless)"
 publish = false
 

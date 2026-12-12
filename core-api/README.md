@@ -1,6 +1,6 @@
 # core-api
 
-IPC contract between the shell and the cores. **MIT license** (see [LICENSE](LICENSE)), unlike the rest of the repository.
+IPC contract between the shell and the cores. **MIT license** (see [LICENSE](LICENSE)), unlike the apps (PolyForm Shield) and the libretro adapter (MPL 2.0).
 
 Why it is separate: this code is compiled into the cores, which are GPL. PolyForm Shield is not compatible with the GPL, so if the contract were under Shield no core could include it. MIT is compatible with any GPL.
 

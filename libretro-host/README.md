@@ -1,6 +1,6 @@
 # libretro-host
 
-Android library (MIT) that turns any [libretro](https://www.libretro.com) core
+Android library ([MPL 2.0](LICENSE)) that turns any [libretro](https://www.libretro.com) core
 into an AnyConsole plugin. The work lives in the native adapter
 [`runtime/retro`](../runtime/retro) (Rust); here there is only the JNI bridge and
 `LibretroCoreService`, which implements `ICore`.

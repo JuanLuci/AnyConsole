@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! The part of the libretro API (libretro.h, API_VERSION 1) the adapter uses, and
 //! loading a core through dlopen (Android) or LoadLibraryExW (Windows).
 

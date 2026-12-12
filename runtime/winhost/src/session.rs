@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! The corehost's libretro session: loads the core, runs emulation on its own
 //! thread and serves the callbacks (video, audio, input, environment).
 //!

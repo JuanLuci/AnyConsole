@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! The slice of OpenGL / OpenGL ES 3 the adapter uses for hardware rendering,
 //! shared by Windows (WGL) and Android (EGL).
 //!

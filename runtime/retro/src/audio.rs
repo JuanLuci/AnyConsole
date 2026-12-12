@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! Audio output through AAudio, in the core's own process.
 //!
 //! AAudio pulls the samples through a callback (that's the mode that gets the

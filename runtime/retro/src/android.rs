@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! Minimal bionic and NDK declarations (libdl, libandroid, libaaudio, liblog, libEGL).
 
 #![allow(non_camel_case_types, dead_code)]

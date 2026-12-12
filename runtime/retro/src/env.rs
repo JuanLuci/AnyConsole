@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! The libretro `environment` callback, shared by the Android (`host.rs`) and
 //! Windows (`anyconsole-winhost`, `session.rs`) sessions, and the state it
 //! looks up.

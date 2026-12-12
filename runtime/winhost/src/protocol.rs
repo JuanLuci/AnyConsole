@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! Control protocol between the shell and `anyconsole-corehost.exe`.
 //!
 //! # Process

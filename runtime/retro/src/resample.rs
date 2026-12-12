@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! Sample rate conversion, stereo, 16 bits.
 //!
 //! Cores use rates the hardware doesn't have (the GBA, for example, outputs at

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! Circular sample queue with one producer (emulation thread) and one
 //! consumer (AAudio's real-time callback). No lock or allocation on the
 //! consumer side, which must not block.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! Rewind: a tape with the game's recent states.
 //!
 //! Storing the whole state every frame doesn't fit (300 KB of a SNES is 18

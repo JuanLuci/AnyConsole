@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! Minimal PNG, with no dependencies.
 //!
 //! - [`encode_rgb`]: 8-bit RGB, deflate with "stored" blocks (no

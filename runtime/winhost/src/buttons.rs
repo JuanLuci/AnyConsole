@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! AnyConsole button names (ICore.BUTTON_*), for the harness's input
 //! script.
 //!

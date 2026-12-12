@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! Hardware rendering on Android: EGL + GLES 3 (here) or Vulkan
 //! (`hwvk.rs`), depending on the type the core asks for in SET_HW_RENDER.
 //!

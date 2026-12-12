@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! Vulkan hardware rendering on Android: the window's half. The core's half
 //! (negotiation, device, sync indices, queue lock) is `vkctx.rs`; the window
 //! surface and the swapchain belong to the adapter. Everything lives on the

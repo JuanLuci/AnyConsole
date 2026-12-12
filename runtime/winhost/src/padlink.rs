@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! The pad lines of a game together, numbered so they can travel two ways at once (the
 //! Windows end of `NetLines.kt`).
 //!

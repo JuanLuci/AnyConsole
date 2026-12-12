@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 //! The platform-neutral half of Vulkan hardware rendering (libretro_vulkan.h).
 //!
 //! The core asks for Vulkan with SET_HW_RENDER and usually sends the
