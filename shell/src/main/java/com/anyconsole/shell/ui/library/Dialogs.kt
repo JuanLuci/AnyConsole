@@ -207,7 +207,7 @@ private fun AddChoiceRow(icon: ImageVector, title: String, hint: String, onClick
     }
 }
 
-/** Extraction of a .zip/.7z in progress. */
+/** Extraction of a .zip/.7z/.rar in progress. */
 @Composable
 fun ImportProgressBar(progress: Importer.Progress, modifier: Modifier = Modifier) {
     val c = AcTheme.colors

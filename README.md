@@ -29,7 +29,7 @@ Only code and documentation written for AnyConsole.
 - **Library:** every game in one place, grouped by console, with recently
   played, favorites, search, covers from
   [libretro-thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails)
-  and home screen shortcuts. Files, folders, `.zip` and `.7z`; discs are told
+  and home screen shortcuts. Files, folders, `.zip`, `.7z` and `.rar`; discs are told
   apart by their content, not only by the extension.
 - **In game:** four save-state slots with thumbnails and undo, resume where you
   left off, rewind, fast-forward, slow motion, run-ahead, cheats,

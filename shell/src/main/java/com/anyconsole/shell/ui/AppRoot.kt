@@ -148,7 +148,7 @@ fun AppRoot(launchGame: String? = null, onLaunched: () -> Unit = {}) {
         toast.show(strAdded.format(game.title))
     }
 
-    // "Add": games, BIOS, .zip and .7z, from loose files or from a folder.
+    // "Add": games, BIOS, .zip, .7z and .rar, from loose files or from a folder.
     // The Importer, outside the UI, decides what each thing is.
     val importer = remember { Importer.get(context) }
     val importProgress by importer.progress.collectAsState()
