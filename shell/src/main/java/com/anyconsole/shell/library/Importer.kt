@@ -84,6 +84,7 @@ class Importer private constructor(context: Context) {
         if (uris.isEmpty()) return
         scope.launch {
             queue.withLock {
+                Staging.clearLeftovers(File(app.filesDir, "games"))
                 val batch = Batch(ask = true)
                 runStep { addFiles(uris, CoreRegistry.query(app), batch) }
                 finish(batch, folder = false)
@@ -96,6 +97,7 @@ class Importer private constructor(context: Context) {
         runCatching { app.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         scope.launch {
             queue.withLock {
+                Staging.clearLeftovers(File(app.filesDir, "games"))
                 emit(Event.Message(app.getString(R.string.toast_folder_scanning)))
                 val batch = Batch(ask = false)
                 runStep { addFolder(tree, CoreRegistry.query(app), batch) }
@@ -234,7 +236,7 @@ class Importer private constructor(context: Context) {
         }
         val gameBytes = games.sumOf { it.size.coerceAtLeast(0) }
         val gamesDir = File(app.filesDir, "games")
-        val dest = File(gamesDir, AppFilesProvider.safeName(archiveName.substringBeforeLast('.'))?.takeIf { it != "games" } ?: "jogo")
+        val dest = File(gamesDir, AppFilesProvider.safeName(archiveName.substringBeforeLast('.'))?.takeIf { it != "games" && !it.startsWith(".") } ?: "jogo")
         if (games.isNotEmpty()) {
             gamesDir.mkdirs()
             val free = gamesDir.usableSpace
@@ -242,12 +244,13 @@ class Importer private constructor(context: Context) {
                 batch.notes += app.getString(R.string.import_no_space, archiveName, sizeText(gameBytes), sizeText(free))
                 return
             }
-            dest.mkdirs()
         }
 
         val total = (games + bios).sumOf { it.size.coerceAtLeast(0) }
         var done = 0L
         _progress.value = Progress(archiveName, 0, total)
+        // Into a hidden folder first: a failure must not touch a game of the same name.
+        val staging = if (games.isNotEmpty()) Staging.start(gamesDir) else null
         val written = ArrayList<File>()
         try {
             reader.read { item, content ->
@@ -258,13 +261,13 @@ class Importer private constructor(context: Context) {
                     _progress.value = Progress(archiveName, done, total)
                     if (installIfBios(item.name, bytes.size.toLong(), batch) { bytes.inputStream() }) return@read
                     if (!isGame) return@read
-                    val out = File(dest, item.name)
+                    val out = staging!!.file(item.name)
                     out.writeBytes(bytes)
                     written += out
                     return@read
                 }
                 if (!isGame) return@read
-                val out = File(dest, item.name)
+                val out = staging!!.file(item.name)
                 written += out
                 out.outputStream().use { o ->
                     content.writeTo(Counting(o) { n ->
@@ -275,18 +278,19 @@ class Importer private constructor(context: Context) {
             }
         } catch (e: Exception) {
             // A game with only some of its files is useless.
-            discard(written, dest)
+            staging?.discard()
             throw e
         } finally {
             _progress.value = null
         }
 
         if (written.isEmpty()) {
-            if (dest.exists() && dest.list().isNullOrEmpty()) dest.delete()
+            staging?.discard()
             return
         }
-        val byFile = written.associateWith { providerUri(it) }
-        val groups = GameFiles.group(written, { it.name }, { f -> runCatching { f.readText() }.getOrNull() })
+        val placed = staging!!.commit(written, dest)
+        val byFile = placed.associateWith { providerUri(it) }
+        val groups = GameFiles.group(placed, { it.name }, { f -> runCatching { f.readText() }.getOrNull() })
         for (g in groups) {
             if (g.missing.isNotEmpty()) batch.notes += app.getString(R.string.toast_missing_files, g.main.name, g.missing.joinToString(", "))
             // A loose sheet that lists nothing from the archive isn't a game.
@@ -410,12 +414,6 @@ class Importer private constructor(context: Context) {
             if (items.any { CoreMatch.extensionOf(it.name) in DOS_PROGRAMS }) return true
             return arcade && items.size >= 2 &&
                 items.none { CoreMatch.extensionOf(it.name) in GameFiles.SHEETS || Bios.hasBiosName(it.name) }
-        }
-
-        /** Deletes what an extraction that failed wrote, and [dest] if that leaves it empty. */
-        internal fun discard(written: List<File>, dest: File) {
-            written.forEach { it.delete() }
-            if (dest.list()?.isEmpty() == true) dest.delete()
         }
 
         /** Passes writes on to [out] and tells [progress] how many bytes, about once a megabyte. */
