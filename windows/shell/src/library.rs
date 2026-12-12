@@ -112,17 +112,18 @@ impl Library {
         }
     }
 
-    /// Favorites by title.
+    /// Favorites by title, accents aside ("Água" with the A's, not after Z).
     pub fn favorites(&self) -> Vec<&Game> {
         let mut v: Vec<&Game> = self.games.iter().filter(|g| g.favorite).collect();
-        v.sort_by_key(|g| g.title.to_lowercase());
+        v.sort_by_cached_key(|g| search_key(&g.title));
         v
     }
 
-    /// Games whose title has every word of `query` (see [`search_matches`]), by title.
+    /// Games whose title has every word of `query` (see [`search_matches`]),
+    /// by title like [`Library::favorites`].
     pub fn search(&self, query: &str) -> Vec<&Game> {
         let mut v: Vec<&Game> = self.games.iter().filter(|g| search_matches(query, &g.title)).collect();
-        v.sort_by_key(|g| g.title.to_lowercase());
+        v.sort_by_cached_key(|g| search_key(&g.title));
         v
     }
 
