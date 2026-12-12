@@ -23,6 +23,7 @@ use iced::widget::image;
 use iced::{Element, Event, Subscription, Task, Theme, event, keyboard, window};
 
 use crate::catalog::{self, Core};
+use crate::core_options::{self, Choices, CoreOption};
 use crate::i18n::{Lang, Strings};
 use crate::input::{self, Repeat, button};
 use crate::library::{self, Added, Game, Library};
@@ -51,18 +52,21 @@ pub enum MenuItem {
     SwitchCore,
     /// Fast forward or slow motion (see `crate::speed`).
     Speed,
+    /// The core's own options (see `crate::core_options`).
+    CoreOptions,
     /// Plays with a phone or another PC (see `anyconsole_winhost::online`).
     Online,
     Reset,
     Exit,
 }
 
-pub const MENU: [MenuItem; 8] = [
+pub const MENU: [MenuItem; 9] = [
     MenuItem::Continue,
     MenuItem::SaveState,
     MenuItem::LoadState,
     MenuItem::SwitchCore,
     MenuItem::Speed,
+    MenuItem::CoreOptions,
     MenuItem::Online,
     MenuItem::Reset,
     MenuItem::Exit,
@@ -76,6 +80,7 @@ impl MenuItem {
             MenuItem::LoadState => t.menu_load,
             MenuItem::SwitchCore => t.menu_switch_core,
             MenuItem::Speed => t.menu_speed,
+            MenuItem::CoreOptions => t.menu_core_options,
             MenuItem::Online => t.menu_online,
             MenuItem::Reset => t.menu_reset,
             MenuItem::Exit => t.menu_exit,
@@ -84,7 +89,7 @@ impl MenuItem {
 
     /// Items that open a row to the right (slots, cores, speeds...).
     fn expands(self) -> bool {
-        matches!(self, MenuItem::SaveState | MenuItem::LoadState | MenuItem::SwitchCore | MenuItem::Speed | MenuItem::Online)
+        matches!(self, MenuItem::SaveState | MenuItem::LoadState | MenuItem::SwitchCore | MenuItem::Speed | MenuItem::CoreOptions | MenuItem::Online)
     }
 }
 
@@ -148,6 +153,11 @@ pub enum Target {
     SwitchCore(&'static str),
     /// One of the [`SPEEDS`], by index.
     Speed(usize),
+    /// "Restore defaults" on the core options page.
+    OptionsReset,
+    /// One of the core's options ([`Running::options`]), by index: A or a click picks the
+    /// next value, left and right step through them.
+    CoreOption(usize),
     // Online play (the game menu's "Jogar online" row)
     NetHost,
     NetJoin,
@@ -185,6 +195,10 @@ pub struct Running {
     pub fast: bool,
     /// The speed the corehost runs at now (the corner shows it when it isn't 1).
     pub speed_now: f32,
+    /// The core file the game runs with (`mgba_libretro`): its options are saved under it.
+    pub core: String,
+    /// The options the core declared, read when the menu's page opens.
+    pub options: Vec<CoreOption>,
     /// The corehost was told to pause (see [`pause::wanted`]).
     pub paused_now: bool,
 }
@@ -298,13 +312,18 @@ pub struct App {
     pub query: String,
     /// The hero game when the search started, back when it's cleared.
     search_from: Option<PathBuf>,
+    /// The core options the user picked, per core.
+    pub choices: Choices,
+    /// Where they're saved (`None` in the tests: no disk).
+    choices_file: Option<PathBuf>,
 }
 
 #[derive(Clone)]
 pub enum Message {
     /// Mouse click on a target.
     Click(Target),
-    Started(PathBuf, Once<Result<Session, String>>),
+    /// The game opened (or not), with the core file it opened with.
+    Started(PathBuf, &'static str, Once<Result<Session, String>>),
     /// The external emulator closed (with the exit code, if any).
     ExternalExited(PathBuf, &'static str, Option<i32>),
     Frame(image::Handle),
@@ -402,7 +421,7 @@ impl App {
         let input = Arc::new(input::Shared::default());
         let shared = input.clone();
         let _ = std::thread::Builder::new().name("controles".into()).spawn(move || input::run(shared));
-        let app = App::with(
+        let mut app = App::with(
             Lang::from_env().strings(),
             theme::Store::load(&paths::theme_file()),
             catalog::scan(&paths::core_dirs(), &paths::emulator_dirs()),
@@ -410,6 +429,9 @@ impl App {
             Library::load(&paths::library_file()),
             input,
         );
+        let file = paths::core_options_file();
+        app.choices = Choices::load(&file);
+        app.choices_file = Some(file);
         (app, Task::none())
     }
 
@@ -445,6 +467,8 @@ impl App {
             net_addr: String::new(),
             query: String::new(),
             search_from: None,
+            choices: Choices::default(),
+            choices_file: None,
         };
         app.refresh_covers();
         app.selected = app.library.featured().map(|g| g.path.clone());
@@ -584,6 +608,10 @@ impl App {
             if r.menu.is_none() {
                 return Vec::new();
             }
+            // Inside the core options page: its own column, which scrolls.
+            if r.expanded == Some(MenuItem::CoreOptions) && matches!(self.cursor, Some(Target::OptionsReset | Target::CoreOption(_))) {
+                return options_grid(r.options.len());
+            }
             return MENU
                 .iter()
                 .map(|&m| {
@@ -594,6 +622,8 @@ impl App {
                                 row.extend(catalog::candidates(&self.cores, &r.game.path).iter().map(|c| Target::SwitchCore(c.file)))
                             }
                             MenuItem::Speed => row.extend((0..SPEEDS.len()).map(Target::Speed)),
+                            // The way in: the first option, or the button when there are none.
+                            MenuItem::CoreOptions => row.push(if r.options.is_empty() { Target::OptionsReset } else { Target::CoreOption(0) }),
                             MenuItem::Online => row.extend([Target::NetHost, Target::NetJoin, Target::NetStop]),
                             _ => row.extend((0..states::SLOTS).map(Target::StateSlot)),
                         }
@@ -678,6 +708,15 @@ impl App {
                         r.expanded = Some(*m);
                         r.confirm_slot = None;
                         r.slots = states::slots(&r.game);
+                        // The tests run without a corehost: the options are the ones they set.
+                        if *m == MenuItem::CoreOptions
+                            && let Some(s) = &mut r.session
+                        {
+                            r.options = s.get_options().unwrap_or_else(|e| {
+                                r.notice = Some(e);
+                                Vec::new()
+                            });
+                        }
                     }
                 }
                 Target::Menu(_) => {
@@ -740,6 +779,13 @@ impl App {
             let home = self.home(&grid);
             return self.set_cursor(home);
         };
+        // A core option: left/right step through its values.
+        if dx != 0
+            && let Some(Target::CoreOption(i)) = self.cursor
+        {
+            self.change_option(i, dx);
+            return Task::none();
+        }
         // Color bars: left/right change the value.
         if dx != 0
             && let (Some(ed), Some(t)) = (&mut self.editor, &self.cursor)
@@ -787,7 +833,12 @@ impl App {
     /// The focused row sits at the top of the list, and the focused tile stays
     /// at most in the row's third position. On the hero, scroll back to the top.
     fn scroll_to_focus(&self) -> Task<Message> {
-        use iced::widget::operation::{AbsoluteOffset, scroll_to};
+        use iced::widget::operation::{AbsoluteOffset, RelativeOffset, scroll_to, snap_to};
+        // Core options: the list goes as far down as the focus does, so the focused row is
+        // always on screen, however tall the rows above it (long names take two lines).
+        if let (Some(r), Some(t @ (Target::OptionsReset | Target::CoreOption(_)))) = (&self.running, &self.cursor) {
+            return snap_to(view::OPTIONS_ID, RelativeOffset { x: None, y: Some(options_scroll(t, r.options.len())) });
+        }
         if self.screen != Screen::Library || self.running.is_some() || self.dialog.is_some() {
             return Task::none();
         }
@@ -961,6 +1012,8 @@ impl App {
             Target::StateSlot(i) => self.slot_action(i),
             Target::SwitchCore(file) => return self.switch_core(file),
             Target::Speed(i) => self.pick_speed(i),
+            Target::OptionsReset => self.reset_options(),
+            Target::CoreOption(i) => self.change_option(i, 1),
             Target::NetHost => self.net_start(true),
             Target::NetJoin => self.net_start(false),
             Target::NetStop => self.net_stop(),
@@ -1124,6 +1177,8 @@ impl App {
         self.starting = Some(path.clone());
         let rom = game.path.clone();
         let t = self.t;
+        let file = core.file;
+        let options = self.start_options(file);
         Task::perform(
             async move {
                 // The load can take a while (the core reads the ROM): on a separate thread.
@@ -1136,7 +1191,7 @@ impl App {
                             core: &core.path,
                             save_dir: &save,
                             system_dir: &system,
-                            options: catalog::spec(core.file).map_or(&[], |s| s.options),
+                            options: &options,
                         },
                         &rom,
                         t,
@@ -1145,7 +1200,7 @@ impl App {
                 });
                 rx.await.unwrap_or_else(|_| Err(t.err_core_crashed_opening.into()))
             },
-            move |r| Message::Started(path.clone(), Once::new(r)),
+            move |r| Message::Started(path.clone(), file, Once::new(r)),
         )
     }
 
@@ -1176,7 +1231,7 @@ impl App {
         )
     }
 
-    fn started(&mut self, path: PathBuf, result: Result<Session, String>) {
+    fn started(&mut self, path: PathBuf, core: &str, result: Result<Session, String>) {
         self.starting = None;
         let mut session = match result {
             Ok(s) => s,
@@ -1210,6 +1265,8 @@ impl App {
             speed: 1.0,
             fast: false,
             speed_now: 1.0,
+            core: core.to_string(),
+            options: Vec::new(),
             paused_now: false,
         });
     }
@@ -1320,6 +1377,65 @@ impl App {
         }
     }
 
+    /// The options sent before `load` for a core: the catalog's, then what the user picked.
+    fn start_options(&self, core: &str) -> Vec<(String, String)> {
+        core_options::startup(catalog::spec(core).map_or(&[], |s| s.options), self.choices.of(core))
+    }
+
+    /// Moves a core option `d` values along: the core gets it now, and it's saved for the
+    /// next time this core opens a game.
+    fn change_option(&mut self, i: usize, d: i32) {
+        let Some(r) = &mut self.running else { return };
+        let Some(o) = r.options.get(i) else { return };
+        let (key, value) = (o.key.clone(), o.step(d).to_string());
+        if value == o.value {
+            return;
+        }
+        if let Some(s) = &mut r.session
+            && let Err(e) = s.set_option(&key, &value)
+        {
+            r.notice = Some(e);
+            return;
+        }
+        r.options[i].value = value.clone();
+        r.notice = None;
+        self.choices.set(&r.core, &key, &value);
+        self.save_choices();
+    }
+
+    /// "Restore defaults": the core's options go back to the catalog's values, or the core's
+    /// own, now and on the next game.
+    fn reset_options(&mut self) {
+        let t = self.t;
+        let Some(r) = &mut self.running else { return };
+        let catalog = catalog::spec(&r.core).map_or(&[][..], |s| s.options);
+        for o in &mut r.options {
+            let want = o.default_value(catalog).to_string();
+            if want == o.value {
+                continue;
+            }
+            if let Some(s) = &mut r.session
+                && let Err(e) = s.set_option(&o.key, &want)
+            {
+                r.notice = Some(e);
+                return;
+            }
+            o.value = want;
+        }
+        r.notice = Some(t.core_options_reset_done.into());
+        if self.choices.clear(&r.core) {
+            self.save_choices();
+        }
+    }
+
+    fn save_choices(&mut self) {
+        if let Some(file) = &self.choices_file
+            && let Err(e) = self.choices.save(file)
+        {
+            self.show((self.t.core_options_save_failed)(&e.to_string()));
+        }
+    }
+
     fn open_menu(&mut self) {
         let now = self.now;
         if let Some(r) = &mut self.running
@@ -1361,7 +1477,7 @@ impl App {
         match item {
             MenuItem::Continue => self.close_menu(),
             MenuItem::Exit => self.stop_game(),
-            MenuItem::SaveState | MenuItem::LoadState | MenuItem::SwitchCore | MenuItem::Speed | MenuItem::Online => {
+            MenuItem::SaveState | MenuItem::LoadState | MenuItem::SwitchCore | MenuItem::Speed | MenuItem::CoreOptions | MenuItem::Online => {
                 let task = self.set_cursor(Target::Menu(item));
                 // A enters the row; the mouse only opens it (the click goes straight to the slot).
                 if kb && let Some(first) = self.grid().iter().find(|r| r[0] == Target::Menu(item)).and_then(|r| r.get(1).cloned()) {
@@ -1488,7 +1604,16 @@ impl App {
                 // Inside the slots/cores row: back to the menu item.
                 if let (
                     Some(m),
-                    Some(Target::StateSlot(_) | Target::SwitchCore(_) | Target::Speed(_) | Target::NetHost | Target::NetJoin | Target::NetStop),
+                    Some(
+                        Target::StateSlot(_)
+                        | Target::SwitchCore(_)
+                        | Target::Speed(_)
+                        | Target::OptionsReset
+                        | Target::CoreOption(_)
+                        | Target::NetHost
+                        | Target::NetJoin
+                        | Target::NetStop,
+                    ),
                 ) =
                     (r.expanded, &self.cursor)
                 {
@@ -1581,9 +1706,9 @@ impl App {
                 }
                 Task::none()
             }
-            Message::Started(p, r) => {
+            Message::Started(p, core, r) => {
                 if let Some(r) = r.take() {
-                    self.started(p, r);
+                    self.started(p, core, r);
                 }
                 Task::none()
             }
@@ -1816,6 +1941,22 @@ impl App {
     }
 }
 
+/// How far down the core options list goes (0 top, 1 bottom) with the focus on `t`: as far
+/// as the focused row is down the list. The row then always sits inside the visible part,
+/// whatever the heights of the rows.
+fn options_scroll(t: &Target, n: usize) -> f32 {
+    match t {
+        Target::CoreOption(i) if n > 1 => (*i as f32 / (n - 1) as f32).min(1.0),
+        Target::CoreOption(_) => 1.0,
+        _ => 0.0,
+    }
+}
+
+/// The core options page, top to bottom: "Restore defaults", then one row per option.
+fn options_grid(n: usize) -> Vec<Vec<Target>> {
+    std::iter::once(vec![Target::OptionsReset]).chain((0..n).map(|i| vec![Target::CoreOption(i)])).collect()
+}
+
 /// Key of the controller subscription (just one in the whole app).
 struct PadKey(Arc<input::Shared>);
 
@@ -1952,6 +2093,8 @@ pub mod testing {
             speed: 1.0,
             fast: false,
             speed_now: 1.0,
+            core: app.library.games[0].core.clone(),
+            options: Vec::new(),
             paused_now: false,
         });
         if menu {
@@ -2350,6 +2493,124 @@ mod tests {
         assert_eq!(speed_now(&app), 1.0);
         let _ = app.update(Message::Pad(0));
         assert_eq!(speed_now(&app), 2.0);
+    }
+
+    fn options(app: &App) -> &[CoreOption] {
+        &app.running.as_ref().unwrap().options
+    }
+
+    fn sample_options() -> Vec<CoreOption> {
+        core_options::parse(
+            r#"ok [{"key":"r_region","desc":"Region","value":"Auto","values":["Auto","NTSC","PAL"]},{"key":"r_bios","desc":"Skip BIOS","value":"OFF","values":["OFF","ON"]},{"key":"r_res","desc":"Resolution","value":"1x","values":["1x","2x","4x"]}]"#,
+        )
+    }
+
+    #[test]
+    fn game_menu_changes_a_core_option() {
+        let mut app = app("graphite", true);
+        running(&mut app, true);
+        app.running.as_mut().unwrap().options = sample_options();
+        let core = app.running.as_ref().unwrap().core.clone();
+        for _ in 0..5 {
+            press(&mut app, Code::ArrowDown);
+        }
+        assert_eq!(app.cursor, Some(Target::Menu(MenuItem::CoreOptions)));
+        assert_eq!(app.running.as_ref().unwrap().expanded, Some(MenuItem::CoreOptions));
+        press(&mut app, Code::ArrowRight);
+        assert_eq!(app.cursor, Some(Target::CoreOption(0)), "in on the first option");
+        // Inside the page, up and down go through the options; right and left change one.
+        press(&mut app, Code::ArrowDown);
+        assert_eq!(app.cursor, Some(Target::CoreOption(1)));
+        press(&mut app, Code::ArrowRight);
+        assert_eq!(app.cursor, Some(Target::CoreOption(1)), "right changes the value, not the focus");
+        assert_eq!(options(&app)[1].value, "ON");
+        assert_eq!(app.choices.of(&core).unwrap().get("r_bios").map(String::as_str), Some("ON"));
+        // A picks the next value, wrapping; so does a click.
+        press(&mut app, Code::ArrowDown);
+        press(&mut app, Code::Enter);
+        press(&mut app, Code::Enter);
+        press(&mut app, Code::Enter);
+        assert_eq!(options(&app)[2].value, "1x");
+        let _ = app.update(Message::Click(Target::CoreOption(0)));
+        assert_eq!(options(&app)[0].value, "NTSC");
+        press(&mut app, Code::ArrowLeft);
+        assert_eq!(options(&app)[2].value, "4x", "the keyboard is still on the third");
+        assert!(app.running.as_ref().unwrap().menu.is_some(), "changing an option stays in the menu");
+        // Up from the first option: "Restore defaults"; back goes to the menu item.
+        for _ in 0..4 {
+            press(&mut app, Code::ArrowUp);
+        }
+        assert_eq!(app.cursor, Some(Target::OptionsReset));
+        press(&mut app, Code::Escape);
+        assert_eq!(app.cursor, Some(Target::Menu(MenuItem::CoreOptions)));
+        let picked = app.choices.of(&core).unwrap();
+        assert_eq!(picked.get("r_region").map(String::as_str), Some("NTSC"));
+        assert_eq!(picked.get("r_res").map(String::as_str), Some("4x"));
+    }
+
+    #[test]
+    fn restore_defaults_goes_back_to_the_catalog_and_the_core() {
+        let mut app = app("graphite", true);
+        running(&mut app, true);
+        let r = app.running.as_mut().unwrap();
+        // Nestopia's catalog turns the NTSC filter off; the core's own default is on.
+        r.core = "nestopia_libretro".into();
+        r.options = core_options::parse(
+            r#"ok [{"key":"nestopia_blargg_ntsc_filter","desc":"NTSC filter","value":"composite","values":["enabled","composite","disabled"]},{"key":"nestopia_region","desc":"Region","value":"PAL","values":["Auto","NTSC","PAL"]}]"#,
+        );
+        app.choices.set("nestopia_libretro", "nestopia_region", "PAL");
+        app.choices.set("mgba_libretro", "mgba_skip_bios", "ON");
+        let _ = app.update(Message::Click(Target::OptionsReset));
+        assert_eq!(options(&app)[0].value, "disabled", "the catalog's value");
+        assert_eq!(options(&app)[1].value, "Auto", "the core's first value");
+        assert!(app.choices.of("nestopia_libretro").is_none(), "nothing picked for this core any more");
+        assert!(app.choices.of("mgba_libretro").is_some(), "the other cores keep theirs");
+        assert_eq!(app.running.as_ref().unwrap().notice.as_deref(), Some(app.t.core_options_reset_done));
+    }
+
+    #[test]
+    fn a_core_without_options_opens_on_the_button() {
+        let mut app = app("graphite", true);
+        running(&mut app, true);
+        let _ = app.activate(Target::Menu(MenuItem::CoreOptions), true);
+        assert_eq!(app.cursor, Some(Target::OptionsReset));
+        press(&mut app, Code::ArrowDown);
+        assert_eq!(app.cursor, Some(Target::OptionsReset), "nothing below it");
+        press(&mut app, Code::Enter);
+        assert!(app.running.as_ref().unwrap().menu.is_some());
+    }
+
+    #[test]
+    fn a_long_list_follows_the_focus() {
+        let mut app = app("graphite", true);
+        running(&mut app, true);
+        let n = 150;
+        app.running.as_mut().unwrap().options = (0..n)
+            .map(|i| CoreOption { key: format!("k{i}"), desc: format!("Option {i}"), value: "a".into(), values: vec!["a".into(), "b".into()] })
+            .collect();
+        let _ = app.activate(Target::Menu(MenuItem::CoreOptions), true);
+        for _ in 0..n + 5 {
+            press(&mut app, Code::ArrowDown);
+        }
+        assert_eq!(app.cursor, Some(Target::CoreOption(n - 1)), "down to the last one, and no further");
+        assert_eq!(options_scroll(&Target::CoreOption(0), n), 0.0);
+        assert_eq!(options_scroll(&Target::CoreOption(n - 1), n), 1.0);
+        assert_eq!(options_scroll(&Target::CoreOption(75), n), 75.0 / 149.0);
+        assert_eq!(options_scroll(&Target::OptionsReset, n), 0.0);
+        assert_eq!(options_scroll(&Target::CoreOption(0), 1), 1.0);
+    }
+
+    #[test]
+    fn a_game_starts_with_the_catalog_then_the_users_options() {
+        let mut app = app("graphite", true);
+        assert_eq!(app.start_options("nestopia_libretro"), [("nestopia_blargg_ntsc_filter".to_string(), "disabled".to_string())]);
+        app.choices.set("nestopia_libretro", "nestopia_blargg_ntsc_filter", "composite");
+        app.choices.set("nestopia_libretro", "nestopia_region", "PAL");
+        assert_eq!(
+            app.start_options("nestopia_libretro"),
+            [("nestopia_blargg_ntsc_filter".to_string(), "composite".to_string()), ("nestopia_region".into(), "PAL".into())]
+        );
+        assert_eq!(app.start_options("mgba_libretro"), []);
     }
 
     #[test]

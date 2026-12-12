@@ -9,6 +9,7 @@
 
 mod app;
 mod catalog;
+mod core_options;
 mod cover;
 mod i18n;
 mod icons;

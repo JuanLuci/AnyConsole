@@ -119,6 +119,9 @@ In game, Esc or Select + Start opens the menu:
 - game speed: ×0.5, normal, ×2 or ×4 (back to normal when the game closes).
   Away from normal the sound is muted and a small label in the corner shows
   the speed; online the game always runs at normal speed;
+- the core's own options (region, resolution, renderer...): Enter or left and
+  right change one, and "Restore defaults" undoes them. The choices are saved
+  per core and sent before the next game opens;
 - reset and quit.
 
 Other screens:
@@ -134,6 +137,7 @@ Adding games:
 
 Files and folders:
 - The library lives in `%APPDATA%\AnyConsole\library.json`.
+- The core options you picked live in `%APPDATA%\AnyConsole\core_options.json`.
 - Core DLLs go in a `cores` folder next to `anyconsole.exe`, or in
   `%APPDATA%\AnyConsole\cores`.
 

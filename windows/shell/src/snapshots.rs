@@ -154,6 +154,24 @@ fn shoot_all(lang: Lang, prefix: &str) {
     game.running.as_mut().unwrap().expanded = Some(MenuItem::Speed);
     game.cursor = Some(Target::Speed(2));
     shoot(&game, prefix, "game-speed");
+    // Core options: a long list, scrolled to the focus, with a long name that wraps.
+    {
+        let r = game.running.as_mut().unwrap();
+        r.expanded = Some(MenuItem::CoreOptions);
+        r.options = (0..40)
+            .map(|i| crate::core_options::CoreOption {
+                key: format!("core_option_{i}"),
+                desc: if i == 3 { "Internal resolution for the hardware renderer (needs a restart of the game)".into() } else { format!("Option {i}") },
+                value: if i % 3 == 0 { "enabled".into() } else { "1x (native)".into() },
+                values: vec!["enabled".into(), "1x (native)".into()],
+            })
+            .collect();
+    }
+    game.cursor = Some(Target::CoreOption(3));
+    shoot(&game, prefix, "game-options");
+    game.running.as_mut().unwrap().options.clear();
+    game.cursor = Some(Target::OptionsReset);
+    shoot(&game, prefix, "game-options-none");
     game.running.as_mut().unwrap().expanded = Some(MenuItem::Online);
     game.cursor = Some(Target::NetHost);
     shoot(&game, prefix, "game-online");

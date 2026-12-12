@@ -17,6 +17,11 @@ pub fn theme_file() -> PathBuf {
     data_dir().join("theme.json")
 }
 
+/// The core options the user picked, per core (see `core_options::Choices`).
+pub fn core_options_file() -> PathBuf {
+    data_dir().join("core_options.json")
+}
+
 pub fn save_dir() -> PathBuf {
     data_dir().join("saves")
 }
