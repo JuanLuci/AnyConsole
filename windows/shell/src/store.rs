@@ -10,59 +10,62 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::i18n::Strings;
+
 /// Where a core's DLL lives on the buildbot (`file` without `.dll`).
 pub fn url(file: &str) -> String {
     format!("https://buildbot.libretro.com/nightly/windows/x86_64/latest/{file}.dll.zip")
 }
 
 /// Downloads and installs `file`.dll into `dest`. Blocks: call it off the UI thread.
-pub fn install(file: &str, dest: &Path, work: &Path) -> Result<PathBuf, String> {
+/// Errors come in `t`'s language.
+pub fn install(t: &Strings, file: &str, dest: &Path, work: &Path) -> Result<PathBuf, String> {
     let tmp = work.join(format!("core-{file}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
-    std::fs::create_dir_all(&tmp).map_err(|e| format!("não deu pra criar {}: {e}", tmp.display()))?;
-    let r = install_in(file, dest, &tmp);
+    std::fs::create_dir_all(&tmp).map_err(|e| (t.err_create)(&tmp.display().to_string(), &e.to_string()))?;
+    let r = install_in(t, file, dest, &tmp);
     let _ = std::fs::remove_dir_all(&tmp);
     r
 }
 
-fn install_in(file: &str, dest: &Path, tmp: &Path) -> Result<PathBuf, String> {
+fn install_in(t: &Strings, file: &str, dest: &Path, tmp: &Path) -> Result<PathBuf, String> {
     let zip = tmp.join(format!("{file}.dll.zip"));
-    run(Command::new(system_tool("curl.exe")).args(["-L", "-f", "-s", "-S", "--retry", "2", "-o"]).arg(&zip).arg(url(file)))
-        .map_err(|e| format!("download de {file} falhou: {e}"))?;
+    run(t, Command::new(system_tool("curl.exe")).args(["-L", "-f", "-s", "-S", "--retry", "2", "-o"]).arg(&zip).arg(url(file)))
+        .map_err(|e| (t.err_download)(file, &e))?;
     let out = tmp.join("x");
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
-    run(Command::new(system_tool("tar.exe")).arg("-xf").arg(&zip).arg("-C").arg(&out))
-        .map_err(|e| format!("não deu pra abrir o zip de {file}: {e}"))?;
+    run(t, Command::new(system_tool("tar.exe")).arg("-xf").arg(&zip).arg("-C").arg(&out))
+        .map_err(|e| (t.err_unzip)(file, &e))?;
     let dll_name = format!("{file}.dll");
     let dll = out.join(&dll_name);
     if !dll.is_file() {
-        return Err(format!("o zip de {file} não tem {dll_name}"));
+        return Err((t.err_zip_without)(file, &dll_name));
     }
-    place(&dll, dest, &dll_name)
+    place(t, &dll, dest, &dll_name)
 }
 
 /// Puts the new DLL in place; the old one only goes after the new one is in.
-fn place(dll: &Path, dest: &Path, name: &str) -> Result<PathBuf, String> {
-    std::fs::create_dir_all(dest).map_err(|e| format!("não deu pra criar {}: {e}", dest.display()))?;
+fn place(t: &Strings, dll: &Path, dest: &Path, name: &str) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(dest).map_err(|e| (t.err_create)(&dest.display().to_string(), &e.to_string()))?;
     let target = dest.join(name);
     let old = dest.join(format!("{name}.old"));
     let _ = std::fs::remove_file(&old);
     if target.exists() {
-        std::fs::rename(&target, &old).map_err(|_| format!("{name} está em uso: feche o jogo e tente de novo"))?;
+        std::fs::rename(&target, &old).map_err(|_| (t.err_dll_in_use)(name))?;
     }
     // copy instead of rename: the temporary folder may be on another volume.
     if let Err(e) = std::fs::copy(dll, &target) {
         let _ = std::fs::rename(&old, &target);
-        return Err(format!("não deu pra gravar {}: {e}", target.display()));
+        return Err((t.err_write)(&target.display().to_string(), &e.to_string()));
     }
     let _ = std::fs::remove_file(&old);
     Ok(target)
 }
 
 /// Removes a downloaded core (only the ones in the user's folder).
-pub fn remove(file: &str, dest: &Path) -> Result<(), String> {
+pub fn remove(t: &Strings, file: &str, dest: &Path) -> Result<(), String> {
     let target = dest.join(format!("{file}.dll"));
-    std::fs::remove_file(&target).map_err(|_| format!("{file}.dll está em uso ou não existe"))
+    std::fs::remove_file(&target).map_err(|_| (t.err_dll_gone)(file))
 }
 
 /// `curl.exe`/`tar.exe` from System32, not one on the PATH with the same name.
@@ -72,7 +75,7 @@ fn system_tool(name: &str) -> PathBuf {
     if p.is_file() { p } else { PathBuf::from(name) }
 }
 
-fn run(cmd: &mut Command) -> Result<(), String> {
+fn run(t: &Strings, cmd: &mut Command) -> Result<(), String> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -83,13 +86,14 @@ fn run(cmd: &mut Command) -> Result<(), String> {
         Ok(())
     } else {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        Err(if err.is_empty() { format!("saiu com {}", out.status) } else { err })
+        Err(if err.is_empty() { (t.err_exited)(&out.status.to_string()) } else { err })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::PT;
 
     fn temp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("anyconsole-store-{name}-{}", std::process::id()));
@@ -112,16 +116,16 @@ mod tests {
         let dest = d.join("cores");
         let new = d.join("new.dll");
         std::fs::write(&new, b"v1").unwrap();
-        let t = place(&new, &dest, "x_libretro.dll").unwrap();
+        let t = place(&PT, &new, &dest, "x_libretro.dll").unwrap();
         assert_eq!(std::fs::read(&t).unwrap(), b"v1");
         std::fs::write(&new, b"v2").unwrap();
-        place(&new, &dest, "x_libretro.dll").unwrap();
+        place(&PT, &new, &dest, "x_libretro.dll").unwrap();
         assert_eq!(std::fs::read(&t).unwrap(), b"v2");
         assert!(!dest.join("x_libretro.dll.old").exists());
         // New file that doesn't exist: the copy fails and the old version comes back.
-        assert!(place(&d.join("nada.dll"), &dest, "x_libretro.dll").is_err());
+        assert!(place(&PT, &d.join("nada.dll"), &dest, "x_libretro.dll").is_err());
         assert_eq!(std::fs::read(&t).unwrap(), b"v2");
-        remove("x_libretro", &dest).unwrap();
+        remove(&PT, "x_libretro", &dest).unwrap();
         assert!(!t.exists());
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -131,7 +135,7 @@ mod tests {
     #[ignore]
     fn store_downloads_a_real_core() {
         let d = temp("real");
-        let p = install("sameboy_libretro", &d.join("cores"), &d).unwrap();
+        let p = install(&PT, "sameboy_libretro", &d.join("cores"), &d).unwrap();
         let bytes = std::fs::read(&p).unwrap();
         assert_eq!(&bytes[..2], b"MZ");
         let _ = std::fs::remove_dir_all(&d);

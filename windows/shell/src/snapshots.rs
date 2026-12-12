@@ -1,15 +1,19 @@
 //! Screens rendered without a window (iced_test), to check the layout:
 //! `cargo test -- --ignored snapshots` writes PNGs to `target/snapshots`
-//! (with `ICED_TEST_BACKEND=tiny-skia` no GPU is needed).
+//! (with `ICED_TEST_BACKEND=tiny-skia` no GPU is needed). Every screen is
+//! shot in Portuguese and again in English (`en-` prefix), so a label that
+//! doesn't fit in one language shows up next to the other.
 
 use std::time::Duration;
 
 use crate::app::testing::{self, running};
 use crate::app::{App, Dialog, MenuItem, Screen, Target};
+use crate::i18n::Lang;
 use crate::theme::{self, Palette, Slot};
 use crate::{MANROPE_BOLD, MANROPE_EXTRABOLD, MANROPE_MEDIUM, states, style};
 
-fn shoot(app: &App, name: &str) {
+fn shoot(app: &App, prefix: &str, name: &str) {
+    let name = format!("{prefix}{name}");
     let settings = iced::Settings {
         fonts: vec![MANROPE_MEDIUM.into(), MANROPE_BOLD.into(), MANROPE_EXTRABOLD.into()],
         default_font: style::font(style::MEDIUM),
@@ -32,17 +36,23 @@ fn settle(app: &mut App) {
 #[test]
 #[ignore = "grava PNGs; rodar com --ignored"]
 fn snapshots() {
-    let mut app = testing::app("graphite", true);
+    for (lang, prefix) in [(Lang::Pt, ""), (Lang::En, "en-")] {
+        shoot_all(lang, prefix);
+    }
+}
+
+fn shoot_all(lang: Lang, prefix: &str) {
+    let mut app = testing::app_in(lang, "graphite", true);
     settle(&mut app);
-    shoot(&app, "library");
+    shoot(&app, prefix, "library");
 
     // Keyboard: focus on Play, then on a tile in the second row.
     app.cursor = Some(Target::Play);
-    shoot(&app, "library-play");
+    shoot(&app, prefix, "library-play");
     app.cursor = Some(Target::Tile(app.rows()[1].1[0].path.clone()));
     app.selected = Some(app.rows()[1].1[0].path.clone());
-    app.show("2 jogos adicionados");
-    shoot(&app, "library-focus");
+    app.show((app.t.games_added)(2));
+    shoot(&app, prefix, "library-focus");
     app.toast = None;
     app.cursor = None;
 
@@ -50,56 +60,56 @@ fn snapshots() {
     app.hero_prev = Some(app.library.games[0].path.clone());
     app.selected = Some(app.library.games[3].path.clone());
     app.hero_at = app.now - Duration::from_millis(110);
-    shoot(&app, "library-crossfade");
+    shoot(&app, prefix, "library-crossfade");
     settle(&mut app);
 
     app.dialog = Some(Dialog::Details(app.library.games[0].path.clone()));
     app.cursor = Some(Target::DialogPlay);
-    shoot(&app, "details");
+    shoot(&app, prefix, "details");
     app.dialog = None;
     app.cursor = None;
 
     app.screen = Screen::Cores;
-    shoot(&app, "cores");
+    shoot(&app, prefix, "cores");
     app.screen = Screen::Theme;
-    shoot(&app, "theme");
+    shoot(&app, prefix, "theme");
 
     // User palette in use, with the editor open on top of it.
-    let mine = app.store.put(Palette { id: String::new(), name: "Minha paleta 1".into(), ..theme::presets()[3].clone() });
+    let mine = app.store.put(Palette { id: String::new(), name: (app.t.theme_default_name)(1), ..theme::presets()[3].clone() });
     app.colors = theme::derive(&app.store.active);
     app.cursor = Some(Target::Palette(mine.id.clone()));
-    shoot(&app, "theme-custom");
+    shoot(&app, prefix, "theme-custom");
     app.cursor = Some(Target::ThemeMain);
     let _ = app.update(crate::app::Message::Click(Target::ThemeMain));
     app.cursor = Some(Target::Hue);
-    shoot(&app, "editor");
+    shoot(&app, prefix, "editor");
     {
         let e = testing::editor(&mut app);
         e.slot = Slot::Text;
         e.hex = "15171B".into();
         e.draft = e.draft.clone().with(Slot::Text, 0x15171B);
     }
-    shoot(&app, "editor-unreadable");
+    shoot(&app, prefix, "editor-unreadable");
     app.editor = None;
     app.dialog = Some(Dialog::DeletePalette(mine.id.clone()));
     app.cursor = Some(Target::DeleteNo);
-    shoot(&app, "delete-palette");
+    shoot(&app, prefix, "delete-palette");
     app.dialog = None;
 
-    let mut paper = testing::app("paper", true);
+    let mut paper = testing::app_in(lang, "paper", true);
     settle(&mut paper);
-    shoot(&paper, "library-paper");
-    let mut empty = testing::app("midnight", false);
+    shoot(&paper, prefix, "library-paper");
+    let mut empty = testing::app_in(lang, "midnight", false);
     settle(&mut empty);
-    shoot(&empty, "empty");
+    shoot(&empty, prefix, "empty");
     empty.cores.clear();
-    shoot(&empty, "no-cores");
+    shoot(&empty, prefix, "no-cores");
 
     // Game menu, with the slots row open (one occupied, one asking for confirmation).
-    let mut game = testing::app("graphite", true);
+    let mut game = testing::app_in(lang, "graphite", true);
     running(&mut game, true);
     settle(&mut game);
-    shoot(&game, "game-menu");
+    shoot(&game, prefix, "game-menu");
     {
         let r = game.running.as_mut().unwrap();
         r.expanded = Some(MenuItem::SaveState);
@@ -115,10 +125,10 @@ fn snapshots() {
         r.confirm_slot = Some(1);
     }
     game.cursor = Some(Target::StateSlot(1));
-    shoot(&game, "game-slots");
+    shoot(&game, prefix, "game-slots");
     game.running.as_mut().unwrap().expanded = Some(MenuItem::SwitchCore);
     game.cursor = Some(Target::SwitchCore("mgba_libretro"));
-    shoot(&game, "game-cores");
+    shoot(&game, prefix, "game-cores");
     game.running.as_mut().unwrap().menu = None;
-    shoot(&game, "game");
+    shoot(&game, prefix, "game");
 }

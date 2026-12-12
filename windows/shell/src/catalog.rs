@@ -42,12 +42,15 @@ const CONSOLES: &[ConsoleInfo] = &[
     ConsoleInfo { id: "x360", short: "360", full: "Xbox 360" },
 ];
 
+/// Id of a console the table doesn't have (its full name is translated: `App::console_full`).
+pub const UNKNOWN_CONSOLE: &str = "?";
+
 pub fn console(id: &str) -> ConsoleInfo {
     CONSOLES
         .iter()
         .find(|c| c.id == id)
         .map(|c| ConsoleInfo { id: c.id, short: c.short, full: c.full })
-        .unwrap_or(ConsoleInfo { id: "?", short: "?", full: "Outro" })
+        .unwrap_or(ConsoleInfo { id: UNKNOWN_CONSOLE, short: "?", full: "?" })
 }
 
 /// What a core DLL opens. `exts` with the console of each extension (a

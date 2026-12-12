@@ -23,6 +23,7 @@ use iced::widget::image;
 use iced::{Element, Event, Subscription, Task, Theme, event, keyboard, window};
 
 use crate::catalog::{self, Core};
+use crate::i18n::{Lang, Strings};
 use crate::input::{self, Repeat, button};
 use crate::library::{self, Added, Game, Library};
 use crate::session::{self, Feed, Session};
@@ -63,15 +64,15 @@ pub const MENU: [MenuItem; 7] = [
 ];
 
 impl MenuItem {
-    pub fn label(self) -> &'static str {
+    pub fn label(self, t: &Strings) -> &'static str {
         match self {
-            MenuItem::Continue => "Continuar",
-            MenuItem::SaveState => "Salvar estado",
-            MenuItem::LoadState => "Carregar estado",
-            MenuItem::SwitchCore => "Trocar core",
-            MenuItem::Online => "Jogar online",
-            MenuItem::Reset => "Reiniciar",
-            MenuItem::Exit => "Sair do jogo",
+            MenuItem::Continue => t.menu_resume,
+            MenuItem::SaveState => t.menu_save,
+            MenuItem::LoadState => t.menu_load,
+            MenuItem::SwitchCore => t.menu_switch_core,
+            MenuItem::Online => t.menu_online,
+            MenuItem::Reset => t.menu_reset,
+            MenuItem::Exit => t.menu_exit,
         }
     }
 
@@ -211,6 +212,8 @@ pub enum Dialog {
 }
 
 pub struct App {
+    /// The interface's texts, in the language picked at start.
+    pub t: &'static Strings,
     pub store: theme::Store,
     pub colors: Colors,
     pub cores: Vec<Core>,
@@ -346,6 +349,7 @@ impl App {
         let shared = input.clone();
         let _ = std::thread::Builder::new().name("controles".into()).spawn(move || input::run(shared));
         let app = App::with(
+            Lang::from_env().strings(),
             theme::Store::load(&paths::theme_file()),
             catalog::scan(&paths::core_dirs(), &paths::emulator_dirs()),
             paths::corehost(),
@@ -355,10 +359,11 @@ impl App {
         (app, Task::none())
     }
 
-    pub fn with(store: theme::Store, cores: Vec<Core>, corehost: Option<PathBuf>, library: Library, input: Arc<input::Shared>) -> App {
+    pub fn with(t: &'static Strings, store: theme::Store, cores: Vec<Core>, corehost: Option<PathBuf>, library: Library, input: Arc<input::Shared>) -> App {
         let now = Instant::now();
         let long_ago = now.checked_sub(Duration::from_secs(10)).unwrap_or(now);
         let mut app = App {
+            t,
             colors: theme::derive(&store.active),
             store,
             cores,
@@ -411,14 +416,14 @@ impl App {
 
     fn save_library(&mut self) {
         if let Err(e) = self.library.save(&paths::library_file()) {
-            self.show(format!("Não consegui salvar a biblioteca: {e}"));
+            self.show((self.t.library_save_failed)(&e.to_string()));
         }
     }
 
     fn save_theme(&mut self) {
         self.colors = theme::derive(&self.store.active);
         if let Err(e) = self.store.save(&paths::theme_file()) {
-            self.show(format!("Não consegui salvar o tema: {e}"));
+            self.show((self.t.theme_save_failed)(&e.to_string()));
         }
     }
 
@@ -431,6 +436,12 @@ impl App {
         self.library.games.iter().find(|g| &g.path == path)
     }
 
+    /// Full name of a console, for the screen.
+    pub fn console_full(&self, id: &str) -> &'static str {
+        let info = catalog::console(id);
+        if info.id == catalog::UNKNOWN_CONSOLE { self.t.other_console } else { info.full }
+    }
+
     pub fn core_name<'a>(&'a self, file: &'a str) -> &'a str {
         self.cores.iter().find(|k| k.file == file).map(|k| k.name).or_else(|| catalog::CORES.iter().find(|s| s.file == file).map(|s| s.name)).unwrap_or(file)
     }
@@ -440,10 +451,10 @@ impl App {
         let mut rows = Vec::new();
         let recent = self.library.recent(10);
         if !recent.is_empty() {
-            rows.push(("Jogados recentemente".to_string(), recent));
+            rows.push((self.t.row_recent.to_string(), recent));
         }
         for (console, games) in self.library.by_console() {
-            rows.push((catalog::console(&console).full.to_string(), games));
+            rows.push((self.console_full(&console).to_string(), games));
         }
         rows
     }
@@ -722,11 +733,7 @@ impl App {
             Target::Rescan => {
                 self.cores = catalog::scan(&paths::core_dirs(), &paths::emulator_dirs());
                 self.corehost = paths::corehost();
-                self.show(match self.cores.len() {
-                    0 => "Nenhum core encontrado".to_string(),
-                    1 => "1 core encontrado".to_string(),
-                    n => format!("{n} cores encontrados"),
-                });
+                self.show((self.t.cores_found)(self.cores.len()));
             }
             Target::OpenCoresFolder => {
                 let dir = paths::user_cores_dir();
@@ -739,14 +746,15 @@ impl App {
                 }
                 self.installing.push(file);
                 let name = catalog::spec(file).map_or(file, |s| s.name);
-                self.show(format!("Baixando {name}…"));
+                self.show((self.t.core_downloading)(name));
+                let t = self.t;
                 return Task::perform(
                     async move {
                         let (tx, rx) = oneshot::channel();
                         std::thread::spawn(move || {
-                            let _ = tx.send(store::install(file, &paths::user_cores_dir(), &paths::data_dir()));
+                            let _ = tx.send(store::install(t, file, &paths::user_cores_dir(), &paths::data_dir()));
                         });
-                        rx.await.unwrap_or_else(|_| Err("o download parou no meio".into()))
+                        rx.await.unwrap_or_else(|_| Err(t.err_download_stopped.into()))
                     },
                     move |r| Message::CoreInstalled(file, r),
                 );
@@ -820,7 +828,7 @@ impl App {
                         self.selected = self.library.featured().map(|g| g.path.clone());
                     }
                     self.cursor = (kb && !self.library.games.is_empty()).then_some(Target::Play);
-                    self.show(format!("{title} removido"));
+                    self.show((self.t.game_removed)(&title));
                 }
             }
             Target::DialogClose => self.close_dialog(),
@@ -830,7 +838,7 @@ impl App {
                     self.store.delete(&id);
                     self.save_theme();
                     self.cursor = kb.then_some(Target::ThemeMain);
-                    self.show(format!("{name} excluída"));
+                    self.show((self.t.palette_deleted)(&name));
                 }
             }
             Target::DeleteNo => self.close_dialog(),
@@ -840,11 +848,12 @@ impl App {
 
     fn pick_files(&self) -> Task<Message> {
         let exts = catalog::extensions(&self.cores);
+        let t = self.t;
         Task::perform(
             async move {
-                let mut dialog = rfd::AsyncFileDialog::new().set_title("Adicionar jogos");
+                let mut dialog = rfd::AsyncFileDialog::new().set_title(t.pick_games_title);
                 if !exts.is_empty() {
-                    dialog = dialog.add_filter("Jogos", &exts);
+                    dialog = dialog.add_filter(t.pick_games_filter, &exts);
                 }
                 dialog.pick_files().await.unwrap_or_default().into_iter().map(|f| f.path().to_path_buf()).collect()
             },
@@ -856,9 +865,10 @@ impl App {
     /// UI thread: a big folder takes a while).
     fn pick_folder(&self) -> Task<Message> {
         let cores = self.cores.clone();
+        let t = self.t;
         Task::perform(
             async move {
-                let dir = rfd::AsyncFileDialog::new().set_title("Adicionar uma pasta de jogos").pick_folder().await?;
+                let dir = rfd::AsyncFileDialog::new().set_title(t.pick_folder_title).pick_folder().await?;
                 Some(library::games_in(dir.path(), &cores))
             },
             Message::FolderScanned,
@@ -883,7 +893,7 @@ impl App {
     }
 
     fn open_editor(&mut self, id: String, from: Palette, kb: bool) -> Task<Message> {
-        let default_name = self.store.default_name();
+        let default_name = self.store.default_name(self.t);
         let name = if id.is_empty() { String::new() } else { from.name.clone() };
         self.editor = Some(Editor::new(id, from, name, default_name));
         self.cursor = kb.then_some(Target::EditorSlot(Slot::Accent));
@@ -906,7 +916,7 @@ impl App {
         self.store.put(p);
         self.save_theme();
         self.close_editor();
-        self.show(format!("{name} salva"));
+        self.show((self.t.palette_saved)(&name));
         Task::none()
     }
 
@@ -924,27 +934,28 @@ impl App {
             return Task::none();
         }
         if self.external.is_some() {
-            self.show("Feche o emulador aberto antes de abrir outro jogo");
+            self.show(self.t.close_emulator_first);
             return Task::none();
         }
         let Some(game) = self.game(&path).cloned() else { return Task::none() };
         if !game.path.is_file() {
-            self.show(format!("Não achei o arquivo: {}", game.path.display()));
+            self.show((self.t.file_not_found)(&game.path.display().to_string()));
             return Task::none();
         }
         let Some(core) = self.core_for(&game) else {
-            self.show(format!("Nenhum core instalado abre .{}", catalog::extension(&game.path)));
+            self.show((self.t.no_core_opens)(&format!(".{}", catalog::extension(&game.path))));
             return Task::none();
         };
         if let Some(args) = catalog::launch_args(core.file) {
             return self.play_external(path, &core, args);
         }
         let Some(corehost) = self.corehost.clone() else {
-            self.show("Não achei o anyconsole-corehost.exe ao lado do AnyConsole");
+            self.show(self.t.corehost_missing);
             return Task::none();
         };
         self.starting = Some(path.clone());
         let rom = game.path.clone();
+        let t = self.t;
         Task::perform(
             async move {
                 // The load can take a while (the core reads the ROM): on a separate thread.
@@ -960,10 +971,11 @@ impl App {
                             options: catalog::spec(core.file).map_or(&[], |s| s.options),
                         },
                         &rom,
+                        t,
                     );
                     let _ = tx.send(r);
                 });
-                rx.await.unwrap_or_else(|_| Err("o core caiu ao abrir o jogo".into()))
+                rx.await.unwrap_or_else(|_| Err(t.err_core_crashed_opening.into()))
             },
             move |r| Message::Started(path.clone(), Once::new(r)),
         )
@@ -975,14 +987,14 @@ impl App {
         let mut child = match catalog::external_command(&core.path, args, &game_path).spawn() {
             Ok(c) => c,
             Err(e) => {
-                self.show(format!("Não deu pra abrir o {}: {e}", core.name));
+                self.show((self.t.external_failed)(core.name, &e.to_string()));
                 return Task::none();
             }
         };
         self.library.played(&path);
         self.save_library();
         self.external = Some(path.clone());
-        self.show(format!("Jogando no {}; feche o emulador pra voltar", core.name));
+        self.show((self.t.external_playing)(core.name));
         let name = core.name;
         Task::perform(
             async move {
@@ -1001,7 +1013,7 @@ impl App {
         let mut session = match result {
             Ok(s) => s,
             Err(e) => {
-                self.show(format!("Não deu pra abrir o jogo: {e}"));
+                self.show((self.t.game_open_failed)(&e));
                 return;
             }
         };
@@ -1055,13 +1067,14 @@ impl App {
     /// The game goes back to running: the two start together once they have met.
     fn net_start(&mut self, host: bool) {
         let addr = self.net_addr.trim().to_string();
+        let t = self.t;
         let Some(r) = &mut self.running else { return };
         if r.online.as_ref().is_some_and(|o| !o.status().ended) {
-            r.notice = Some("Já está jogando online; pare antes de começar de novo".into());
+            r.notice = Some(t.online_already.into());
             return;
         }
         if !host && addr.is_empty() {
-            r.notice = Some("Digite o endereço do anfitrião".into());
+            r.notice = Some(t.online_need_address.into());
             return;
         }
         let Some(pipe) = r.session.as_ref().map(Session::pipe) else { return };
@@ -1087,13 +1100,14 @@ impl App {
     }
 
     fn net_stop(&mut self) {
+        let t = self.t;
         let Some(r) = &mut self.running else { return };
         match r.online.take() {
             Some(o) => {
                 std::thread::spawn(move || o.stop());
-                r.notice = Some("Parou de jogar online".into());
+                r.notice = Some(t.online_stopped.into());
             }
-            None => r.notice = Some("Não está jogando online".into()),
+            None => r.notice = Some(t.online_not_playing.into()),
         }
     }
 
@@ -1151,7 +1165,7 @@ impl App {
                     match s.reset() {
                         Ok(()) => {
                             self.close_menu();
-                            self.show("Jogo reiniciado");
+                            self.show(self.t.game_reset);
                         }
                         Err(e) => self.running.as_mut().unwrap().notice = Some(e),
                     }
@@ -1162,6 +1176,7 @@ impl App {
     }
 
     fn slot_action(&mut self, i: usize) {
+        let t = self.t;
         let Some(r) = &mut self.running else { return };
         let Some(slot) = r.slots.get(i).cloned() else { return };
         let Some(s) = r.session.as_mut() else { return };
@@ -1182,20 +1197,20 @@ impl App {
                             let _ = states::write_thumb(&slot.thumb, f);
                         }
                         r.slots = states::slots(&r.game);
-                        r.notice = Some(format!("Salvo no slot {}", i + 1));
+                        r.notice = Some((t.slot_saved)(i + 1));
                     }
                     Err(e) => r.notice = Some(e),
                 }
             }
             Some(MenuItem::LoadState) => {
                 if slot.is_empty() {
-                    r.notice = Some(format!("O slot {} está vazio", i + 1));
+                    r.notice = Some((t.slot_is_empty)(i + 1));
                     return;
                 }
                 match s.load_state(&slot.state) {
                     Ok(()) => {
                         self.close_menu();
-                        self.show(format!("Slot {} carregado", i + 1));
+                        self.show((t.slot_loaded)(i + 1));
                     }
                     Err(e) => r.notice = Some(e),
                 }
@@ -1216,7 +1231,7 @@ impl App {
         }
         self.save_library();
         self.stop_game();
-        self.show(format!("Abrindo com o {}", self.core_name(file)));
+        self.show((self.t.opening_with)(self.core_name(file)));
         self.play(path)
     }
 
@@ -1245,9 +1260,9 @@ impl App {
         missing.dedup();
         if !missing.is_empty() {
             let exts: Vec<String> = missing.iter().map(|e| format!(".{e}")).collect();
-            self.show(format!("Nenhum core instalado abre {}", exts.join(", ")));
+            self.show((self.t.no_core_opens)(&exts.join(", ")));
         } else if added > 1 {
-            self.show(format!("{added} jogos adicionados"));
+            self.show((self.t.games_added)(added));
         }
     }
 
@@ -1337,7 +1352,7 @@ impl App {
                 match r {
                     Ok(_) => {
                         self.cores = catalog::scan(&paths::core_dirs(), &paths::emulator_dirs());
-                        self.show(format!("{name} instalado"));
+                        self.show((self.t.core_installed)(name));
                     }
                     Err(e) => self.show(format!("{name}: {e}")),
                 }
@@ -1354,7 +1369,7 @@ impl App {
                 self.selected = Some(p);
                 match code {
                     Some(0) | None => {}
-                    Some(c) => self.show(format!("O {name} fechou com erro (código {c})")),
+                    Some(c) => self.show((self.t.external_exit_code)(name, c)),
                 }
                 Task::none()
             }
@@ -1368,7 +1383,7 @@ impl App {
                 // The frame thread only stops when the core dies or the game closes.
                 if self.running.as_ref().is_some_and(|r| r.session.as_ref().is_some_and(Session::exited)) {
                     self.stop_game();
-                    self.show("O core fechou sozinho");
+                    self.show(self.t.core_closed);
                 }
                 Task::none()
             }
@@ -1381,7 +1396,7 @@ impl App {
             Message::FolderScanned(None) => Task::none(),
             Message::FolderScanned(Some(files)) => {
                 if files.is_empty() {
-                    self.show("Nenhum jogo que os cores instalados abrem nessa pasta");
+                    self.show(self.t.folder_empty);
                 } else {
                     self.add_files(files);
                 }
@@ -1429,7 +1444,7 @@ impl App {
             if r.menu.is_none() {
                 if r.session.as_ref().is_some_and(Session::exited) {
                     self.stop_game();
-                    self.show("O core fechou sozinho");
+                    self.show(self.t.core_closed);
                 }
                 return Task::none();
             }
@@ -1521,7 +1536,7 @@ impl App {
             Event::Window(window::Event::FileDropped(p)) if p.is_dir() => {
                 let files = library::games_in(&p, &self.cores);
                 if files.is_empty() {
-                    self.show("Nenhum jogo que os cores instalados abrem nessa pasta");
+                    self.show(self.t.folder_empty);
                 }
                 self.add_files(files);
             }
@@ -1653,7 +1668,12 @@ pub mod testing {
         }
     }
 
+    /// In Portuguese.
     pub fn app(palette: &str, with_games: bool) -> App {
+        app_in(Lang::Pt, palette, with_games)
+    }
+
+    pub fn app_in(lang: Lang, palette: &str, with_games: bool) -> App {
         let mut store = theme::Store { active: theme::presets()[0].clone(), custom: Vec::new() };
         store.apply(&format!("preset:{palette}"));
         let now = crate::library::now();
@@ -1676,7 +1696,7 @@ pub mod testing {
                 game("Star Garden", "gb", "mgba_libretro", None),
             ];
         }
-        App::with(store, cores, Some(PathBuf::from("anyconsole-corehost.exe")), library, Arc::new(input::Shared::default()))
+        App::with(lang.strings(), store, cores, Some(PathBuf::from("anyconsole-corehost.exe")), library, Arc::new(input::Shared::default()))
     }
 
     /// Game "running" without a core, with an arbitrary frame.
@@ -1725,6 +1745,15 @@ pub mod testing {
 mod tests {
     use super::testing::*;
     use super::*;
+
+    #[test]
+    fn the_app_speaks_the_language_it_was_given() {
+        assert_eq!(app_in(Lang::En, "graphite", true).rows()[0].0, "Recently played");
+        assert_eq!(app_in(Lang::Pt, "graphite", true).rows()[0].0, "Jogados recentemente");
+        // An unknown console is named by the language, not by the catalog.
+        assert_eq!(app_in(Lang::En, "graphite", true).console_full("nope"), "Other");
+        assert_eq!(app_in(Lang::Pt, "graphite", true).console_full("nope"), "Outro");
+    }
 
     #[test]
     fn first_direction_goes_to_play_then_rows_and_back() {

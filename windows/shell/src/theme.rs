@@ -3,6 +3,8 @@
 
 use iced::Color;
 
+use crate::i18n::Strings;
+
 /// Color 0xRRGGBB.
 pub type Rgb = u32;
 
@@ -32,12 +34,12 @@ pub enum Slot {
 impl Slot {
     pub const ALL: [Slot; 4] = [Slot::Background, Slot::Surface, Slot::Accent, Slot::Text];
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self, t: &Strings) -> &'static str {
         match self {
-            Slot::Background => "Fundo",
-            Slot::Surface => "Cartões",
-            Slot::Accent => "Destaque",
-            Slot::Text => "Texto",
+            Slot::Background => t.slot_background,
+            Slot::Surface => t.slot_surface,
+            Slot::Accent => t.slot_accent,
+            Slot::Text => t.slot_text,
         }
     }
 }
@@ -48,8 +50,8 @@ impl Palette {
     }
 
     /// Name for the screen: the presets' comes from [`preset_name`].
-    pub fn display_name(&self) -> String {
-        if self.is_preset() { preset_name(&self.id).to_string() } else { self.name.clone() }
+    pub fn display_name(&self, t: &Strings) -> String {
+        if self.is_preset() { preset_name(t, &self.id).to_string() } else { self.name.clone() }
     }
 
     pub fn get(&self, slot: Slot) -> Rgb {
@@ -90,11 +92,11 @@ impl Issue {
         self == Issue::TextUnreadable
     }
 
-    pub fn message(self) -> &'static str {
+    pub fn message(self, t: &Strings) -> &'static str {
         match self {
-            Issue::TextUnreadable => "O texto não dá pra ler sobre esse fundo. Mude a cor do texto ou do fundo pra salvar.",
-            Issue::TextLowContrast => "O texto fica difícil de ler sobre esse fundo.",
-            Issue::FocusHardToSee => "O contorno de foco quase não aparece nesse fundo. Tente um destaque que chame mais atenção.",
+            Issue::TextUnreadable => t.issue_text_unreadable,
+            Issue::TextLowContrast => t.issue_text_low,
+            Issue::FocusHardToSee => t.issue_focus,
         }
     }
 }
@@ -163,15 +165,15 @@ pub fn presets() -> Vec<Palette> {
     ]
 }
 
-pub fn preset_name(id: &str) -> &'static str {
+pub fn preset_name(t: &Strings, id: &str) -> &'static str {
     match id.strip_prefix(PRESET_PREFIX).unwrap_or(id) {
-        "graphite" => "Grafite",
-        "midnight" => "Meia-noite",
-        "ember" => "Brasa",
-        "moss" => "Musgo",
-        "arcade" => "Fliperama",
-        "paper" => "Papel",
-        _ => "Paleta",
+        "graphite" => t.preset_graphite,
+        "midnight" => t.preset_midnight,
+        "ember" => t.preset_ember,
+        "moss" => t.preset_moss,
+        "arcade" => t.preset_arcade,
+        "paper" => t.preset_paper,
+        _ => t.preset_unknown,
     }
 }
 
@@ -411,15 +413,16 @@ impl Store {
         }
     }
 
-    /// "Minha paleta N" ("My palette N") with the lowest free N.
-    pub fn default_name(&self) -> String {
-        (1..).map(|n| format!("Minha paleta {n}")).find(|name| self.custom.iter().all(|p| &p.name != name)).unwrap()
+    /// "My palette N" with the lowest free N.
+    pub fn default_name(&self, t: &Strings) -> String {
+        (1..).map(t.theme_default_name).find(|name| self.custom.iter().all(|p| &p.name != name)).unwrap()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{EN, PT};
 
     #[test]
     fn hsv_round_trip_and_issues() {
@@ -440,14 +443,15 @@ mod tests {
         std::fs::write(&file, "preset:ember").unwrap();
         let mut st = Store::load(&file);
         assert_eq!(st.active.id, "preset:ember", "formato antigo");
-        assert_eq!(st.default_name(), "Minha paleta 1");
-        let mine = st.put(Palette { id: String::new(), name: st.default_name(), ..presets()[1].clone() });
+        assert_eq!(st.default_name(&PT), "Minha paleta 1");
+        assert_eq!(st.default_name(&EN), "My palette 1");
+        let mine = st.put(Palette { id: String::new(), name: st.default_name(&PT), ..presets()[1].clone() });
         assert!(mine.id.starts_with(CUSTOM_PREFIX));
         st.save(&file).unwrap();
         let back = Store::load(&file);
         assert_eq!(back.active, mine);
         assert_eq!(back.custom, vec![mine.clone()]);
-        assert_eq!(back.default_name(), "Minha paleta 2");
+        assert_eq!(back.default_name(&PT), "Minha paleta 2");
         let mut back = back;
         back.delete(&mine.id);
         assert_eq!(back.active.id, "preset:graphite");

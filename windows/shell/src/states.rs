@@ -95,18 +95,6 @@ pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// "agora", "há 5 min", "ontem"... ("now", "5 min ago", "yesterday"...)
-pub fn ago(t: u64, now: u64) -> String {
-    let s = now.saturating_sub(t);
-    match s {
-        0..60 => "agora".into(),
-        60..3600 => format!("há {} min", s / 60),
-        3600..86_400 => format!("há {} h", s / 3600),
-        86_400..172_800 => "ontem".into(),
-        _ => format!("há {} dias", s / 86_400),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,7 +119,5 @@ mod tests {
         let info = dec.read_info().unwrap().info().clone();
         assert_eq!((info.width, info.height), (320, 240));
         std::fs::remove_file(&file).unwrap();
-        assert_eq!(ago(100, 100), "agora");
-        assert_eq!(ago(0, 7200), "há 2 h");
     }
 }

@@ -1,12 +1,14 @@
 //! The game in the window and the pause menu (with save state slots and core
 //! switching opening to the right of the menu).
 
+use anyconsole_winhost::online;
 use iced::widget::{Space, button, column, container, image, row, stack, text_input};
 use iced::{Alignment, ContentFit, Length, Padding};
 
 use super::{El, alpha, label, ring};
 use crate::app::{self, App, MENU, MenuItem, Message, Running, Target};
 use crate::catalog;
+use crate::i18n::Ago;
 use crate::states;
 use crate::style::{self, BOLD, EXTRA_BOLD, MEDIUM, size};
 
@@ -61,14 +63,15 @@ fn net_button<'a>(app: &App, t: Target, name: &'static str) -> El<'a> {
     ring(app, &t, style::RADIUS_BUTTON, b)
 }
 
-/// "Jogar online": host or join another AnyConsole (a phone, or another PC) with the same core and game.
+/// "Play online": host or join another AnyConsole (a phone, or another PC) with the same core and game.
 fn online_panel<'a>(app: &'a App, r: &'a Running) -> El<'a> {
     let c = app.colors;
+    let t = app.t;
     let status = match &r.online {
         Some(o) => o.status().text,
-        None => "Dois aparelhos, mesmo core e mesmo jogo. Quem hospeda começa o jogo pros dois.".to_string(),
+        None => t.online_intro.to_string(),
     };
-    let address = text_input("Endereço do anfitrião (ex.: 192.168.1.13)", &app.net_addr)
+    let address = text_input(t.online_address, &app.net_addr)
         .id("net-addr")
         .on_input(Message::NetAddr)
         .font(style::font(MEDIUM))
@@ -77,12 +80,12 @@ fn online_panel<'a>(app: &'a App, r: &'a Running) -> El<'a> {
         .style(style::text_field(c));
     container(
         column![
-            label("Jogar online", size::HEADING, BOLD, c.text),
-            label("Hospedar: você é o jogador 1 e o outro aparelho entra neste PC (porta 55435).", size::CAPTION, MEDIUM, c.text_secondary),
-            net_button(app, Target::NetHost, "Hospedar"),
-            label("Ou entre no jogo de outro aparelho (você será o jogador 2; em jogo de um jogador só, quem joga é o 1):", size::CAPTION, MEDIUM, c.text_secondary),
+            label(t.menu_online, size::HEADING, BOLD, c.text),
+            label((t.online_host_hint)(online::DEFAULT_PORT), size::CAPTION, MEDIUM, c.text_secondary),
+            net_button(app, Target::NetHost, t.online_host),
+            label(t.online_join_hint, size::CAPTION, MEDIUM, c.text_secondary),
             address,
-            row![net_button(app, Target::NetJoin, "Entrar"), net_button(app, Target::NetStop, "Parar")].spacing(4),
+            row![net_button(app, Target::NetJoin, t.online_join), net_button(app, Target::NetStop, t.online_stop)].spacing(4),
             label(status, size::BODY, MEDIUM, alpha(c.text, 0.9)),
         ]
         .spacing(10)
@@ -111,7 +114,7 @@ fn menu_panel<'a>(app: &'a App, r: &'a Running) -> El<'a> {
         // Open to the right: stays highlighted even with focus on the slots.
         let active = app.focused(&t) || r.expanded == Some(item);
         items = items.push(
-            button(label(item.label(), size::BODY, BOLD, if item == MenuItem::Exit { c.danger } else { c.text }))
+            button(label(item.label(app.t), size::BODY, BOLD, if item == MenuItem::Exit { c.danger } else { c.text }))
                 .on_press(Message::Click(t))
                 .width(Length::Fill)
                 .padding([12, 16])
@@ -121,12 +124,13 @@ fn menu_panel<'a>(app: &'a App, r: &'a Running) -> El<'a> {
     if let Some(n) = &r.notice {
         items = items.push(Space::new().height(8)).push(label(n.as_str(), size::CAPTION, MEDIUM, c.text_secondary));
     }
-    items = items.push(Space::new().height(Length::Fill)).push(label("Esc ou Select + Start · F11 tela cheia", size::CAPTION, MEDIUM, c.text_muted));
+    items = items.push(Space::new().height(Length::Fill)).push(label(app.t.menu_keys, size::CAPTION, MEDIUM, c.text_muted));
     container(items).width(PANEL).height(Length::Fill).padding(24).style(style::panel(c)).into()
 }
 
 fn slots_panel<'a>(app: &'a App, r: &'a Running, m: MenuItem) -> El<'a> {
     let c = app.colors;
+    let tx = app.t;
     let now = states::now();
     let saving = m == MenuItem::SaveState;
     let (w, h) = (168.0, 112.0);
@@ -134,23 +138,23 @@ fn slots_panel<'a>(app: &'a App, r: &'a Running, m: MenuItem) -> El<'a> {
         let t = Target::StateSlot(i);
         let thumb: El = match &s.image {
             Some(img) => image(img.clone()).width(w).height(h).content_fit(ContentFit::Cover).border_radius(8.0).into(),
-            None => container(label("vazio", size::CAPTION, MEDIUM, c.text_muted)).center_x(w).center_y(h).style(style::fill(c.surface_raised, 8.0)).into(),
+            None => container(label(tx.slot_empty, size::CAPTION, MEDIUM, c.text_muted)).center_x(w).center_y(h).style(style::fill(c.surface_raised, 8.0)).into(),
         };
         let when = match s.saved_at {
-            Some(at) => states::ago(at, now),
+            Some(at) => (tx.ago)(Ago::between(at, now)),
             None => String::from("—"),
         };
         let confirm = r.confirm_slot == Some(i);
         let caption: El = if confirm {
-            label("Substituir? Aperte de novo", size::CAPTION, BOLD, c.accent).into()
+            label(tx.slot_overwrite, size::CAPTION, BOLD, c.accent).into()
         } else {
             label(when, size::CAPTION, MEDIUM, c.text_secondary).into()
         };
-        let body = column![thumb, label(format!("Slot {}", i + 1), size::LABEL, BOLD, c.text), caption].spacing(6).width(w);
+        let body = column![thumb, label((tx.slot_name)(i + 1), size::LABEL, BOLD, c.text), caption].spacing(6).width(w);
         let b = button(body).on_press(Message::Click(t.clone())).padding(8).style(style::card_button(c));
         ring(app, &t, style::RADIUS_TILE, b)
     });
-    let title = if saving { "Salvar em qual slot?" } else { "Carregar qual slot?" };
+    let title = if saving { tx.save_which_slot } else { tx.load_which_slot };
     container(column![label(title, size::HEADING, BOLD, c.text), row(cards).spacing(6)].spacing(12))
         .padding(20)
         .style(style::panel(c))
@@ -159,24 +163,21 @@ fn slots_panel<'a>(app: &'a App, r: &'a Running, m: MenuItem) -> El<'a> {
 
 fn cores_panel<'a>(app: &'a App, r: &'a Running) -> El<'a> {
     let c = app.colors;
+    let tx = app.t;
     let cands = catalog::candidates(&app.cores, &r.game.path);
     let chips = cands.into_iter().map(|k| {
         let t = Target::SwitchCore(k.file);
         let current = k.file == r.game.core;
-        let text = if current { format!("{} · em uso", k.name) } else { k.name.to_string() };
+        let text = if current { (tx.in_use)(k.name) } else { k.name.to_string() };
         let b = button(label(text, size::LABEL, BOLD, if current { c.text } else { c.text_secondary }))
             .on_press(Message::Click(t.clone()))
             .padding([10, 14])
             .style(style::chip(c, current));
         ring(app, &t, style::RADIUS_BUTTON, b)
     });
-    let note = if catalog::candidates(&app.cores, &r.game.path).len() > 1 {
-        "Trocar de core reinicia o jogo. Save state não passa de um core pro outro."
-    } else {
-        "Só esse core instalado abre este jogo."
-    };
+    let note = if catalog::candidates(&app.cores, &r.game.path).len() > 1 { tx.switch_core_note } else { tx.only_core_note };
     container(
-        column![label("Abrir com", size::HEADING, BOLD, c.text), row(chips).spacing(4), label(note, size::CAPTION, MEDIUM, alpha(c.text_secondary, 1.0))]
+        column![label(tx.open_with, size::HEADING, BOLD, c.text), row(chips).spacing(4), label(note, size::CAPTION, MEDIUM, alpha(c.text_secondary, 1.0))]
             .spacing(12)
             .width(360)
             .align_x(Alignment::Start),
