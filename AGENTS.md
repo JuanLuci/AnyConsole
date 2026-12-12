@@ -25,6 +25,10 @@ to tell who wrote what.
 
   `> 🤖 Opened by <login>'s AI agent (<tool, model>), not by <login> personally.`
 
+  The model is required, with its version: `(Claude Code, Claude Opus 5.5)`, not
+  `(Claude Code)` or `(AI)`. If you cannot tell which model you are, write
+  `model unknown` instead of guessing. If the model changes along the way, name both.
+
 - Every comment and review starts with `🤖 Agent:`.
 - Never write as if you were the person, and never say they decided, tested or
   approved something unless they did.
