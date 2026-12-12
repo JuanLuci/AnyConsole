@@ -15,6 +15,20 @@ issue names. [README.md](README.md) says what the app is,
 - If the issue turns out to be wrong about the code, stop and explain it there
   instead of guessing.
 
+## Say that you are an agent
+
+Agents post with the account of the person they work for, so readers must be able
+to tell who wrote what.
+
+- A pull request or an issue starts with this line, with that person's GitHub
+  login and the tool and model you really are:
+
+  `> 🤖 Opened by <login>'s AI agent (<tool, model>), not by <login> personally.`
+
+- Every comment and review starts with `🤖 Agent:`.
+- Never write as if you were the person, and never say they decided, tested or
+  approved something unless they did.
+
 ## Map
 
 | Path | What | License |
