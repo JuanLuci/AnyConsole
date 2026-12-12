@@ -47,6 +47,8 @@ import com.anyconsole.shell.library.Consoles
 import com.anyconsole.shell.library.Game
 import com.anyconsole.shell.library.GameLibrary
 import com.anyconsole.shell.library.GpuDriverVault
+import com.anyconsole.shell.library.Importer
+import com.anyconsole.shell.library.WatchedFolders
 import com.anyconsole.shell.library.SaveBackup
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -146,6 +148,8 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
             onMessage(if (ok) strAutoOn else strBackupFailed)
         }
     }
+    val watched = remember { WatchedFolders.get(context) }
+    val watchedFolders by watched.folders.collectAsState()
     val drivers = remember { GpuDriverVault.get(context) }
     val driverList by drivers.entries.collectAsState()
     val activeDriver by drivers.active.collectAsState()
@@ -269,6 +273,33 @@ fun SettingsScreen(games: List<Game>, onMessage: (String) -> Unit, primaryFocus:
                         if (autoCovers) {
                             coverScope.launch(Dispatchers.IO) { runCatching { GameLibrary.get(context).fetchCovers(games) } }
                         }
+                    }
+                }
+                item(key = "folders") {
+                    Column(Modifier.widthIn(max = 720.dp)) {
+                        Text(stringResource(R.string.folders_watched), style = AcTheme.type.body, color = c.text)
+                        Text(
+                            stringResource(if (watchedFolders.isEmpty()) R.string.folders_none else R.string.folders_hint),
+                            style = AcTheme.type.label,
+                            color = c.textSecondary,
+                        )
+                    }
+                }
+                for (f in watchedFolders) {
+                    item(key = "folder-${f.uri}") {
+                        Row(Modifier.widthIn(max = 720.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Text(f.name, style = AcTheme.type.body, color = c.text)
+                                if (f.missing) Text(stringResource(R.string.folders_missing), style = AcTheme.type.label, color = c.textSecondary)
+                            }
+                            // Its games stay in the library.
+                            AcButton(stringResource(R.string.folders_stop), style = AcButtonStyle.Secondary, onClick = { watched.remove(f.uri) })
+                        }
+                    }
+                }
+                if (watchedFolders.isNotEmpty()) {
+                    item(key = "folders-scan") {
+                        AcButton(stringResource(R.string.folders_scan_now), onClick = { Importer.get(context).rescan(announceNothing = true) })
                     }
                 }
                 item(key = "stream") { SectionTitle(stringResource(R.string.stream_section)) }
