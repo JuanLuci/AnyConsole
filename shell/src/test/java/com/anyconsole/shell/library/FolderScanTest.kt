@@ -72,4 +72,41 @@ class FolderScanTest {
         // Root (level 0) down to level MAX_DEPTH: MAX_DEPTH + 1 folders with a game.
         assertEquals(FolderScan.MAX_DEPTH + 1, FolderScan.folders("", list).size)
     }
+
+    @Test
+    fun segaBinGamesComeInByContentButNotTracksOrBootRoms() {
+        fun header(system: String, type: String = "GM", title: String = "SONIC"): ByteArray = ByteArray(0x400).also {
+            system.toByteArray().copyInto(it, 0x100)
+            title.toByteArray().copyInto(it, 0x120)
+            type.toByteArray().copyInto(it, 0x180)
+        }
+        val gameGear = ByteArray(0x8000).also {
+            "TMR SEGA".toByteArray().copyInto(it, 0x7FF0)
+            it[0x7FFF] = 0x6C
+        }
+        val files = mapOf(
+            "Sonic.bin" to header("SEGA GENESIS    "),
+            "Shinobi.bin" to gameGear,
+            // A Mega CD disc whose data track has a Mega Drive header: the sheet brings it in.
+            "Disc.cue" to "FILE \"Disc (Track 1).bin\" BINARY\n  TRACK 01 MODE1/2352\n".toByteArray(),
+            "Disc (Track 1).bin" to header("SEGA MEGA DRIVE "),
+            "bios_CD_U.bin" to header("SEGA GENESIS    ", "BR", "BOOT ROM"),
+            "Knuckles.bin" to header("SEGA 32X        "),
+            "pitfall.bin" to ByteArray(4096),
+        )
+        val entries = files.keys.map { FolderScan.Entry(it, it, false) }
+        val games = FolderScan.games(
+            entries,
+            opens = { CoreMatch.extensionOf(it) in setOf("bin", "cue") },
+            knownConsole = { e ->
+                val data = files.getValue(e.ref)
+                CoreMatch.sniff(e.name) { offset, n -> if (offset + n <= data.size) data.copyOfRange(offset.toInt(), offset.toInt() + n) else null } != null
+            },
+            read = { String(files.getValue(it)) },
+        )
+        assertEquals(
+            listOf("Disc.cue" to 1, "Shinobi.bin" to 0, "Sonic.bin" to 0),
+            games.map { it.main.name to it.extras.size }.sortedBy { it.first },
+        )
+    }
 }

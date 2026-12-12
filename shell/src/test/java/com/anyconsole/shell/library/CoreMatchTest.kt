@@ -232,4 +232,81 @@ class CoreMatchTest {
         assertEquals(listOf("*"), CoreMatch.shownExtensions(anyFile))
         assertEquals(listOf("cue", "exe", "iso", "pbp"), CoreMatch.shownExtensions(pcsx))
     }
+
+    /**
+     * A Mega Drive cartridge: [system] at 0x100, [title] at 0x120 and 0x150,
+     * [type] at 0x180 (the ROM header), [size] bytes in all.
+     */
+    private fun megaDrive(system: String, title: String = "SONIC THE HEDGEHOG", type: String = "GM", size: Int = 0x400): ByteArray {
+        val d = ByteArray(size)
+        system.toByteArray(Charsets.ISO_8859_1).copyInto(d, 0x100)
+        title.toByteArray(Charsets.ISO_8859_1).copyInto(d, 0x120)
+        title.toByteArray(Charsets.ISO_8859_1).copyInto(d, 0x150)
+        type.toByteArray(Charsets.ISO_8859_1).copyInto(d, 0x180)
+        return d
+    }
+
+    /** A Master System/Game Gear cartridge: "TMR SEGA" at [at], [region] in the last byte's high 4 bits. */
+    private fun tmrSega(region: Int, at: Int = 0x7FF0, size: Int = 0x8000): ByteArray {
+        val d = ByteArray(size)
+        "TMR SEGA".toByteArray().copyInto(d, at)
+        d[at + 15] = ((region shl 4) or 0x0C).toByte()
+        return d
+    }
+
+    @Test
+    fun megaDriveBinGoesByTheSystemName() {
+        for (system in listOf("SEGA MEGA DRIVE ", "SEGA GENESIS    ", "SEGA_MEGA_DRIVE ", " SEGA MEGA DRIVE")) {
+            assertEquals(system, "md", CoreMatch.sniff("Sonic.bin", mem(megaDrive(system))))
+        }
+        // Another Sega system in the same field: not a Mega Drive game.
+        assertNull(CoreMatch.sniff("pico.bin", mem(megaDrive("SEGA PICO       "))))
+    }
+
+    @Test
+    fun aBootRomIsNotAMegaDriveGame() {
+        // The Mega CD BIOS: a Mega Drive header, the boot ROM's software type and title.
+        assertNull(CoreMatch.sniff("bios_CD_U.bin", mem(megaDrive("SEGA GENESIS    ", "BOOT ROM VERSION 1.10", "BR"))))
+        assertNull(CoreMatch.sniff("a.bin", mem(megaDrive("SEGA MEGA DRIVE ", "CD2 BIOS", "BR"))))
+        assertNull(CoreMatch.sniff("b.bin", mem(megaDrive("SEGA MEGA DRIVE ", "CD2 Boot Rom", "  "))))
+    }
+
+    @Test
+    fun a32xGameIsNotAMegaDriveGame() {
+        assertNull(CoreMatch.sniff("knuckles.bin", mem(megaDrive("SEGA 32X        "))))
+        val marked = megaDrive("SEGA GENESIS    ")
+        "MARS CHECK MODE".toByteArray().copyInto(marked, 0x3C0)
+        assertNull(CoreMatch.sniff("doom.bin", mem(marked)))
+    }
+
+    @Test
+    fun masterSystemAndGameGearBinGoByTheRegionCode() {
+        assertEquals("sms", CoreMatch.sniff("alex.bin", mem(tmrSega(4))))
+        assertEquals("sms", CoreMatch.sniff("jp.bin", mem(tmrSega(3, at = 0x1FF0, size = 0x2000))))
+        assertEquals("gg", CoreMatch.sniff("sonic.bin", mem(tmrSega(6))))
+        assertEquals("gg", CoreMatch.sniff("sonic.bin", mem(tmrSega(7, at = 0x3FF0, size = 0x4000))))
+        assertNull(CoreMatch.sniff("odd.bin", mem(tmrSega(0))))
+    }
+
+    @Test
+    fun binWithoutAHeaderOrTooShortIsUnknown() {
+        // An Atari 2600 dump: 4 KB with no header.
+        assertNull(CoreMatch.sniff("pitfall.bin", mem(ByteArray(4096) { 0x4C })))
+        assertNull(CoreMatch.sniff("zeros.bin", mem(ByteArray(0x8000))))
+        assertNull(CoreMatch.sniff("short.bin", mem(megaDrive("SEGA MEGA DRIVE ").copyOf(0x180))))
+        assertNull(CoreMatch.sniff("short.bin", mem(tmrSega(4).copyOf(0x7FF8))))
+        assertNull(CoreMatch.sniff("empty.bin", mem(ByteArray(0))))
+    }
+
+    @Test
+    fun aSniffedBinOnlyGoesToItsConsole() {
+        val blastem = core("blastem", "md", "md", "gen", "bin")
+        val gearsystem = core("gearsystem", "sms", "sms", "bin")
+        val gearsystemGg = core("gearsystemgg", "gg", "gg", "bin")
+        val stella = core("stella", "a2600", "a26", "bin")
+        val all = listOf(blastem, gearsystem, gearsystemGg, stella)
+        assertEquals(listOf(blastem), CoreMatch.candidates("Sonic.bin", all, CoreMatch.sniff("Sonic.bin", mem(megaDrive("SEGA GENESIS    ")))))
+        assertEquals(listOf(gearsystemGg), CoreMatch.candidates("s.bin", all, CoreMatch.sniff("s.bin", mem(tmrSega(5)))))
+        assertEquals(all, CoreMatch.candidates("pitfall.bin", all, CoreMatch.sniff("pitfall.bin", mem(ByteArray(4096)))))
+    }
 }

@@ -285,7 +285,8 @@ impl Walk<'_> {
                 continue;
             }
             // A loose .bin only if its content tells the console (PS3 or PS4
-            // EBOOT.BIN); otherwise it's a track without a .cue, or a BIOS.
+            // EBOOT.BIN, a Sega cartridge); otherwise it's a track without a
+            // .cue, or a BIOS.
             if ext == "bin" && catalog::sniff(&f).is_none() {
                 continue;
             }
@@ -530,5 +531,44 @@ mod tests {
         assert_eq!(referenced_name("m3u", "#EXTM3U"), None);
         assert_eq!(referenced_name("m3u", "../fora.cue"), None);
         assert_eq!(referenced_name("cue", "FILÉ"), None);
+    }
+
+    #[test]
+    fn folder_scan_takes_sega_bins_by_content() {
+        let dir = std::env::temp_dir().join(format!("anyconsole-scan-sega-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let header = |system: &[u8], kind: &[u8], title: &[u8]| {
+            let mut d = vec![0u8; 0x400];
+            d[0x100..0x100 + system.len()].copy_from_slice(system);
+            d[0x120..0x120 + title.len()].copy_from_slice(title);
+            d[0x180..0x180 + kind.len()].copy_from_slice(kind);
+            d
+        };
+        let mut game_gear = vec![0u8; 0x8000];
+        game_gear[0x7FF0..0x7FF8].copy_from_slice(b"TMR SEGA");
+        game_gear[0x7FFF] = 0x6C;
+        let put = |name: &str, data: &[u8]| std::fs::write(dir.join(name), data).unwrap();
+        put("Sonic.bin", &header(b"SEGA GENESIS    ", b"GM", b"SONIC"));
+        put("Shinobi.bin", &game_gear);
+        // A track that the sheet lists stays with the sheet, even with a Mega Drive header.
+        put("Disc.cue", b"FILE \"Disc (Track 1).bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\n");
+        put("Disc (Track 1).bin", &header(b"SEGA MEGA DRIVE ", b"GM", b"DISC"));
+        put("bios_CD_U.bin", &header(b"SEGA GENESIS    ", b"BR", b"BOOT ROM"));
+        put("Knuckles.bin", &header(b"SEGA 32X        ", b"GM", b"KNUCKLES"));
+        put("pitfall.bin", &[0u8; 4096]);
+
+        let cs = vec![
+            catalog::Core { file: "gearsystem_libretro", name: "Gearsystem", path: "gearsystem_libretro.dll".into() },
+            catalog::Core { file: "stella_libretro", name: "Stella", path: "stella_libretro.dll".into() },
+            catalog::Core { file: "blastem_libretro", name: "BlastEm", path: "blastem_libretro.dll".into() },
+            catalog::Core { file: "swanstation_libretro", name: "SwanStation", path: "swanstation_libretro.dll".into() },
+        ];
+        let found: Vec<String> = games_in(&dir, &cs).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(found, ["Disc.cue", "Shinobi.bin", "Sonic.bin"]);
+        let console = |name: &str| catalog::match_core(&cs, &dir.join(name)).map(|(c, k)| (c.name, k));
+        assert_eq!(console("Sonic.bin"), Some(("BlastEm", "md")));
+        assert_eq!(console("Shinobi.bin"), Some(("Gearsystem", "gg")));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

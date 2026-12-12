@@ -52,7 +52,8 @@ object FolderWatch {
 
     /**
      * A file a quiet rescan read and found not to be a game: a BIOS, or a .bin
-     * whose content names no console. Not read again while its [size] stays.
+     * whose content names no console. Not read again while its [size] stays
+     * (and, for a .bin, while [CoreMatch.SNIFF_VERSION] stays: [decodeChecked]).
      */
     data class Checked(val size: Long, val bios: Boolean)
 
@@ -106,23 +107,44 @@ object FolderWatch {
         return Found(games.filter { key(it.main.ref) !in known }, learned)
     }
 
-    fun encodeChecked(checked: Map<String, Checked>): String = JSONObject().apply {
-        for ((k, c) in checked) put(k, JSONObject().put("size", c.size).apply { if (c.bios) put("bios", true) })
-    }.toString()
+    /**
+     * The memory of [Checked] files, with the [CoreMatch.SNIFF_VERSION] that
+     * found the .bin files to name no console.
+     */
+    fun encodeChecked(checked: Map<String, Checked>, version: Int = CoreMatch.SNIFF_VERSION): String {
+        val files = JSONObject()
+        for ((k, c) in checked) files.put(k, JSONObject().put("size", c.size).apply { if (c.bios) put("bios", true) })
+        return JSONObject().put(CHECKED_VERSION, version).put(CHECKED_FILES, files).toString()
+    }
 
-    fun decodeChecked(raw: String?): Map<String, Checked> {
+    /**
+     * What [encodeChecked] wrote. Files that named no console are dropped when
+     * the memory comes from another [version] of the rules (or from before the
+     * rules had one), so they are read again; BIOS files stay. The first
+     * format was the files alone, without the version.
+     */
+    fun decodeChecked(raw: String?, version: Int = CoreMatch.SNIFF_VERSION): Map<String, Checked> {
         if (raw.isNullOrEmpty()) return emptyMap()
         return try {
-            val o = JSONObject(raw)
+            val root = JSONObject(raw)
+            val files = root.optJSONObject(CHECKED_FILES)
+            val o = files ?: root
+            val sameRules = files != null && root.optInt(CHECKED_VERSION, 0) == version
             o.keys().asSequence().mapNotNull { k ->
                 val c = o.optJSONObject(k) ?: return@mapNotNull null
                 if (!c.has("size")) return@mapNotNull null
-                k to Checked(c.optLong("size", -1), c.optBoolean("bios"))
+                val bios = c.optBoolean("bios")
+                if (!bios && !sameRules) return@mapNotNull null
+                k to Checked(c.optLong("size", -1), bios)
             }.toMap()
         } catch (e: JSONException) {
             emptyMap()
         }
     }
+
+    // A key of the first format is a document's content:// URI, never "files".
+    private const val CHECKED_VERSION = "version"
+    private const val CHECKED_FILES = "files"
 
     fun encode(list: List<WatchedFolder>): String = JSONArray().apply {
         for (f in list) put(JSONObject().put("uri", f.uri).put("name", f.name).apply { if (f.missing) put("missing", true) })
