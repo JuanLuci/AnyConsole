@@ -262,6 +262,11 @@ impl Session {
         self.cmd(&format!("load-state {}", path.display()), Duration::from_secs(10)).map(|_| ())
     }
 
+    /// Game speed: 1 normal, 2 fast forward, 0.5 slow motion (see `crate::speed`).
+    pub fn set_speed(&mut self, speed: f32) -> Result<(), String> {
+        self.cmd(&format!("option anyconsole.speed {}", crate::speed::option_value(speed)), Duration::from_secs(5)).map(|_| ())
+    }
+
     pub fn reset(&mut self) -> Result<(), String> {
         self.cmd("reset", Duration::from_secs(5)).map(|_| ())
     }

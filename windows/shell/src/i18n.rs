@@ -226,6 +226,8 @@ pub struct Strings {
     pub menu_load: &'static str,
     pub menu_switch_core: &'static str,
     pub menu_online: &'static str,
+    /// Game speed (fast forward and slow motion).
+    pub menu_speed: &'static str,
     pub menu_reset: &'static str,
     pub menu_exit: &'static str,
     pub menu_keys: &'static str,
@@ -238,6 +240,10 @@ pub struct Strings {
     pub switch_core_note: &'static str,
     pub only_core_note: &'static str,
     pub online_intro: &'static str,
+    /// A game speed: "Normal" at 1, else "×2", "×0.5" (with the language's decimal mark).
+    pub speed: fn(f32) -> String,
+    pub speed_hint: &'static str,
+    pub speed_online: &'static str,
     pub online_address: &'static str,
     /// The port the host listens on.
     pub online_host_hint: fn(u16) -> String,
@@ -523,6 +529,7 @@ pub static EN: Strings = Strings {
     menu_load: "Load state",
     menu_switch_core: "Switch core",
     menu_online: "Play online",
+    menu_speed: "Game speed",
     menu_reset: "Reset",
     menu_exit: "Quit game",
     menu_keys: "Esc or Select + Start · F11 full screen",
@@ -534,6 +541,9 @@ pub static EN: Strings = Strings {
     switch_core_note: "Switching cores restarts the game. Save states don't carry over from one core to another.",
     only_core_note: "Only this installed core opens this game.",
     online_intro: "Two devices, same core and same game. The host starts the game for both.",
+    speed: |x| if x == 1.0 { "Normal".into() } else { format!("×{x}") },
+    speed_hint: "Hold Space to fast forward.",
+    speed_online: "Online, the game runs at normal speed.",
     online_address: "Host's address (e.g. 192.168.1.13)",
     online_host_hint: |port| format!("Host: you are player 1 and the other device joins this PC (port {port})."),
     online_host: "Host",
@@ -739,6 +749,7 @@ pub static PT: Strings = Strings {
     menu_load: "Carregar estado",
     menu_switch_core: "Trocar core",
     menu_online: "Jogar online",
+    menu_speed: "Velocidade do jogo",
     menu_reset: "Reiniciar",
     menu_exit: "Sair do jogo",
     menu_keys: "Esc ou Select + Start · F11 tela cheia",
@@ -750,6 +761,9 @@ pub static PT: Strings = Strings {
     switch_core_note: "Trocar de core reinicia o jogo. Save state não passa de um core pro outro.",
     only_core_note: "Só esse core instalado abre este jogo.",
     online_intro: "Dois aparelhos, mesmo core e mesmo jogo. Quem hospeda começa o jogo pros dois.",
+    speed: |x| if x == 1.0 { "Normal".into() } else { format!("×{x}").replace('.', ",") },
+    speed_hint: "Segure Espaço para acelerar.",
+    speed_online: "Online, o jogo roda na velocidade normal.",
     online_address: "Endereço do anfitrião (ex.: 192.168.1.13)",
     online_host_hint: |port| format!("Hospedar: você é o jogador 1 e o outro aparelho entra neste PC (porta {port})."),
     online_host: "Hospedar",
@@ -868,6 +882,15 @@ mod tests {
         assert_eq!(Lang::from_langid(0x0816), Lang::Pt, "pt-PT");
         assert_eq!(Lang::from_langid(0x0409), Lang::En, "en-US");
         assert_eq!(Lang::from_langid(0x0C0A), Lang::En, "es-ES: English");
+    }
+
+    #[test]
+    fn speed_labels() {
+        assert_eq!((EN.speed)(1.0), "Normal");
+        assert_eq!((EN.speed)(2.0), "×2");
+        assert_eq!((EN.speed)(0.5), "×0.5");
+        assert_eq!((PT.speed)(0.5), "×0,5");
+        assert_eq!((PT.speed)(4.0), "×4");
     }
 
     #[test]

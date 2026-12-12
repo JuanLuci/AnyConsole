@@ -27,6 +27,7 @@ use crate::i18n::{Lang, Strings};
 use crate::input::{self, Repeat, button};
 use crate::library::{self, Added, Game, Library};
 use crate::session::{self, Feed, Session};
+use crate::speed::{self, SPEEDS};
 use crate::states;
 use crate::theme::{self, Colors, Palette, Slot};
 use crate::{cover, paths, store, style, view};
@@ -47,17 +48,20 @@ pub enum MenuItem {
     SaveState,
     LoadState,
     SwitchCore,
+    /// Fast forward or slow motion (see `crate::speed`).
+    Speed,
     /// Plays with a phone or another PC (see `anyconsole_winhost::online`).
     Online,
     Reset,
     Exit,
 }
 
-pub const MENU: [MenuItem; 7] = [
+pub const MENU: [MenuItem; 8] = [
     MenuItem::Continue,
     MenuItem::SaveState,
     MenuItem::LoadState,
     MenuItem::SwitchCore,
+    MenuItem::Speed,
     MenuItem::Online,
     MenuItem::Reset,
     MenuItem::Exit,
@@ -70,15 +74,16 @@ impl MenuItem {
             MenuItem::SaveState => t.menu_save,
             MenuItem::LoadState => t.menu_load,
             MenuItem::SwitchCore => t.menu_switch_core,
+            MenuItem::Speed => t.menu_speed,
             MenuItem::Online => t.menu_online,
             MenuItem::Reset => t.menu_reset,
             MenuItem::Exit => t.menu_exit,
         }
     }
 
-    /// Items that open a row to the right (slots or cores).
+    /// Items that open a row to the right (slots, cores, speeds...).
     fn expands(self) -> bool {
-        matches!(self, MenuItem::SaveState | MenuItem::LoadState | MenuItem::SwitchCore | MenuItem::Online)
+        matches!(self, MenuItem::SaveState | MenuItem::LoadState | MenuItem::SwitchCore | MenuItem::Speed | MenuItem::Online)
     }
 }
 
@@ -140,6 +145,8 @@ pub enum Target {
     Menu(MenuItem),
     StateSlot(usize),
     SwitchCore(&'static str),
+    /// One of the [`SPEEDS`], by index.
+    Speed(usize),
     // Online play (the game menu's "Jogar online" row)
     NetHost,
     NetJoin,
@@ -171,6 +178,19 @@ pub struct Running {
     pub notice: Option<String>,
     /// Playing with another device (or waiting for one).
     pub online: Option<Online>,
+    /// The speed picked in the menu (1 when the game opens).
+    pub speed: f32,
+    /// The fast-forward key is held.
+    pub fast: bool,
+    /// The speed the corehost runs at now (the corner shows it when it isn't 1).
+    pub speed_now: f32,
+}
+
+impl Running {
+    /// Playing online right now (see [`speed::online`]).
+    pub fn online_now(&self) -> bool {
+        speed::online(self.online.is_some(), self.online.as_ref().is_some_and(|o| o.status().ended))
+    }
 }
 
 /// Palette editor. The controls use the current theme; only the preview uses
@@ -570,6 +590,7 @@ impl App {
                             MenuItem::SwitchCore => {
                                 row.extend(catalog::candidates(&self.cores, &r.game.path).iter().map(|c| Target::SwitchCore(c.file)))
                             }
+                            MenuItem::Speed => row.extend((0..SPEEDS.len()).map(Target::Speed)),
                             MenuItem::Online => row.extend([Target::NetHost, Target::NetJoin, Target::NetStop]),
                             _ => row.extend((0..states::SLOTS).map(Target::StateSlot)),
                         }
@@ -936,6 +957,7 @@ impl App {
             Target::Menu(m) => return self.menu_action(m, kb),
             Target::StateSlot(i) => self.slot_action(i),
             Target::SwitchCore(file) => return self.switch_core(file),
+            Target::Speed(i) => self.pick_speed(i),
             Target::NetHost => self.net_start(true),
             Target::NetJoin => self.net_start(false),
             Target::NetStop => self.net_stop(),
@@ -1182,6 +1204,9 @@ impl App {
             confirm_slot: None,
             notice: None,
             online: None,
+            speed: 1.0,
+            fast: false,
+            speed_now: 1.0,
         });
     }
 
@@ -1239,6 +1264,7 @@ impl App {
         };
         r.online = Some(Online::start(link, pipe));
         r.notice = None;
+        self.apply_speed();
         self.close_menu();
     }
 
@@ -1251,6 +1277,42 @@ impl App {
                 r.notice = Some(t.online_stopped.into());
             }
             None => r.notice = Some(t.online_not_playing.into()),
+        }
+        self.apply_speed();
+    }
+
+    /// A speed from the menu's row. Online it waits until the game is offline again.
+    fn pick_speed(&mut self, i: usize) {
+        let Some(r) = &mut self.running else { return };
+        let Some(&s) = SPEEDS.get(i) else { return };
+        r.speed = s;
+        let online = r.online_now();
+        self.apply_speed();
+        if !online {
+            self.close_menu();
+        }
+    }
+
+    /// The fast-forward key went down or up.
+    fn set_fast(&mut self, held: bool) {
+        if let Some(r) = &mut self.running
+            && r.fast != held
+        {
+            r.fast = held;
+            self.apply_speed();
+        }
+    }
+
+    /// Tells the corehost the speed the game should run at, when it changed.
+    fn apply_speed(&mut self) {
+        let Some(r) = &mut self.running else { return };
+        let want = speed::effective(r.speed, r.fast, r.online_now());
+        if want == r.speed_now {
+            return;
+        }
+        // The tests run without a corehost: the speed only lives here.
+        if r.session.as_mut().is_none_or(|s| s.set_speed(want).is_ok()) {
+            r.speed_now = want;
         }
     }
 
@@ -1292,7 +1354,7 @@ impl App {
         match item {
             MenuItem::Continue => self.close_menu(),
             MenuItem::Exit => self.stop_game(),
-            MenuItem::SaveState | MenuItem::LoadState | MenuItem::SwitchCore | MenuItem::Online => {
+            MenuItem::SaveState | MenuItem::LoadState | MenuItem::SwitchCore | MenuItem::Speed | MenuItem::Online => {
                 let task = self.set_cursor(Target::Menu(item));
                 // A enters the row; the mouse only opens it (the click goes straight to the slot).
                 if kb && let Some(first) = self.grid().iter().find(|r| r[0] == Target::Menu(item)).and_then(|r| r.get(1).cloned()) {
@@ -1417,7 +1479,10 @@ impl App {
         if let Some(r) = &self.running {
             if r.menu.is_some() {
                 // Inside the slots/cores row: back to the menu item.
-                if let (Some(m), Some(Target::StateSlot(_) | Target::SwitchCore(_) | Target::NetHost | Target::NetJoin | Target::NetStop)) =
+                if let (
+                    Some(m),
+                    Some(Target::StateSlot(_) | Target::SwitchCore(_) | Target::Speed(_) | Target::NetHost | Target::NetJoin | Target::NetStop),
+                ) =
                     (r.expanded, &self.cursor)
                 {
                     self.cursor = Some(Target::Menu(m));
@@ -1588,6 +1653,8 @@ impl App {
         if self.toast.is_some() && self.now >= self.toast_until {
             self.toast = None;
         }
+        // An online session that ended by itself gives the menu's speed back.
+        self.apply_speed();
         if let Some(r) = &self.running {
             if self.input.menu.swap(false, Ordering::Relaxed) && r.menu.is_none() {
                 self.open_menu();
@@ -1641,6 +1708,8 @@ impl App {
                 {
                     if code == Code::Escape {
                         self.open_menu();
+                    } else if code == Code::Space {
+                        self.set_fast(true);
                     } else if let Some(b) = input::key_button(&physical_key) {
                         self.input.keyboard.fetch_or(b, Ordering::Relaxed);
                     }
@@ -1680,10 +1749,14 @@ impl App {
                 if let Some(b) = input::key_button(&physical_key) {
                     self.input.keyboard.fetch_and(!b, Ordering::Relaxed);
                 }
+                if physical_key == Physical::Code(Code::Space) {
+                    self.set_fast(false);
+                }
             }
             Event::Window(window::Event::Unfocused) => {
                 // A key released outside the window never arrives: release everything.
                 self.input.keyboard.store(0, Ordering::Relaxed);
+                self.set_fast(false);
             }
             Event::Window(window::Event::FileDropped(p)) if p.is_dir() => {
                 let files = library::games_in(&p, &self.cores);
@@ -1867,6 +1940,9 @@ pub mod testing {
             confirm_slot: None,
             notice: None,
             online: None,
+            speed: 1.0,
+            fast: false,
+            speed_now: 1.0,
         });
         if menu {
             app.cursor = Some(Target::Menu(MenuItem::Continue));
@@ -2178,5 +2254,90 @@ mod tests {
         assert_eq!(app.selected, Some(pitfall));
         press(&mut app, Code::Escape);
         assert_eq!(app.selected, Some(night));
+    }
+
+    fn release(app: &mut App, code: Code) {
+        let _ = app.event(
+            Event::Keyboard(keyboard::Event::KeyReleased {
+                key: keyboard::Key::Unidentified,
+                modified_key: keyboard::Key::Unidentified,
+                physical_key: Physical::Code(code),
+                location: keyboard::Location::Standard,
+                modifiers: keyboard::Modifiers::empty(),
+            }),
+            event::Status::Ignored,
+        );
+    }
+
+    fn speed_now(app: &App) -> f32 {
+        app.running.as_ref().unwrap().speed_now
+    }
+
+    #[test]
+    fn space_holds_fast_forward() {
+        let mut app = app("graphite", true);
+        running(&mut app, false);
+        assert_eq!(speed_now(&app), 1.0);
+        press(&mut app, Code::Space);
+        assert_eq!(speed_now(&app), speed::FAST_FORWARD);
+        assert_eq!(app.input.keyboard.load(Ordering::Relaxed), 0, "the game doesn't see the key");
+        release(&mut app, Code::Space);
+        assert_eq!(speed_now(&app), 1.0);
+        // A release outside the window never arrives: losing focus lets go of it.
+        press(&mut app, Code::Space);
+        let _ = app.event(Event::Window(window::Event::Unfocused), event::Status::Ignored);
+        assert_eq!(speed_now(&app), 1.0);
+    }
+
+    #[test]
+    fn game_menu_picks_a_speed() {
+        let mut app = app("graphite", true);
+        running(&mut app, true);
+        for _ in 0..4 {
+            press(&mut app, Code::ArrowDown);
+        }
+        assert_eq!(app.cursor, Some(Target::Menu(MenuItem::Speed)));
+        assert_eq!(app.running.as_ref().unwrap().expanded, Some(MenuItem::Speed));
+        press(&mut app, Code::ArrowRight);
+        assert_eq!(app.cursor, Some(Target::Speed(0)));
+        press(&mut app, Code::ArrowRight);
+        press(&mut app, Code::ArrowRight);
+        assert_eq!(app.cursor, Some(Target::Speed(2)));
+        press(&mut app, Code::Enter);
+        assert!(app.running.as_ref().unwrap().menu.is_none(), "picking goes back to the game");
+        assert_eq!(speed_now(&app), 2.0);
+        // Held in fast forward, then back to the menu's speed.
+        press(&mut app, Code::Space);
+        assert_eq!(speed_now(&app), speed::FAST_FORWARD);
+        release(&mut app, Code::Space);
+        assert_eq!(speed_now(&app), 2.0);
+        // Slow motion, picked with the mouse.
+        let _ = app.update(Message::Click(Target::Speed(0)));
+        assert_eq!(speed_now(&app), 0.5);
+    }
+
+    #[test]
+    fn the_clock_applies_a_speed_that_was_waiting() {
+        let mut app = app("graphite", true);
+        running(&mut app, false);
+        // Picked while online: the speed waited at 1. When the session ends by itself,
+        // the next tick of the controller clock sends the menu's speed.
+        let r = app.running.as_mut().unwrap();
+        r.speed = 2.0;
+        assert_eq!(speed_now(&app), 1.0);
+        let _ = app.update(Message::Pad(0));
+        assert_eq!(speed_now(&app), 2.0);
+    }
+
+    #[test]
+    fn the_speed_goes_with_the_game() {
+        let mut app = app("graphite", true);
+        running(&mut app, true);
+        let _ = app.activate(Target::Speed(3), false);
+        assert_eq!(speed_now(&app), 4.0);
+        app.stop_game();
+        assert!(app.running.is_none());
+        let _ = app.activate(Target::Speed(3), false);
+        assert!(app.running.is_none(), "no game: nothing to speed up");
     }
 }

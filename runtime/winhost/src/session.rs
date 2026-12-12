@@ -37,6 +37,7 @@ use anyconsole_retro::retro::*;
 
 use crate::audio::Audio;
 use crate::hw;
+use crate::pace::{self, Clock};
 use crate::protocol::{Command, Error, ErrorCode};
 
 pub struct Options {
@@ -359,7 +360,7 @@ fn step(n: u64) -> Result<String, Error> {
         return Err(NO_GAME.into());
     }
     for _ in 0..n {
-        run_frame();
+        run_frame(false);
     }
     Ok(format!("frame={}", FRAME.load(Acquire)))
 }
@@ -576,8 +577,9 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
 
 // ---- Emulation thread ----
 
-/// Runs one frame (if there is a game). Returns the core's fps.
-fn run_frame() -> Option<f64> {
+/// Runs one frame (if there is a game). Returns the core's fps. `mute`: the
+/// frame makes no sound (fast forward or slow motion, see `pace`).
+fn run_frame(mute: bool) -> Option<f64> {
     let mut stalled = false;
     let fps = {
         let guard = lock(&SESSION);
@@ -586,6 +588,8 @@ fn run_frame() -> Option<f64> {
         if NET_ON.load(Acquire) {
             stalled = !net_frame(s);
         } else {
+            // Set for every frame, so a `step` after fast forward is heard again.
+            env::FRAME_QUIET.store(mute, Relaxed);
             // SAFETY: game loaded; the session lock serializes retro_run.
             unsafe { (s.lib.run)() };
         }
@@ -612,24 +616,22 @@ fn run_frame() -> Option<f64> {
 }
 
 fn emu_loop() {
-    let mut next = Instant::now();
+    let mut clock = Clock::default();
     while !QUIT.load(Acquire) {
         if !RUNNING.load(Acquire) {
             std::thread::sleep(Duration::from_millis(5));
-            next = Instant::now();
+            clock.reset();
             continue;
         }
-        let Some(fps) = run_frame() else {
+        let speed = env::with_options(|o| o.speed);
+        let pace = pace::pace(speed, NET_ON.load(Acquire), lock(&IO.audio).is_some());
+        let Some(fps) = run_frame(pace.mute) else {
             std::thread::sleep(Duration::from_millis(5));
             continue;
         };
-        // With audio, writing to the queue already sets the pace. Without audio, a timer.
-        if lock(&IO.audio).is_none() {
-            next += Duration::from_secs_f64(1.0 / if fps > 1.0 { fps } else { 60.0 });
+        // With audio at normal speed, writing to the queue already sets the pace. Otherwise, a timer.
+        if let Some(next) = clock.next(pace, fps, Instant::now()) {
             sleep_until(next);
-            if Instant::now() > next + Duration::from_millis(100) {
-                next = Instant::now(); // fell too far behind (slow machine): don't try to catch up
-            }
         }
     }
 }
