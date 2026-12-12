@@ -244,7 +244,7 @@ class NetplayTest {
         while (true) {
             val s = q.poll(5, TimeUnit.SECONDS) ?: throw AssertionError("no ${T::class.simpleName}")
             if (s is T) return s
-            if (s is NetState.Failed) throw AssertionError("failed: ${s.message}")
+            if (s is NetState.Failed) throw AssertionError("failed: ${s.failure}")
         }
     }
 }
