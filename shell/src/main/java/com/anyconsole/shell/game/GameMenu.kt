@@ -41,6 +41,7 @@ import com.anyconsole.shell.netplay.LocalAddresses
 import com.anyconsole.shell.netplay.Mismatch
 import com.anyconsole.shell.netplay.NetState
 import com.anyconsole.shell.netplay.stream.StreamState
+import com.anyconsole.shell.profile.CoreOptionLayers
 import com.anyconsole.shell.settings.GameView
 import com.anyconsole.shell.settings.alignLabel
 import com.anyconsole.shell.settings.aspectLabel
@@ -68,6 +69,8 @@ interface GameMenuActions {
     fun openOptions()
     fun back()
     fun setCoreOption(key: String, value: String)
+    /** Forgets the user's value for [key] where the menu saves, so the device profile's applies again. */
+    fun autoCoreOption(key: String)
     fun resetCoreOptions()
     fun cycleScale()
     fun toggleSharp()
@@ -200,6 +203,8 @@ data class OptionsState(
     val core: List<CoreOption>? = null,
     /** The core predates API 5 (doesn't list options). */
     val coreTooOld: Boolean = false,
+    /** Where each core option comes from: what is automatic, and what can go back to it. */
+    val coreLayers: CoreOptionLayers = CoreOptionLayers(),
     val opacity: Float = 1f,
     val haptics: Boolean = true,
     /** Video and audio in effect for this game. */
@@ -460,7 +465,15 @@ private fun OptionsPage(options: OptionsState, actions: GameMenuActions, first: 
         core.isEmpty() -> Text(stringResource(R.string.options_core_none), color = c.textSecondary)
         else -> {
             Text(stringResource(R.string.options_core_hint), style = AcTheme.type.label, color = c.textSecondary)
-            for (o in core) OptionRow(o.desc, o.value) { actions.setCoreOption(o.key, o.next()) }
+            for (o in core) {
+                CoreOptionRow(
+                    o,
+                    automatic = options.coreLayers.isAutomatic(o.key, o.value),
+                    canGoAutomatic = options.coreLayers.canGoAutomatic(o.key, options.perGame),
+                    onClick = { actions.setCoreOption(o.key, o.next()) },
+                    onAutomatic = { actions.autoCoreOption(o.key) },
+                )
+            }
             AcButton(stringResource(R.string.options_core_reset), onClick = actions::resetCoreOptions)
         }
     }
@@ -833,6 +846,20 @@ private fun OptionRow(label: String, value: String, onClick: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(label, Modifier.weight(1f), color = AcTheme.colors.text)
         AcButton(value, onClick = onClick)
+    }
+}
+
+/** A core option; says when the device profile picked the value, and offers to go back to it. */
+@Composable
+private fun CoreOptionRow(o: CoreOption, automatic: Boolean, canGoAutomatic: Boolean, onClick: () -> Unit, onAutomatic: () -> Unit) {
+    val c = AcTheme.colors
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(o.desc, color = c.text)
+            if (automatic) Text(stringResource(R.string.options_core_automatic), style = AcTheme.type.label, color = c.textSecondary)
+        }
+        if (canGoAutomatic) AcButton(stringResource(R.string.options_core_back_automatic), onClick = onAutomatic)
+        AcButton(o.value, onClick = onClick)
     }
 }
 

@@ -67,3 +67,36 @@ Each option is decided on its own. Of the rules that match and set it:
   repository builds, and link that place in `source`. No guessed keys or values.
 - Be conservative. When unsure, leave the core's default: a wrong value costs
   the user speed in every game.
+
+## When a game starts
+
+`GameActivity` sends the core options before `loadGame`, weakest first
+(`CoreOptionLayers`):
+
+1. the core's own default and the plugin's default (the core starts with them;
+   nothing is sent);
+2. the device profile;
+3. what the user chose for the core;
+4. what the user chose for the game.
+
+The user's choice always wins. Profile values are never saved in
+`CoreOptionStore`: they would look like the user's choice and stop following the
+rules.
+
+- **Which core.** A downloaded core is its catalog id. A plugin APK is ours when
+  its package is `works.emucore.<id>` or `com.anyconsole.core.<id>` (the older
+  name) with a single segment after the prefix; any other plugin is a third-party
+  core and gets no profile, because its options may differ (`ProfileCores`).
+  Saved options keep using the core key they always had.
+- **The switch.** Settings, "Automatic settings for this phone", on by default.
+  Off sends exactly what was sent before device profiles existed.
+- **The game menu.** A core option whose value came from the profile says
+  "Automatic for this phone". After the user changes one, an "Automatic" button
+  forgets that choice where the menu is saving (all games or this game only) and
+  sends the profile's value again. In "this game only", it is offered only when no
+  choice for the whole core would win instead.
+- **Problem reports.** They carry the switch, the tier, whether the chip is in the
+  list, the raw `SOC_MANUFACTURER`, `SOC_MODEL`, `BOARD` and total RAM, and the
+  rules each installed core gets. The game's log line `device profile:` says what
+  that game got.
+- **Online play.** Not handled yet: see the pull request for issue #8.

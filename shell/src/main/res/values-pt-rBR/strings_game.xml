@@ -144,6 +144,8 @@
     <string name="options_core_hint">Algumas opções só valem depois de reiniciar o jogo.</string>
     <string name="options_core_none">Este core não tem opções.</string>
     <string name="options_core_old">Este core é antigo demais pra listar as opções.</string>
+    <string name="options_core_automatic">Automático para este celular</string>
+    <string name="options_core_back_automatic">Automático</string>
     <string name="options_core_reset">Restaurar padrão</string>
     <string name="options_core_reset_done">Padrão restaurado a partir do próximo jogo</string>
     <string name="options_edit_touch">Editar controles</string>

@@ -42,6 +42,9 @@ class CoreOptionStore(private val prefs: SharedPreferences, core: String, game: 
 
     fun put(key: String, value: String) = prefs.edit().putString(prefix + key, value).apply()
 
+    /** Forgets one choice, so the level below it (the device profile, the core) decides again. */
+    fun remove(key: String) = prefs.edit().remove(prefix + key).apply()
+
     /** Resets everything to the core's defaults. */
     fun clear() {
         val edit = prefs.edit()

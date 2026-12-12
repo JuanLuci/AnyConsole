@@ -38,6 +38,20 @@ data class DeviceInfo(
     }
 }
 
+/**
+ * The chip fields exactly as Android reported them, before [DeviceInfo.of] picks. Problem
+ * reports carry these, so testers' reports tell which chips to add to [DeviceTiers].
+ */
+data class DeviceReading(
+    val androidSdk: Int,
+    val socManufacturer: String?,
+    val socModel: String?,
+    val board: String?,
+    val totalRamBytes: Long,
+) {
+    val info: DeviceInfo get() = DeviceInfo.of(androidSdk, socManufacturer, socModel, board, totalRamBytes)
+}
+
 /** How much a device can take, weakest first. */
 enum class DeviceTier { LOW, MID, HIGH, TOP }
 

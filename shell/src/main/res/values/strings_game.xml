@@ -144,6 +144,8 @@
     <string name="options_core_hint">Some options only take effect after restarting the game.</string>
     <string name="options_core_none">This core has no options.</string>
     <string name="options_core_old">This core is too old to list its options.</string>
+    <string name="options_core_automatic">Automatic for this phone</string>
+    <string name="options_core_back_automatic">Automatic</string>
     <string name="options_core_reset">Restore defaults</string>
     <string name="options_core_reset_done">Defaults restored from the next game on</string>
     <string name="options_edit_touch">Edit controls</string>

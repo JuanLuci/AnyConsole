@@ -90,6 +90,11 @@ import com.anyconsole.shell.game.WiiAim
 import com.anyconsole.shell.game.WiiMotion
 import com.anyconsole.shell.game.WiiRemote
 import com.anyconsole.shell.game.WiiRemoteStore
+import com.anyconsole.shell.profile.CoreOptionLayers
+import com.anyconsole.shell.profile.ProfileCores
+import com.anyconsole.shell.profile.ProfileResolver
+import com.anyconsole.shell.profile.readDeviceInfo
+import com.anyconsole.shell.profile.readProfileRules
 import com.anyconsole.shell.settings.AppSettings
 import com.anyconsole.shell.settings.GameOverrides
 import com.anyconsole.shell.settings.GameView
@@ -433,6 +438,21 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
     /** Core options for this game only, on top of [coreOptions]. */
     private val gameCoreOptions by lazy { CoreOptionStore(this, coreKey, gameId) }
     private val appSettings by lazy { AppSettings(this) }
+    /**
+     * What the device profile sets for this core and console, read once per game. Empty with
+     * the Settings switch off or a third-party plugin core. Never saved in [coreOptions].
+     */
+    private val deviceProfile: Map<String, String> by lazy {
+        val core = ProfileCores.id(intent.getStringExtra(EXTRA_RUNTIME), intent.getStringExtra(EXTRA_PACKAGE))
+        if (!appSettings.autoProfile || core == null) return@lazy emptyMap()
+        val profile = ProfileResolver.resolve(readProfileRules(this), readDeviceInfo(this), core, intent.getStringExtra(EXTRA_CONSOLE).orEmpty())
+        // In the log, so a problem report shows what this game got.
+        Log.i(TAG, "device profile: ${profile.tier}, " + profile.settings.entries.joinToString { (k, s) -> "${s.rule} ($k=${s.value})" }.ifEmpty { "no rules" })
+        profile.options
+    }
+
+    /** The levels of this game's core options, as they are saved now. */
+    private fun coreLayers() = CoreOptionLayers(deviceProfile, coreOptions.saved(), gameCoreOptions.saved())
     private val touchSettings by lazy { TouchSettings(this) }
     private val padMapping by lazy {
         PadMapping(this, intent.getStringExtra(EXTRA_CONSOLE)?.takeIf { it.isNotEmpty() }, gameId)
@@ -892,6 +912,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
 
     /** Asks the core for the option list (API 5) and shows it. */
     private fun refreshCoreOptions() {
+        options = options.copy(coreLayers = coreLayers())
         if (apiVersion < 5) {
             options = options.copy(core = emptyList(), coreTooOld = true)
             return
@@ -1607,8 +1628,17 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             refreshCoreOptions()
         }
 
+        override fun autoCoreOption(key: String) {
+            val value = deviceProfile[key] ?: return
+            (if (options.perGame) gameCoreOptions else coreOptions).remove(key)
+            options = options.copy(core = options.core?.map { if (it.key == key) it.copy(value = value) else it })
+            onCore { it.setOption(key, value) }
+            refreshCoreOptions()
+        }
+
         override fun resetCoreOptions() {
             (if (options.perGame) gameCoreOptions else coreOptions).clear()
+            options = options.copy(coreLayers = coreLayers())
             toast(getString(R.string.options_core_reset_done))
         }
 
@@ -1630,7 +1660,8 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             gameCoreOptions.clear()
             val view = appSettings.view
             options = options.copy(perGame = false, view = view)
-            val global = coreOptions.saved()
+            // Without the game's own choices, the profile and the core's choices decide again.
+            val global = deviceProfile + coreOptions.saved()
             onCore { c ->
                 applyView(c, view)
                 for (key in gameKeys) global[key]?.let { c.setOption(key, it) }
@@ -1782,9 +1813,10 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                         wiiReady = true
                         runOnUiThread { updateLive() }
                     }
-                    // What the user picked in this core's options (wins over the plugin's
-                    // defaults), and on top of that what changed just for this game.
-                    for ((key, value) in coreOptions.saved() + gameCoreOptions.saved()) c.setOption(key, value)
+                    // The device profile, then what the user picked in this core's options, and on
+                    // top of that what changed just for this game. All of it wins over the plugin's
+                    // defaults; the user's choice wins over the profile.
+                    for ((key, value) in coreLayers().merged()) c.setOption(key, value)
                 }
                 // The GPU driver picked in Settings (null: the system one). Cores that
                 // do not load drivers answer false and go on with the system's.
