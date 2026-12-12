@@ -33,7 +33,7 @@ import java.io.InputStream
  * - games go into the library (the files stay where they are);
  * - BIOS files ([Bios]) go to the `system` folder of the console's cores;
  * - a GPU driver .zip ([GpuDriverVault]) is stored and put in use;
- * - .zip and .7z ([Archives]) get their games extracted to the app's `games` folder
+ * - .zip, .7z and .rar ([Archives]) get their games extracted to the app's `games` folder
  *   (the core reads the uncompressed game) and their BIOS files installed. A DOS .zip
  *   goes in whole, since DOSBox opens it compressed.
  *
@@ -179,7 +179,7 @@ class Importer private constructor(context: Context) {
         }
     }
 
-    // ---- .zip and .7z ----
+    // ---- .zip, .7z and .rar ----
 
     /**
      * Archives that go in whole, without extracting, if some core opens
@@ -204,11 +204,23 @@ class Importer private constructor(context: Context) {
 
     private suspend fun addArchive(uri: Uri, name: String, cores: List<CoreInfo>, batch: Batch) {
         val pfd = app.contentResolver.openFileDescriptor(uri, "r") ?: throw java.io.FileNotFoundException(name)
-        pfd.use {
-            FileInputStream(pfd.fileDescriptor).channel.use { ch ->
-                Archives.open(name, ch).use { reader -> extract(reader, name, cores, batch) }
+        try {
+            pfd.use {
+                FileInputStream(pfd.fileDescriptor).channel.use { ch ->
+                    Archives.open(name, ch).use { reader -> extract(reader, name, cores, batch) }
+                }
             }
+        } catch (e: Archives.Unreadable) {
+            Log.w(TAG, "Archive $name", e)
+            batch.notes += app.getString(unreadableText(e.reason), name)
         }
+    }
+
+    private fun unreadableText(reason: Archives.Reason) = when (reason) {
+        Archives.Reason.ENCRYPTED -> R.string.import_archive_encrypted
+        Archives.Reason.MULTI_VOLUME -> R.string.import_archive_multi_volume
+        Archives.Reason.UNSUPPORTED -> R.string.import_archive_unsupported
+        Archives.Reason.DAMAGED -> R.string.import_archive_damaged
     }
 
     private suspend fun extract(reader: Archives.Reader, archiveName: String, cores: List<CoreInfo>, batch: Batch) {

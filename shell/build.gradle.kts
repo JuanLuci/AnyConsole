@@ -72,6 +72,9 @@ dependencies {
     // .zip and .7z in "Add"; xz decodes the LZMA/LZMA2 inside .7z.
     implementation(libs.commons.compress)
     implementation(libs.xz)
+    // .rar (RAR4 and RAR5) in "Add": libarchive (BSD) through libarchive-android (Apache 2.0).
+    // 1.1.7 needs compileSdk 37.
+    implementation(libs.libarchive)
     // The libretro adapter (MPL 2.0) for the GitHub build's core service.
     "githubImplementation"(project(":libretro-host"))
 

@@ -3,11 +3,12 @@ package com.anyconsole.shell.library
 import org.apache.commons.compress.archivers.sevenz.SevenZFile
 import org.apache.commons.compress.archivers.zip.ZipFile
 import java.io.Closeable
+import java.io.IOException
 import java.io.InputStream
 import java.nio.channels.SeekableByteChannel
 
 /**
- * Compressed archives (.zip, .7z) the user adds: lists what's inside
+ * Compressed archives (.zip, .7z, .rar) the user adds: lists what's inside
  * and hands over each file in sequence, without extracting everything to disk.
  *
  * A solid .7z can only be read in order, so reading is a single pass: [read]
@@ -17,7 +18,7 @@ import java.nio.channels.SeekableByteChannel
  */
 object Archives {
 
-    val EXTENSIONS = setOf("zip", "7z")
+    val EXTENSIONS = setOf("zip", "7z", "rar")
 
     fun isArchive(name: String) = CoreMatch.extensionOf(name) in EXTENSIONS
 
@@ -37,11 +38,18 @@ object Archives {
         fun read(visit: (Item, InputStream) -> Unit)
     }
 
-    /** Opens [channel] as .zip or .7z, by the extension of [name]. */
+    /** Why an archive can't be read, in terms the user can act on. */
+    enum class Reason { ENCRYPTED, MULTI_VOLUME, UNSUPPORTED, DAMAGED }
+
+    /** The archive itself can't be read (not the disk or the destination). */
+    class Unreadable(val reason: Reason, cause: Throwable? = null) : IOException("archive: $reason", cause)
+
+    /** Opens [channel] as .zip, .7z or .rar, by the extension of [name]. */
     fun open(name: String, channel: SeekableByteChannel): Reader = when (CoreMatch.extensionOf(name)) {
         "zip" -> ZipReader(ZipFile.builder().setSeekableByteChannel(channel).get())
         "7z" -> SevenZReader(SevenZFile.builder().setSeekableByteChannel(channel).get())
-        else -> throw IllegalArgumentException("não é .zip nem .7z: $name")
+        "rar" -> RarArchive.open(channel)
+        else -> throw IllegalArgumentException("not .zip, .7z or .rar: $name")
     }
 
     private class ZipReader(private val zip: ZipFile) : Reader {
@@ -73,5 +81,5 @@ object Archives {
     }
 
     /** Windows backslashes become "/", with no leading "/". */
-    private fun clean(path: String) = path.replace('\\', '/').trimStart('/')
+    internal fun clean(path: String) = path.replace('\\', '/').trimStart('/')
 }
