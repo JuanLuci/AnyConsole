@@ -148,9 +148,13 @@ Just the app:
 cargo build --release -j 2 --manifest-path windows\shell\Cargo.toml
 ```
 
+The app shows English or Portuguese, following the language Windows shows;
+`--lang en` or `--lang pt` on the command line overrides it.
+
 Screens can be checked without opening a window:
 - `cargo test --manifest-path windows\shell\Cargo.toml -- --ignored snapshots`
-  writes PNGs to `windows\shell\target\snapshots`;
+  writes PNGs to `windows\shell\target\snapshots`, each screen in Portuguese and again
+  in English (`en-` prefix);
 - `-- --ignored real_core` runs a real game (Stella and a test ROM) through the
   same path the app uses.
 

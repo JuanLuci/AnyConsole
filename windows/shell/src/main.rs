@@ -10,6 +10,7 @@
 mod app;
 mod catalog;
 mod cover;
+mod i18n;
 mod icons;
 mod input;
 mod library;

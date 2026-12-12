@@ -19,6 +19,8 @@ use anyconsole_winhost::online::Commands;
 use anyconsole_winhost::protocol;
 use anyconsole_winhost::spawn::CoreProcess;
 
+use crate::i18n::Strings;
+
 /// Maximum frame size of the region. Covers the 2D consoles and the PS1
 /// (up to 1024x512); a core with a bigger frame loses the frame today (to do:
 /// recreate the region with the size the core asks for).
@@ -46,6 +48,7 @@ pub struct LoadInfo {
 /// online-play thread both send commands, one at a time (the reply goes to whoever asked).
 pub struct Pipe {
     io: Mutex<PipeIo>,
+    t: &'static Strings,
 }
 
 struct PipeIo {
@@ -57,8 +60,8 @@ impl Pipe {
     /// Sends a command and waits for the reply. `err ...` becomes Err.
     pub fn run(&self, line: &str, timeout: Duration) -> Result<String, String> {
         let mut io = self.io.lock().unwrap_or_else(|e| e.into_inner());
-        writeln!(io.stdin, "{line}").and_then(|_| io.stdin.flush()).map_err(|_| "o core fechou".to_string())?;
-        let reply = io.replies.recv_timeout(timeout).map_err(|_| format!("o core não respondeu a '{line}'"))?;
+        writeln!(io.stdin, "{line}").and_then(|_| io.stdin.flush()).map_err(|_| self.t.err_core_closed.to_string())?;
+        let reply = io.replies.recv_timeout(timeout).map_err(|_| (self.t.err_core_no_reply)(line))?;
         match reply.strip_prefix("err") {
             Some(msg) => Err(msg.trim().to_string()),
             None => Ok(reply),
@@ -106,19 +109,19 @@ const LOG_LINES: usize = 200;
 
 impl Session {
     /// Starts the corehost, loads the ROM and sets it running. Blocks until
-    /// `load` replies (run it off the UI thread).
-    pub fn start(paths: Paths, rom: &Path) -> Result<Session, String> {
-        let channel = Channel::create().ok_or("não consegui criar o canal de input")?;
-        let frames = SharedFrames::create(MAX_FRAME.0, MAX_FRAME.1).ok_or("não consegui criar a região de frames")?;
-        let event = Event::create().ok_or("não consegui criar o evento de frame")?;
+    /// `load` replies (run it off the UI thread). Errors come in `t`'s language.
+    pub fn start(paths: Paths, rom: &Path, t: &'static Strings) -> Result<Session, String> {
+        let channel = Channel::create().ok_or(t.err_input_channel)?;
+        let frames = SharedFrames::create(MAX_FRAME.0, MAX_FRAME.1).ok_or(t.err_frame_region)?;
+        let event = Event::create().ok_or(t.err_frame_event)?;
 
-        let input = channel.share_read_only(true).ok_or("não consegui duplicar o canal de input")?;
+        let input = channel.share_read_only(true).ok_or(t.err_input_share)?;
         let frame = frames.share(true);
         let ev = event.share(true);
         let (Some(frame), Some(ev)) = (frame, ev) else {
             close_handle(input);
             frame.into_iter().chain(ev).for_each(close_handle);
-            return Err("não consegui duplicar os handles do core".into());
+            return Err(t.err_handles.into());
         };
         let (input_s, frame_s, ev_s) = (input.to_string(), frame.to_string(), ev.to_string());
         let args: [&OsStr; 12] = [
@@ -139,9 +142,9 @@ impl Session {
         [input, frame, ev].into_iter().for_each(close_handle);
         let mut process = spawned.map_err(|e| format!("{}: {e}", paths.corehost.display()))?;
 
-        let stdin = process.stdin.take().ok_or("sem stdin do corehost")?;
-        let stdout = process.stdout.take().ok_or("sem stdout do corehost")?;
-        let stderr = process.stderr.take().ok_or("sem stderr do corehost")?;
+        let stdin = process.stdin.take().ok_or_else(|| (t.err_no_pipe)("stdin"))?;
+        let stdout = process.stdout.take().ok_or_else(|| (t.err_no_pipe)("stdout"))?;
+        let stderr = process.stderr.take().ok_or_else(|| (t.err_no_pipe)("stderr"))?;
         let (tx, replies) = mpsc::channel();
         std::thread::Builder::new()
             .name("corehost-stdout".into())
@@ -173,7 +176,7 @@ impl Session {
 
         let mut s = Session {
             process,
-            pipe: Arc::new(Pipe { io: Mutex::new(PipeIo { stdin, replies }) }),
+            pipe: Arc::new(Pipe { io: Mutex::new(PipeIo { stdin, replies }), t }),
             channel: Arc::from(channel),
             feed: Some(Feed { frames, event }),
             log,
@@ -305,7 +308,7 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("anyconsole-shell-{}", std::process::id()));
         std::fs::create_dir_all(&tmp).unwrap();
 
-        let mut s = Session::start(Paths { corehost: &corehost, core: &core, save_dir: &tmp, system_dir: &tmp, options: &[] }, &rom)
+        let mut s = Session::start(Paths { corehost: &corehost, core: &core, save_dir: &tmp, system_dir: &tmp, options: &[] }, &rom, &crate::i18n::PT)
             .unwrap_or_else(|e| panic!("start: {e}"));
         assert!(s.info.fps > 50.0, "{:?}", s.info.fps);
         let feed = s.take_feed().unwrap();
@@ -358,7 +361,7 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("anyconsole-opt-{}", std::process::id()));
         std::fs::create_dir_all(&tmp).unwrap();
         let options = crate::catalog::spec("nestopia_libretro").unwrap().options;
-        let s = Session::start(Paths { corehost: &corehost, core: &core, save_dir: &tmp, system_dir: &tmp, options }, &rom)
+        let s = Session::start(Paths { corehost: &corehost, core: &core, save_dir: &tmp, system_dir: &tmp, options }, &rom, &crate::i18n::PT)
             .unwrap_or_else(|e| panic!("start: {e}"));
         assert_eq!(s.info.width, 256);
         s.quit();

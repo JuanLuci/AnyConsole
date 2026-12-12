@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::catalog;
+use crate::i18n::{Ago, Strings};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Game {
@@ -109,7 +110,8 @@ impl Library {
         v
     }
 
-    /// One row per console, in alphabetical order of name; games by title.
+    /// One row per console, in alphabetical order of name (consoles the
+    /// catalog doesn't know, "Other", at the end); games by title.
     pub fn by_console(&self) -> Vec<(String, Vec<&Game>)> {
         let mut rows: Vec<(String, Vec<&Game>)> = Vec::new();
         for g in &self.games {
@@ -118,7 +120,10 @@ impl Library {
                 None => rows.push((g.console.clone(), vec![g])),
             }
         }
-        rows.sort_by_key(|(c, _)| catalog::console(c).full.to_lowercase());
+        rows.sort_by_key(|(c, _)| {
+            let info = catalog::console(c);
+            (info.id == catalog::UNKNOWN_CONSOLE, info.full.to_lowercase())
+        });
         for (_, v) in &mut rows {
             v.sort_by_key(|g| g.title.to_lowercase());
         }
@@ -138,16 +143,11 @@ pub fn path_id(path: &Path) -> String {
     format!("{:08x}", h as u32)
 }
 
-/// "agora", "há 5 min", "ontem"... ("now", "5 min ago", "yesterday") for the hero's overline.
-pub fn played_ago(last: Option<u64>, now: u64) -> String {
-    let Some(t) = last else { return "nunca jogado".into() };
-    let s = now.saturating_sub(t);
-    match s {
-        0..60 => "jogado agora".into(),
-        60..3600 => format!("jogado há {} min", s / 60),
-        3600..86_400 => format!("jogado há {} h", s / 3600),
-        86_400..172_800 => "jogado ontem".into(),
-        _ => format!("jogado há {} dias", s / 86_400),
+/// "played 5 min ago", "never played"... for the hero's overline.
+pub fn played_ago(t: &Strings, last: Option<u64>, now: u64) -> String {
+    match last {
+        Some(at) => (t.played)(Ago::between(at, now)),
+        None => t.never_played.into(),
     }
 }
 
@@ -314,6 +314,12 @@ mod tests {
         let rows: Vec<_> = lib.by_console().into_iter().map(|(c, g)| (c, g.len())).collect();
         // Atari 2600, Game Boy, Game Boy Advance.
         assert_eq!(rows, [("a2600".into(), 1), ("gb".into(), 1), ("gba".into(), 1)]);
+        // A console the catalog doesn't know goes last (after PlayStation),
+        // whatever "Other" is called in the interface's language.
+        let with = |console: &str, path: &str| Game { console: console.into(), path: path.into(), ..lib.games[0].clone() };
+        let odd = Library { games: vec![with("unknown", "odd.bin"), with("psx", "p.cue"), with("gba", "g.gba")] };
+        let order: Vec<_> = odd.by_console().into_iter().map(|(c, _)| c).collect();
+        assert_eq!(order, ["gba", "psx", "unknown"]);
 
         assert!(lib.recent(5).is_empty());
         lib.games[2].last_played = Some(10);
@@ -331,10 +337,13 @@ mod tests {
 
     #[test]
     fn ago() {
-        assert_eq!(played_ago(Some(100), 130), "jogado agora");
-        assert_eq!(played_ago(Some(0), 7200), "jogado há 2 h");
-        assert_eq!(played_ago(Some(0), 90_000), "jogado ontem");
-        assert_eq!(played_ago(None, 5), "nunca jogado");
+        use crate::i18n::{EN, PT};
+        assert_eq!(played_ago(&PT, Some(100), 130), "jogado agora");
+        assert_eq!(played_ago(&PT, Some(0), 7200), "jogado há 2 h");
+        assert_eq!(played_ago(&PT, Some(0), 90_000), "jogado ontem");
+        assert_eq!(played_ago(&PT, None, 5), "nunca jogado");
+        assert_eq!(played_ago(&EN, Some(0), 7200), "played 2 h ago");
+        assert_eq!(played_ago(&EN, None, 5), "not played yet");
     }
 
     #[test]

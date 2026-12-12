@@ -5,6 +5,7 @@ use iced::{Alignment, Color, Length, Padding};
 
 use super::{El, Kind, action, action_enabled, header, label, page_padding, ring};
 use crate::app::{App, Editor, Message, Target, text_input_id};
+use crate::i18n::Strings;
 use crate::icons::Icon;
 use crate::style::{self, BOLD, EXTRA_BOLD, MEDIUM, size};
 use crate::theme::{self, Colors, Palette, Slot};
@@ -14,26 +15,27 @@ pub fn view(app: &App) -> El<'_> {
         return editor(app, e);
     }
     let c = app.colors;
+    let tx = app.t;
     let active = &app.store.active;
 
     let mut actions = row![].spacing(8);
     actions = actions.push(if active.is_preset() {
-        action(app, Target::ThemeMain, Some(Icon::Edit), "Personalizar", Kind::Primary)
+        action(app, Target::ThemeMain, Some(Icon::Edit), tx.theme_customize, Kind::Primary)
     } else {
-        action(app, Target::ThemeMain, Some(Icon::Edit), "Editar", Kind::Primary)
+        action(app, Target::ThemeMain, Some(Icon::Edit), tx.theme_edit, Kind::Primary)
     });
     if !active.is_preset() {
-        actions = actions.push(action(app, Target::ThemeDelete, Some(Icon::Trash), "Excluir", Kind::Ghost));
+        actions = actions.push(action(app, Target::ThemeDelete, Some(Icon::Trash), tx.delete, Kind::Ghost));
     }
     if active.id != theme::presets()[0].id {
-        actions = actions.push(action(app, Target::ThemeReset, None, "Voltar ao padrão", Kind::Ghost));
+        actions = actions.push(action(app, Target::ThemeReset, None, tx.theme_reset, Kind::Ghost));
     }
     let using = container(
         row![
             miniature(active, 200.0),
             column![
-                label("EM USO", size::OVERLINE, BOLD, c.text_secondary),
-                label(active.display_name(), size::TITLE, EXTRA_BOLD, c.text),
+                label(tx.theme_using, size::OVERLINE, BOLD, c.text_secondary),
+                label(active.display_name(tx), size::TITLE, EXTRA_BOLD, c.text),
                 Space::new().height(6),
                 actions,
             ]
@@ -52,11 +54,11 @@ pub fn view(app: &App) -> El<'_> {
 
     scrollable(
         column![
-            header(c, "Tema", "Escolha uma paleta ou monte a sua. Ela vale pro app inteiro na hora."),
+            header(c, tx.theme_title, tx.theme_subtitle),
             using,
-            label("Prontas", size::HEADING, BOLD, c.text),
+            label(tx.theme_presets, size::HEADING, BOLD, c.text),
             presets,
-            label("Suas paletas", size::HEADING, BOLD, c.text),
+            label(tx.theme_yours, size::HEADING, BOLD, c.text),
             row(yours).spacing(12).wrap(),
         ]
         .spacing(14)
@@ -70,8 +72,8 @@ pub fn view(app: &App) -> El<'_> {
 fn palette_card(app: &App, p: Palette) -> El<'static> {
     let c = app.colors;
     let current = p.id == app.store.active.id;
-    let name = p.display_name();
-    let caption = if current { format!("{name} · em uso") } else { name };
+    let name = p.display_name(app.t);
+    let caption = if current { (app.t.in_use)(&name) } else { name };
     let t = Target::Palette(p.id.clone());
     let focused = app.focused(&t) || (app.cursor.is_none() && current);
     column![
@@ -85,7 +87,7 @@ fn palette_card(app: &App, p: Palette) -> El<'static> {
 fn new_card(app: &App) -> El<'static> {
     let c = app.colors;
     let t = Target::NewPalette;
-    let inner = container(column![super::icon(Icon::Add, 24.0, c.text_secondary), label("Nova paleta", size::LABEL, BOLD, c.text_secondary)].spacing(6).align_x(Alignment::Center))
+    let inner = container(column![super::icon(Icon::Add, 24.0, c.text_secondary), label(app.t.theme_new, size::LABEL, BOLD, c.text_secondary)].spacing(6).align_x(Alignment::Center))
         .center_x(170)
         .center_y(102)
         .style(style::fill(c.ghost, style::RADIUS_TILE));
@@ -137,8 +139,9 @@ fn miniature(p: &Palette, w: f32) -> El<'static> {
 
 fn editor<'a>(app: &'a App, e: &'a Editor) -> El<'a> {
     let c = app.colors;
+    let tx = app.t;
     let [h, s, v] = e.hsv;
-    let title = if e.id.is_empty() { "NOVA PALETA" } else { "EDITAR PALETA" };
+    let title = if e.id.is_empty() { tx.editor_new_title } else { tx.editor_edit_title };
 
     let name = ring(
         app,
@@ -164,7 +167,7 @@ fn editor<'a>(app: &'a App, e: &'a Editor) -> El<'a> {
                 ..Default::default()
             }
         });
-        let b = button(row![dot, label(slot.label(), size::CAPTION, BOLD, if selected { c.text } else { c.text_secondary })].spacing(6).align_y(Alignment::Center))
+        let b = button(row![dot, label(slot.label(tx), size::CAPTION, BOLD, if selected { c.text } else { c.text_secondary })].spacing(6).align_y(Alignment::Center))
             .on_press(Message::Click(t.clone()))
             .padding([8, 10])
             .style(style::chip(c, selected));
@@ -174,11 +177,11 @@ fn editor<'a>(app: &'a App, e: &'a Editor) -> El<'a> {
 
     let hue_stops: Vec<Color> = (0..=6).map(|i| theme::color(theme::from_hsv(i as f32 * 60.0, 1.0, 1.0))).collect();
     let current = theme::color(e.draft.get(e.slot));
-    let hue = color_bar(app, Target::Hue, "Matiz", format!("{}°", h.round()), hue_stops, 0.0..=360.0, h, Message::Hue, theme::color(theme::from_hsv(h, 1.0, 1.0)));
+    let hue = color_bar(app, Target::Hue, tx.editor_hue, format!("{}°", h.round()), hue_stops, 0.0..=360.0, h, Message::Hue, theme::color(theme::from_hsv(h, 1.0, 1.0)));
     let sat = color_bar(
         app,
         Target::Saturation,
-        "Saturação",
+        tx.editor_saturation,
         percent(s),
         vec![theme::color(theme::from_hsv(h, 0.0, v)), theme::color(theme::from_hsv(h, 1.0, v))],
         0.0..=1.0,
@@ -189,7 +192,7 @@ fn editor<'a>(app: &'a App, e: &'a Editor) -> El<'a> {
     let bri = color_bar(
         app,
         Target::Brightness,
-        "Brilho",
+        tx.editor_brightness,
         percent(v),
         vec![Color::BLACK, theme::color(theme::from_hsv(h, s, 1.0))],
         0.0..=1.0,
@@ -198,7 +201,7 @@ fn editor<'a>(app: &'a App, e: &'a Editor) -> El<'a> {
         current,
     );
     let hex = row![
-        label("Hex", size::CAPTION, MEDIUM, c.text_secondary).width(78),
+        label(tx.editor_hex, size::CAPTION, MEDIUM, c.text_secondary).width(78),
         ring(
             app,
             &Target::Hex,
@@ -233,18 +236,18 @@ fn editor<'a>(app: &'a App, e: &'a Editor) -> El<'a> {
     let issues = theme::issues(&e.draft);
     let mut notes = column![].spacing(4);
     if issues.is_empty() {
-        notes = notes.push(label("Boa leitura.", size::CAPTION, MEDIUM, c.text_secondary));
+        notes = notes.push(label(tx.issue_none, size::CAPTION, MEDIUM, c.text_secondary));
     }
     for i in &issues {
-        notes = notes.push(label(i.message(), size::CAPTION, MEDIUM, if i.blocks_save() { c.danger } else { c.text_secondary }));
+        notes = notes.push(label(i.message(tx), size::CAPTION, MEDIUM, if i.blocks_save() { c.danger } else { c.text_secondary }));
     }
     let right = column![
-        label("PRÉVIA", size::OVERLINE, BOLD, c.text_secondary),
-        preview(&e.draft, if e.name.trim().is_empty() { &e.default_name } else { &e.name }),
+        label(tx.editor_preview, size::OVERLINE, BOLD, c.text_secondary),
+        preview(tx, &e.draft, if e.name.trim().is_empty() { &e.default_name } else { &e.name }),
         container(notes).height(40),
         row![
-            action_enabled(app, Target::EditorSave, Some(Icon::Check), "Salvar", Kind::Primary, e.can_save()),
-            action(app, Target::EditorCancel, None, "Cancelar", Kind::Ghost),
+            action_enabled(app, Target::EditorSave, Some(Icon::Check), tx.save, Kind::Primary, e.can_save()),
+            action(app, Target::EditorCancel, None, tx.cancel, Kind::Ghost),
         ]
         .spacing(8),
     ]
@@ -291,7 +294,7 @@ fn color_bar<'a>(
 }
 
 /// Preview with real text: the library in miniature and a card.
-fn preview(p: &Palette, name: &str) -> El<'static> {
+fn preview(t: &'static Strings, p: &Palette, name: &str) -> El<'static> {
     let d: Colors = theme::derive(p);
     let name = name.to_string();
     let chip = |text: &'static str, bg: Color, fg: Color| -> El<'static> {
@@ -308,25 +311,25 @@ fn preview(p: &Palette, name: &str) -> El<'static> {
             .into()
     };
     let library = column![
-        label("GBA · JOGADO ONTEM", size::OVERLINE, BOLD, d.text_secondary),
+        label(t.preview_meta, size::OVERLINE, BOLD, d.text_secondary),
         label("Lunar Drift", 26.0, EXTRA_BOLD, d.text),
         label("mGBA", size::CAPTION, MEDIUM, d.text_secondary),
         Space::new().height(4),
-        row![chip("Jogar", d.accent, d.on_accent), chip("Detalhes", d.ghost, d.text)].spacing(8),
+        row![chip(t.play, d.accent, d.on_accent), chip(t.details, d.ghost, d.text)].spacing(8),
         Space::new().height(8),
-        label("Jogados recentemente", size::LABEL, BOLD, d.text),
+        label(t.row_recent, size::LABEL, BOLD, d.text),
         row![tile(true), tile(false), tile(false)].spacing(6),
     ]
     .spacing(4);
     let card = container(
         column![
             label(name, size::HEADING, BOLD, d.text),
-            label("Arquivo  lunar_drift.gba", size::CAPTION, MEDIUM, d.text_secondary),
-            label("Console  Game Boy Advance", size::CAPTION, MEDIUM, d.text_secondary),
+            label(format!("{}  lunar_drift.gba", t.details_file), size::CAPTION, MEDIUM, d.text_secondary),
+            label(format!("{}  Game Boy Advance", t.details_console), size::CAPTION, MEDIUM, d.text_secondary),
             Space::new().height(4),
             row![
-                container(label("Remover", size::CAPTION, BOLD, d.danger)).padding([6, 10]).style(style::fill(d.ghost, 6.0)),
-                container(label("Pronto", size::CAPTION, BOLD, d.success)).padding([6, 10]),
+                container(label(t.remove, size::CAPTION, BOLD, d.danger)).padding([6, 10]).style(style::fill(d.ghost, 6.0)),
+                container(label(t.core_ready, size::CAPTION, BOLD, d.success)).padding([6, 10]),
             ]
             .spacing(6),
         ]

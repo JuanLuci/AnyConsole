@@ -25,23 +25,24 @@ pub fn row_id(i: usize) -> iced::widget::Id {
 
 pub fn view(app: &App) -> El<'_> {
     let c = app.colors;
+    let t = app.t;
     if app.cores.is_empty() {
         return empty_state(
             app,
-            "Instale seu primeiro core",
-            "Cada emulador é uma DLL libretro à parte, que roda no próprio processo. Coloque uma (ex.: mgba_libretro.dll) na pasta \"cores\" ao lado do AnyConsole ou em %APPDATA%\\AnyConsole\\cores.".into(),
-            action(app, Target::Rescan, Some(Icon::Refresh), "Procurar de novo", Kind::Primary),
+            t.no_cores_title,
+            t.no_cores_body.into(),
+            action(app, Target::Rescan, Some(Icon::Refresh), t.rescan, Kind::Primary),
         );
     }
     if app.library.games.is_empty() {
         let exts: Vec<String> = catalog::extensions(&app.cores).iter().map(|e| format!(".{e}")).collect();
         return empty_state(
             app,
-            "Adicione seu primeiro jogo",
-            format!("Escolha um arquivo ou uma pasta, ou arraste pra janela. Os cores instalados abrem {}.", exts.join(" ")),
+            t.no_games_title,
+            (t.no_games_body)(&exts.join(" ")),
             row![
-                action(app, Target::AddGame, Some(Icon::Add), "Adicionar jogo", Kind::Primary),
-                action(app, Target::AddFolder, Some(Icon::Folder), "Adicionar pasta", Kind::Ghost),
+                action(app, Target::AddGame, Some(Icon::Add), t.add_game, Kind::Primary),
+                action(app, Target::AddFolder, Some(Icon::Folder), t.add_folder, Kind::Ghost),
             ]
             .spacing(12)
             .into(),
@@ -94,7 +95,7 @@ fn empty_state<'a>(app: &App, title: &'a str, body: String, button: El<'a>) -> E
 fn hero_text<'a>(app: &'a App, g: &'a Game, a: f32) -> El<'a> {
     let c = app.colors;
     let console = catalog::console(&g.console);
-    let overline = format!("{} · {}", console.short, library::played_ago(g.last_played, library::now())).to_uppercase();
+    let overline = format!("{} · {}", console.short, library::played_ago(app.t, g.last_played, library::now())).to_uppercase();
     column![
         label(overline, size::OVERLINE, BOLD, alpha(c.text_secondary, a)),
         label(g.title.as_str(), size::DISPLAY, EXTRA_BOLD, alpha(c.text, a)),
@@ -119,10 +120,10 @@ fn hero<'a>(app: &'a App, g: &'a Game) -> El<'a> {
         Some(p) => (stack![hero_text(app, p, 1.0 - t), hero_text(app, g, t)].into(), stack![hero_art(app, p, 1.0 - t), hero_art(app, g, t)].into()),
         None => (hero_text(app, g, 1.0), hero_art(app, g, 1.0)),
     };
-    let play = if g.last_played.is_some() { "Continuar" } else { "Jogar" };
+    let play = if g.last_played.is_some() { app.t.resume_game } else { app.t.play };
     let buttons = row![
         action(app, Target::Play, Some(Icon::Play), play, Kind::Primary),
-        action(app, Target::Details, Some(Icon::Info), "Detalhes", Kind::Ghost),
+        action(app, Target::Details, Some(Icon::Info), app.t.details, Kind::Ghost),
     ]
     .spacing(8);
     let texts = column![text, Space::new().height(8), buttons].width(Length::Fill);

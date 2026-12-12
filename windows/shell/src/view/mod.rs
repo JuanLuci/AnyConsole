@@ -104,7 +104,7 @@ pub fn view(app: &App) -> El<'_> {
     if let Some(p) = &app.starting {
         let title = app.game(p).map_or("", |g| g.title.as_str());
         layers.push(
-            container(container(label(format!("Abrindo {title}…"), size::HEADING, style::BOLD, c.text)).padding([14, 20]).style(style::toast(c)))
+            container(container(label((app.t.opening_game)(title), size::HEADING, style::BOLD, c.text)).padding([14, 20]).style(style::toast(c)))
                 .center(Length::Fill)
                 .into(),
         );
@@ -125,6 +125,7 @@ pub fn view(app: &App) -> El<'_> {
 
 fn rail(app: &App) -> El<'_> {
     let c = app.colors;
+    let tx = app.t;
     let item = |i: Icon, name: &'static str, t: Target, active: bool| -> El {
         let fg = if active { c.text } else { c.text_muted };
         let content = column![icon(i, 24.0, fg), label(name, size::CAPTION, MEDIUM, fg)].spacing(6).width(Length::Fill).align_x(Alignment::Center);
@@ -138,12 +139,12 @@ fn rail(app: &App) -> El<'_> {
     };
     container(
         column![
-            item(Icon::Games, "Jogos", Target::Rail(Screen::Library), app.screen == Screen::Library),
-            item(Icon::Cores, "Cores", Target::Rail(Screen::Cores), app.screen == Screen::Cores),
-            item(Icon::Theme, "Tema", Target::Rail(Screen::Theme), app.screen == Screen::Theme),
+            item(Icon::Games, tx.nav_games, Target::Rail(Screen::Library), app.screen == Screen::Library),
+            item(Icon::Cores, tx.nav_cores, Target::Rail(Screen::Cores), app.screen == Screen::Cores),
+            item(Icon::Theme, tx.nav_theme, Target::Rail(Screen::Theme), app.screen == Screen::Theme),
             Space::new().height(Length::Fill),
-            item(Icon::Add, "Adicionar", Target::RailAdd, false),
-            item(Icon::Folder, "Pasta", Target::RailAddFolder, false),
+            item(Icon::Add, tx.nav_add, Target::RailAdd, false),
+            item(Icon::Folder, tx.nav_folder, Target::RailAddFolder, false),
         ]
         .spacing(8)
         .padding(Padding { top: 24.0, bottom: 16.0, left: 0.0, right: 2.0 }),
