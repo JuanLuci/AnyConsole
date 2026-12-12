@@ -1,0 +1,41 @@
+{
+  "format": 1,
+  "rules": [
+    {
+      "id": "ppsspp-resolution-high",
+      "match": { "tiers": ["HIGH"], "core": "ppsspp", "console": "psp" },
+      "options": { "ppsspp_internal_resolution": "960x544" },
+      "source": "https://github.com/hrydgard/ppsspp/blob/ad7d2994573f1778f20d14fb0f503e4a87c9015d/libretro/libretro_core_options.h#L325-L346"
+    },
+    {
+      "id": "ppsspp-resolution-top",
+      "match": { "tiers": ["TOP"], "core": "ppsspp", "console": "psp" },
+      "options": { "ppsspp_internal_resolution": "1440x816" },
+      "source": "https://github.com/hrydgard/ppsspp/blob/ad7d2994573f1778f20d14fb0f503e4a87c9015d/libretro/libretro_core_options.h#L325-L346"
+    },
+    {
+      "id": "flycast-resolution-high",
+      "match": { "tiers": ["HIGH"], "core": "flycast", "console": "dc" },
+      "options": { "reicast_internal_resolution": "1280x960" },
+      "source": "https://github.com/flyinghead/flycast/blob/9f4baa92a4fb9c9390e0e04f786a4a46284847aa/shell/libretro/libretro_core_options.h#L282-L324"
+    },
+    {
+      "id": "flycast-resolution-top",
+      "match": { "tiers": ["TOP"], "core": "flycast", "console": "dc" },
+      "options": { "reicast_internal_resolution": "1920x1440" },
+      "source": "https://github.com/flyinghead/flycast/blob/9f4baa92a4fb9c9390e0e04f786a4a46284847aa/shell/libretro/libretro_core_options.h#L282-L324"
+    },
+    {
+      "id": "dolphin-resolution-top",
+      "match": { "tiers": ["TOP"], "core": "dolphin" },
+      "options": { "dolphin_efb_scale": "2" },
+      "source": "https://github.com/libretro/dolphin/blob/ef51acdf9160f57da0222c2f9a705b685b5690a5/Source/Core/DolphinLibretro/Common/Options.cpp#L929-L951"
+    },
+    {
+      "id": "armsx2-resolution-top",
+      "match": { "tiers": ["TOP"], "core": "armsx2", "console": "ps2" },
+      "options": { "armsx2_upscale": "2x" },
+      "source": "https://github.com/ARMSX2/ARMSX2/blob/7bca8f4e6487115fb4305c0cb93794537a909382/pcsx2-libretro/Main.cpp#L981-L984"
+    }
+  ]
+}
