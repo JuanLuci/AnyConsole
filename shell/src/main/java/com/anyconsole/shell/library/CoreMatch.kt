@@ -7,6 +7,14 @@ object CoreMatch {
 
     private const val ANY = "*"
 
+    /**
+     * The test plugin (`cores/testpattern`) declares "*" and opens anything
+     * as a test pattern, so an unsupported file looked like a working game.
+     * Installed copies keep declaring "*": the app limits it to this extension.
+     */
+    private const val TEST_CONSOLE = "test"
+    private const val TEST_EXTENSION = "testpattern"
+
     fun extensionOf(fileName: String): String = fileName.substringAfterLast('.', "").lowercase()
 
     /** Extensions used by more than one console: only these go through [sniff]. */
@@ -354,7 +362,8 @@ object CoreMatch {
     /**
      * Cores that open the file. Those that declare the extension come first and,
      * if there are any, the generic ones ("*") are left out. With [console] (the
-     * result of [sniff]), only that console's cores.
+     * result of [sniff]), only that console's cores. The generic test core only
+     * opens [TEST_EXTENSION] files.
      */
     fun candidates(fileName: String, cores: List<CoreInfo>, console: String? = null): List<CoreInfo> {
         val ext = extensionOf(fileName)
@@ -363,7 +372,9 @@ object CoreMatch {
         } else {
             cores.filter { ext in it.extensions && (console == null || it.console == console) }
         }
-        return exact.ifEmpty { cores.filter { ANY in it.extensions } }
+        return exact.ifEmpty {
+            cores.filter { ANY in it.extensions && (it.console != TEST_CONSOLE || ext == TEST_EXTENSION) }
+        }
     }
 
     /**
@@ -371,8 +382,43 @@ object CoreMatch {
      * a good choice. If it was uninstalled, or it was a generic one and now
      * there is a specific core for the extension, switches to the best candidate.
      */
-    fun resolve(game: Game, cores: List<CoreInfo>): CoreInfo? {
-        val candidates = candidates(game.fileName, cores)
-        return candidates.firstOrNull { it.id == game.coreId } ?: candidates.firstOrNull()
+    fun resolve(game: Game, cores: List<CoreInfo>): CoreInfo? = resolve(game.fileName, game.coreId, cores)
+
+    /**
+     * [resolve] without [Game] (its Uri is Android-only). Null if no core opens
+     * the file now, e.g. a game added to the test core before it was limited
+     * to [TEST_EXTENSION]: the caller shows the "no core" message.
+     */
+    fun resolve(fileName: String, coreId: String, cores: List<CoreInfo>): CoreInfo? {
+        val candidates = candidates(fileName, cores)
+        return candidates.firstOrNull { it.id == coreId } ?: candidates.firstOrNull()
     }
+
+    /** Why [resolve] found no core for a game, to pick the message. */
+    enum class NoCore {
+        /** The stored core isn't installed anymore. */
+        CORE_GONE,
+        /** No installed core opens the file's extension. */
+        EXTENSION,
+        /** The file has no extension, and no installed core opens it. */
+        FILE,
+    }
+
+    /** Which "no core" message to show when [resolve] gives null for [fileName] stored on [coreId]. */
+    fun noCore(fileName: String, coreId: String, cores: List<CoreInfo>): NoCore = when {
+        cores.none { it.id == coreId } -> NoCore.CORE_GONE
+        extensionOf(fileName).isEmpty() -> NoCore.FILE
+        else -> NoCore.EXTENSION
+    }
+
+    /**
+     * Extensions to show for [core] on the Cores screen. The test core declares
+     * "*", but [candidates] only gives it [TEST_EXTENSION] files.
+     */
+    fun shownExtensions(core: CoreInfo): List<String> =
+        if (core.console == TEST_CONSOLE && ANY in core.extensions) {
+            (core.extensions - ANY + TEST_EXTENSION).distinct()
+        } else {
+            core.extensions
+        }
 }

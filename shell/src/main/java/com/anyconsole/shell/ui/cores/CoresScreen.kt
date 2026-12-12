@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.anyconsole.shell.CoreInfo
 import com.anyconsole.shell.R
 import com.anyconsole.shell.library.Consoles
+import com.anyconsole.shell.library.CoreMatch
 import com.anyconsole.shell.store.CoreStore
 import com.anyconsole.shell.store.StoreState
 import com.anyconsole.shell.ui.components.AcButton
@@ -126,7 +127,7 @@ private fun CoreCard(core: CoreInfo, onRemove: (String) -> Unit) {
         }
         Spacer(Modifier.height(14.dp))
         Text(
-            extensionsLabel(core.extensions),
+            extensionsLabel(CoreMatch.shownExtensions(core)),
             style = AcTheme.type.caption,
             color = c.textMuted,
             maxLines = 1,

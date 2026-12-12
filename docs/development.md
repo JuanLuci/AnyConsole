@@ -37,7 +37,9 @@ Install on a device (USB debugging on):
 .\gradlew.bat :shell:installPlayDebug :cores:testpattern:installDebug
 ```
 
-Open AnyConsole, tap "AnyConsole Test Pattern" and pick any file as the ROM.
+Open AnyConsole and add a file whose name ends in `.testpattern` (any content,
+even an empty file): the "AnyConsole Test Pattern" core opens it and draws a test
+pattern. It opens no other files.
 
 The emulator cores live in their own repository,
 [emucore-works/cores](https://github.com/emucore-works/cores), which builds them
