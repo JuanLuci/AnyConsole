@@ -10,7 +10,12 @@ on:
   push:
     branches: [main, "feat/**", "wip/**"]
     paths: ["runtime/**", "windows/**", ".github/workflows/rust.yml"]
+  pull_request:
+    paths: ["runtime/**", "windows/**", ".github/workflows/rust.yml"]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: rust-${{ github.ref }}

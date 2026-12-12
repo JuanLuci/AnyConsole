@@ -8,7 +8,21 @@ name: Android
 on:
   push:
     branches: [main, "feat/**"]
+  pull_request:
+    paths:
+      - "shell/**"
+      - "core-api/**"
+      - "cores/**"
+      - "libretro-host/**"
+      - "runtime/**"
+      - "gradle/**"
+      - "*.kts"
+      - "gradle.properties"
+      - ".github/workflows/android.yml"
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: android-${{ github.ref }}
