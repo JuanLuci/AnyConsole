@@ -45,8 +45,13 @@ class Importer private constructor(context: Context) {
     private val app = context.applicationContext
     private val library = GameLibrary.get(app)
     private val drivers = GpuDriverVault.get(app)
+    private val watched = WatchedFolders.get(app)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val queue = Mutex()
+
+    /** The watched folders were already scanned since the app started. */
+    @Volatile
+    private var rescanned = false
 
     sealed interface Event {
         data class Message(val text: String) : Event
@@ -71,6 +76,11 @@ class Importer private constructor(context: Context) {
     private class Batch(
         /** Files picked one by one: asks for the core when there is more than one. */
         val ask: Boolean,
+        /**
+         * Rescan of a watched folder, which nobody asked for: only plain game files,
+         * no archives, BIOS or GPU drivers, and only games new to the library.
+         */
+        val quiet: Boolean = false,
     ) {
         val added = ArrayList<Game>()
         val existing = HashSet<String>()
@@ -94,14 +104,57 @@ class Importer private constructor(context: Context) {
 
     fun importFolder(tree: Uri) {
         // The folder's permission covers the files inside it, also after a restart.
-        runCatching { app.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        val kept = runCatching { app.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) }.isSuccess
         scope.launch {
             queue.withLock {
+                // Watched from now on: games copied there later are found by [rescan].
+                if (kept) watched.add(tree.toString(), DocumentTree.name(app.contentResolver, tree) ?: fallbackName(tree))
                 Staging.clearLeftovers(File(app.filesDir, "games"))
                 emit(Event.Message(app.getString(R.string.toast_folder_scanning)))
                 val batch = Batch(ask = false)
                 runStep { addFolder(tree, CoreRegistry.query(app), batch) }
                 finish(batch, folder = true)
+            }
+        }
+    }
+
+    /** [rescan], at most once per app start. */
+    fun rescanOnStart() {
+        if (rescanned) return
+        rescanned = true
+        rescan(announceNothing = false)
+    }
+
+    /**
+     * Looks for new games in the watched folders ([WatchedFolders]). Says
+     * something only when it adds games, or, with [announceNothing] ("Scan now"),
+     * also when there was nothing new. A folder that is gone or lost its
+     * permission is skipped and marked.
+     */
+    fun rescan(announceNothing: Boolean) {
+        scope.launch {
+            queue.withLock {
+                val folders = watched.folders.value
+                if (folders.isEmpty()) return@withLock
+                val cores = CoreRegistry.query(app)
+                val batch = Batch(ask = false, quiet = true)
+                for (f in folders) {
+                    val tree = Uri.parse(f.uri)
+                    val readable = hasReadPermission(tree) && DocumentTree.name(app.contentResolver, tree) != null
+                    watched.setMissing(f.uri, !readable)
+                    if (!readable) continue
+                    try {
+                        addFolder(tree, cores, batch)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Rescan ${f.uri}", e)
+                    }
+                }
+                val new = batch.added.filter { it.id !in batch.existing }
+                when {
+                    new.isEmpty() -> if (announceNothing) emit(Event.Message(app.getString(R.string.folders_nothing_new)))
+                    new.size == 1 -> emit(Event.Message(app.getString(R.string.toast_added, new.single().title)))
+                    else -> emit(Event.Message(app.getString(R.string.toast_folder_added, new.size)))
+                }
             }
         }
     }
@@ -140,6 +193,11 @@ class Importer private constructor(context: Context) {
             val rest = ArrayList<FolderScan.Entry<Uri>>()
             for (f in files) {
                 when {
+                    // Archives and drivers fall out in [FolderScan.games]: no core opens their extension here.
+                    batch.quiet -> {
+                        val bios = Bios.isCandidate(f.name, f.size) && readBios(f.name, f.size) { resolver.openInputStream(f.ref) } != null
+                        if (!bios) rest += f
+                    }
                     isDriverZip(f.ref, f.name) -> addDriver(f.name, batch) { resolver.openInputStream(f.ref) }
                     Archives.isArchive(f.name) && !Bios.isNamed(f.name) && !keepsWhole(f.ref, f.name, cores) -> runStep { addArchive(f.ref, f.name, cores, batch) }
                     Bios.isCandidate(f.name, f.size) && installIfBios(f.name, f.size, batch) { resolver.openInputStream(f.ref) } -> Unit
@@ -152,7 +210,14 @@ class Importer private constructor(context: Context) {
                 knownConsole = { library.sniffConsole(it.ref, it.name) != null },
                 read = { library.readSheet(it) },
             )
-            for (g in games) addGame(g.main.ref, g.main.name, g.extras.map { it.ref }, cores, batch)
+            val keep = if (batch.quiet) {
+                FolderWatch.fresh(games.map { it.main.ref.toString() }, library.games.value.map { it.id }, watched.removed).toSet()
+            } else {
+                null
+            }
+            for (g in games) {
+                if (keep == null || g.main.ref.toString() in keep) addGame(g.main.ref, g.main.name, g.extras.map { it.ref }, cores, batch)
+            }
         }
     }
 
@@ -306,12 +371,7 @@ class Importer private constructor(context: Context) {
      * [open] is only called if the name and size leave it in doubt.
      */
     private fun installIfBios(name: String, size: Long, batch: Batch, open: () -> InputStream?): Boolean {
-        // Arcade BIOS romsets (naomi.zip...) exceed the 8 MB of the PS2 ones.
-        val limit = if (Archives.isArchive(name)) ARCHIVE_BIOS_MAX else Bios.PS2_SIZES.last + 1
-        val bytes = runCatching { open()?.use { readUpTo(it, limit) } }.getOrNull() ?: return false
-        val realSize = if (size >= 0) size else bytes.size.toLong()
-        if (bytes.size.toLong() != realSize) return false
-        val match = Bios.identify(name, realSize, bytes) ?: return false
+        val (match, bytes) = readBios(name, size, open) ?: return false
         // Kept stored: a core for the console installed later gets it automatically.
         val vault = BiosVault.get(app)
         runCatching { vault.keep(match, bytes) }.onFailure { Log.w(TAG, "Não guardou a BIOS ${match.path}", it) }
@@ -329,6 +389,17 @@ class Importer private constructor(context: Context) {
         return true
     }
 
+    /** The BIOS the file is, with its content; null if it isn't one. */
+    private fun readBios(name: String, size: Long, open: () -> InputStream?): Pair<Bios.Match, ByteArray>? {
+        // Arcade BIOS romsets (naomi.zip...) exceed the 8 MB of the PS2 ones.
+        val limit = if (Archives.isArchive(name)) ARCHIVE_BIOS_MAX else Bios.PS2_SIZES.last + 1
+        val bytes = runCatching { open()?.use { readUpTo(it, limit) } }.getOrNull() ?: return null
+        val realSize = if (size >= 0) size else bytes.size.toLong()
+        if (bytes.size.toLong() != realSize) return null
+        val match = Bios.identify(name, realSize, bytes) ?: return null
+        return match to bytes
+    }
+
     // ---- Games ----
 
     private suspend fun addGame(uri: Uri, name: String, extras: List<Uri>, cores: List<CoreInfo>, batch: Batch) {
@@ -342,6 +413,8 @@ class Importer private constructor(context: Context) {
                 if (library.games.value.any { it.id == uri.toString() }) batch.existing += uri.toString()
                 val game = withContext(Dispatchers.Main) { library.add(uri, name, candidates.first().console, candidates.first().id, extras) }
                 batch.added += game
+                // Added on purpose: a game the user had removed comes back for good.
+                if (!batch.quiet) watched.forgetRemoved(game.id)
             }
             else -> batch.choose += Event.Choose(uri, name, extras, candidates)
         }
@@ -386,6 +459,13 @@ class Importer private constructor(context: Context) {
         val ext = CoreMatch.extensionOf(name)
         return ext.isNotEmpty() && ext !in Archives.EXTENSIONS && cores.any { ext in it.extensions }
     }
+
+    private fun hasReadPermission(tree: Uri): Boolean =
+        app.contentResolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission }
+
+    /** "primary:Games/GBA" → "Games/GBA", for a folder whose name can't be read. */
+    private fun fallbackName(tree: Uri): String =
+        tree.lastPathSegment?.substringAfterLast(':')?.takeIf { it.isNotEmpty() } ?: tree.toString()
 
     private fun sizeOf(uri: Uri): Long = runCatching {
         app.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->

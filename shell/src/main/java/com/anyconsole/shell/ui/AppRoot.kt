@@ -54,6 +54,7 @@ import com.anyconsole.shell.library.CoreMatch
 import com.anyconsole.shell.library.Game
 import com.anyconsole.shell.library.GameLibrary
 import com.anyconsole.shell.library.Importer
+import com.anyconsole.shell.library.WatchedFolders
 import com.anyconsole.shell.settings.SettingsScreen
 import com.anyconsole.shell.ui.components.AcIcons
 import com.anyconsole.shell.ui.components.AcToast
@@ -143,6 +144,7 @@ fun AppRoot(launchGame: String? = null, onLaunched: () -> Unit = {}) {
 
     fun addGame(uri: Uri, fileName: String, extras: List<Uri>, core: CoreInfo) {
         val game = library.add(uri, fileName, core.console, core.id, extras)
+        WatchedFolders.get(context).forgetRemoved(game.id)
         selection = Selection("console:${game.console}", game.id).encode()
         destination = Destination.Library
         toast.show(strAdded.format(game.title))
@@ -166,6 +168,9 @@ fun AppRoot(launchGame: String? = null, onLaunched: () -> Unit = {}) {
             }
         }
     }
+    // Games copied into the watched folders since the last time; the Importer
+    // keeps it to once per app start. After the collector above, so its notice is seen.
+    LaunchedEffect(Unit) { importer.rescanOnStart() }
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         importer.importFiles(uris)
     }
@@ -342,6 +347,7 @@ fun AppRoot(launchGame: String? = null, onLaunched: () -> Unit = {}) {
             onRemove = {
                 detailsFor = null
                 library.remove(game)
+                WatchedFolders.get(context).noteRemoved(game.id)
                 toast.show(strRemoved.format(game.title))
             },
             onDismiss = { detailsFor = null },

@@ -71,6 +71,13 @@ object DocumentTree {
     /** The picked folder's document. */
     fun root(tree: Uri): Uri = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
 
+    /** The folder's name; null if it is gone or can no longer be read. */
+    fun name(resolver: ContentResolver, tree: Uri): String? = runCatching {
+        resolver.query(root(tree), arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) ?: "" else null
+        }
+    }.getOrNull()
+
     fun list(resolver: ContentResolver, tree: Uri, dir: Uri): List<FolderScan.Entry<Uri>> {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(dir))
         val cols = arrayOf(

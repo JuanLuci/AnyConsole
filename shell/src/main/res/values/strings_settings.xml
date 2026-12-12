@@ -58,6 +58,13 @@
     <string name="settings_library">Library</string>
     <string name="settings_auto_covers">Download covers</string>
     <string name="settings_auto_covers_hint">From thumbnails.libretro.com, by the game file name. Each game is tried once; Download cover in the game details tries again.</string>
+    <string name="folders_watched">Watched folders</string>
+    <string name="folders_hint">Every time the app opens, new games copied into these folders are added. A game you removed stays out. Archives, BIOS files and GPU drivers still need Add › Folder.</string>
+    <string name="folders_none">Folders you add with Add › Folder are checked here for new games every time the app opens.</string>
+    <string name="folders_missing">Can’t be read: the folder is gone or access to it was lost. Add it again with Add › Folder.</string>
+    <string name="folders_stop">Stop watching</string>
+    <string name="folders_scan_now">Scan now</string>
+    <string name="folders_nothing_new">No new games in the watched folders.</string>
     <string name="settings_autohide">Hide when a controller is used</string>
     <string name="settings_games_hint">Each game can change image, sound and core options. In the game menu, “This game only” does the same.</string>
     <string name="settings_games_empty">No games in the library yet.</string>
