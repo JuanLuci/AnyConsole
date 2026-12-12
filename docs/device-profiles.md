@@ -10,10 +10,14 @@ rules in `shell/src/main/assets/device_profiles.json`.
 Every device gets one tier: `LOW`, `MID`, `HIGH` or `TOP`.
 
 - A chip in the known list (`DeviceTiers`, by `Build.SOC_MODEL`) has its tier.
-  Below Android 12 there is no `SOC_MODEL`, so the board name stands in for it
-  (Qualcomm boards are named after the chip, `kona` is the SM8250).
-- Any other chip is judged by its RAM: under 3.5 GiB is `LOW`, under 9 GiB `MID`,
-  more `HIGH`. RAM alone never gives `TOP`.
+  Snapdragon and Dimensity part numbers also match with a suffix (`SM8550P`,
+  `SM8550-AB`), but not as another number (`SM85501`). Below Android 12 there is
+  no `SOC_MODEL`, so the board name stands in for it (Qualcomm boards are named
+  after the chip, `kona` is the SM8250).
+- Any other chip is judged by its RAM: under 3.5 GiB is `LOW`, anything else
+  `MID`. Only the chip list gives `HIGH` or `TOP`: cheap phones with plenty of
+  RAM and a weak GPU are common, and a strong phone missing from the list only
+  keeps the cores' defaults.
 - Under 3.5 GiB of RAM is `LOW` whatever the chip.
 
 ## The rules file
