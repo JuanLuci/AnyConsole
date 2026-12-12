@@ -48,6 +48,19 @@ jobs:
         working-directory: windows/shell
         run: cargo test
 
+      # Every screen as a PNG, in both languages, to look at in a review.
+      - name: Windows shell screens
+        working-directory: windows/shell
+        env:
+          ICED_TEST_BACKEND: tiny-skia
+        run: cargo test -- --ignored snapshots
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: windows/shell/target/snapshots
+          retention-days: 14
+
       # The core host and the headless harness, ready to run cores on a PC
       # that doesn't build anything itself.
       - name: Core host (release)
