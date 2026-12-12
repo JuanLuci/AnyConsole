@@ -27,6 +27,7 @@ use crate::core_options::{self, Choices, CoreOption};
 use crate::i18n::{Lang, Strings};
 use crate::input::{self, Repeat, button};
 use crate::library::{self, Added, Game, Library};
+use crate::pause;
 use crate::session::{self, Feed, Session};
 use crate::speed::{self, SPEEDS};
 use crate::states;
@@ -198,6 +199,8 @@ pub struct Running {
     pub core: String,
     /// The options the core declared, read when the menu's page opens.
     pub options: Vec<CoreOption>,
+    /// The corehost was told to pause (see [`pause::wanted`]).
+    pub paused_now: bool,
 }
 
 impl Running {
@@ -1264,6 +1267,7 @@ impl App {
             speed_now: 1.0,
             core: core.to_string(),
             options: Vec::new(),
+            paused_now: false,
         });
     }
 
@@ -1437,19 +1441,24 @@ impl App {
         if let Some(r) = &mut self.running
             && r.menu.is_none()
         {
-            // Online, the game can't stop: the other side would wait for it.
-            if r.online.is_none()
-                && let Some(s) = &mut r.session
-            {
-                let _ = s.pause();
-            }
             self.input.paused.store(true, Ordering::Relaxed);
             r.menu = Some(now);
             r.expanded = None;
             r.confirm_slot = None;
             r.notice = None;
             self.cursor = Some(Target::Menu(MenuItem::Continue));
+            self.apply_pause();
         }
+    }
+
+    /// Pauses or resumes the corehost when the menu or the online session changed.
+    fn apply_pause(&mut self) {
+        let Some(r) = &mut self.running else { return };
+        let Some(paused) = pause::change(r.paused_now, r.menu.is_some(), r.online_now()) else { return };
+        if let Some(s) = &mut r.session {
+            let _ = if paused { s.pause() } else { s.resume() };
+        }
+        r.paused_now = paused;
     }
 
     fn close_menu(&mut self) {
@@ -1459,9 +1468,7 @@ impl App {
             r.menu = None;
             r.expanded = None;
             self.input.paused.store(false, Ordering::Relaxed);
-            if let Some(s) = &mut r.session {
-                let _ = s.resume();
-            }
+            self.apply_pause();
         }
         self.cursor = None;
     }
@@ -1778,8 +1785,10 @@ impl App {
         if self.toast.is_some() && self.now >= self.toast_until {
             self.toast = None;
         }
-        // An online session that ended by itself gives the menu's speed back.
+        // An online session that ended by itself gives the menu's speed back,
+        // and pauses the game if the menu is open.
         self.apply_speed();
+        self.apply_pause();
         if let Some(r) = &self.running {
             if self.input.menu.swap(false, Ordering::Relaxed) && r.menu.is_none() {
                 self.open_menu();
@@ -2086,6 +2095,7 @@ pub mod testing {
             speed_now: 1.0,
             core: app.library.games[0].core.clone(),
             options: Vec::new(),
+            paused_now: false,
         });
         if menu {
             app.cursor = Some(Target::Menu(MenuItem::Continue));
@@ -2457,6 +2467,19 @@ mod tests {
         // Slow motion, picked with the mouse.
         let _ = app.update(Message::Click(Target::Speed(0)));
         assert_eq!(speed_now(&app), 0.5);
+    }
+
+    #[test]
+    fn the_menu_pauses_the_game_offline() {
+        let mut app = app("graphite", true);
+        running(&mut app, false);
+        let paused = |app: &App| app.running.as_ref().unwrap().paused_now;
+        press(&mut app, Code::Escape);
+        assert!(app.running.as_ref().unwrap().menu.is_some());
+        assert!(paused(&app));
+        press(&mut app, Code::Escape);
+        assert!(app.running.as_ref().unwrap().menu.is_none());
+        assert!(!paused(&app), "closing the menu resumes");
     }
 
     #[test]
