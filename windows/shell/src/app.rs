@@ -26,9 +26,11 @@ use crate::catalog::{self, Core};
 use crate::core_options::{self, Choices, CoreOption};
 use crate::i18n::{Lang, Strings};
 use crate::input::{self, Repeat, button};
+use crate::keymap::{self, Capture};
 use crate::library::{self, Added, Game, Library};
 use crate::pause;
 use crate::session::{self, Feed, Session};
+use crate::settings::Settings;
 use crate::speed::{self, SPEEDS};
 use crate::states;
 use crate::theme::{self, Colors, Palette, Slot};
@@ -39,9 +41,14 @@ pub enum Screen {
     Library,
     Cores,
     Theme,
+    /// Language and game keys (see `crate::settings`).
+    Settings,
 }
 
-pub const SCREENS: [Screen; 3] = [Screen::Library, Screen::Cores, Screen::Theme];
+pub const SCREENS: [Screen; 4] = [Screen::Library, Screen::Cores, Screen::Theme, Screen::Settings];
+
+/// The language choices in Options, in screen order: `None` follows Windows.
+pub const LANGUAGES: [Option<Lang>; 3] = [None, Some(Lang::En), Some(Lang::Pt)];
 
 /// Game menu items, in screen order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -138,6 +145,12 @@ pub enum Target {
     ThemeReset,
     Palette(String),
     NewPalette,
+    // Options
+    Language(Option<Lang>),
+    /// One of `keymap::BUTTONS`, by index: A or a click waits for its new key.
+    GameKey(usize),
+    /// Gives every game button its default key back.
+    KeysReset,
     // Palette editor
     EditorName,
     EditorSlot(Slot),
@@ -316,6 +329,12 @@ pub struct App {
     pub choices: Choices,
     /// Where they're saved (`None` in the tests: no disk).
     choices_file: Option<PathBuf>,
+    /// What Options keeps: the language picked and the game keys.
+    pub settings: Settings,
+    /// Where it's saved (`None` in the tests: no disk).
+    settings_file: Option<PathBuf>,
+    /// The game button (`keymap::BUTTONS` index) waiting for its new key.
+    pub waiting_key: Option<usize>,
 }
 
 #[derive(Clone)]
@@ -421,8 +440,10 @@ impl App {
         let input = Arc::new(input::Shared::default());
         let shared = input.clone();
         let _ = std::thread::Builder::new().name("controles".into()).spawn(move || input::run(shared));
+        let settings_file = paths::settings_file();
+        let settings = Settings::load(&settings_file);
         let mut app = App::with(
-            Lang::from_env().strings(),
+            Lang::from_env(settings.language).strings(),
             theme::Store::load(&paths::theme_file()),
             catalog::scan(&paths::core_dirs(), &paths::emulator_dirs()),
             paths::corehost(),
@@ -432,6 +453,8 @@ impl App {
         let file = paths::core_options_file();
         app.choices = Choices::load(&file);
         app.choices_file = Some(file);
+        app.settings = settings;
+        app.settings_file = Some(settings_file);
         (app, Task::none())
     }
 
@@ -469,6 +492,9 @@ impl App {
             search_from: None,
             choices: Choices::default(),
             choices_file: None,
+            settings: Settings::default(),
+            settings_file: None,
+            waiting_key: None,
         };
         app.refresh_covers();
         app.selected = app.library.featured().map(|g| g.path.clone());
@@ -581,6 +607,7 @@ impl App {
             self.screen_at = self.now;
         }
         self.editor = None;
+        self.waiting_key = None;
     }
 
     // ---- focus ----
@@ -682,6 +709,7 @@ impl App {
                 yours.extend(self.store.custom.iter().map(|p| Target::Palette(p.id.clone())));
                 vec![actions, theme::presets().into_iter().map(|p| Target::Palette(p.id)).collect(), yours]
             }
+            Screen::Settings => settings_grid(),
         }
     }
 
@@ -1002,6 +1030,23 @@ impl App {
             Target::NewPalette => {
                 let p = self.store.active.clone();
                 return self.open_editor(String::new(), p, kb);
+            }
+            Target::Language(choice) => {
+                self.settings.language = choice;
+                self.t = Lang::chosen(choice).strings();
+                self.save_settings();
+            }
+            Target::GameKey(i) => {
+                if i < keymap::BUTTONS.len() {
+                    self.waiting_key = Some(i);
+                }
+            }
+            Target::KeysReset => {
+                self.waiting_key = None;
+                if self.settings.keys.reset() {
+                    self.save_settings();
+                }
+                self.show(self.t.keys_reset_done);
             }
             Target::EditorSlot(s) => return self.edit(|e| e.select(s)),
             Target::EditorName | Target::Hex => return iced::widget::operation::focus(text_input_id(&t)),
@@ -1428,6 +1473,28 @@ impl App {
         }
     }
 
+    fn save_settings(&mut self) {
+        if let Some(file) = &self.settings_file
+            && let Err(e) = self.settings.save(file)
+        {
+            self.show((self.t.settings_save_failed)(&e.to_string()));
+        }
+    }
+
+    /// A key pressed while Options waits for a game button's new key.
+    fn capture_key(&mut self, i: usize, name: Option<&str>, alt: bool) {
+        match name.map_or(Capture::Ignore, |n| keymap::capture(n, alt)) {
+            Capture::Cancel => self.waiting_key = None,
+            Capture::Reserved => self.show(self.t.key_reserved),
+            Capture::Ignore => {}
+            Capture::Key(key) => {
+                self.waiting_key = None;
+                self.settings.keys.assign(i, key);
+                self.save_settings();
+            }
+        }
+    }
+
     fn save_choices(&mut self) {
         if let Some(file) = &self.choices_file
             && let Err(e) = self.choices.save(file)
@@ -1689,6 +1756,8 @@ impl App {
                     if self.running.as_ref().is_none_or(|r| r.menu.is_none()) && self.dialog.is_none() {
                         self.cursor = None;
                     }
+                    // A click anywhere stops waiting for a key (a click on a button waits for that one).
+                    self.waiting_key = None;
                     self.activate(t, false)
                 } else {
                     Task::none()
@@ -1805,6 +1874,13 @@ impl App {
         if pressed == 0 {
             return Task::none();
         }
+        // Waiting for a key: it comes from the keyboard, the controller can only cancel.
+        if self.waiting_key.is_some() {
+            if pressed & button("B") != 0 {
+                self.waiting_key = None;
+            }
+            return Task::none();
+        }
         let has = |b: &str| pressed & button(b) != 0;
         let mut tasks = Vec::new();
         for (name, dx, dy) in [("UP", 0, -1), ("DOWN", 0, 1), ("LEFT", -1, 0), ("RIGHT", 1, 0)] {
@@ -1837,6 +1913,12 @@ impl App {
                 if code == Code::F11 || (code == Code::Enter && modifiers.alt()) {
                     return if repeat { Task::none() } else { self.toggle_fullscreen() };
                 }
+                if let Some(i) = self.waiting_key {
+                    if !repeat {
+                        self.capture_key(i, input::key_name(&physical_key), modifiers.alt());
+                    }
+                    return Task::none();
+                }
                 if let Some(r) = &self.running
                     && r.menu.is_none()
                 {
@@ -1844,7 +1926,7 @@ impl App {
                         self.open_menu();
                     } else if code == Code::Space {
                         self.set_fast(true);
-                    } else if let Some(b) = input::key_button(&physical_key) {
+                    } else if let Some(b) = input::key_button(&self.settings.keys, &physical_key) {
                         self.input.keyboard.fetch_or(b, Ordering::Relaxed);
                     }
                     return Task::none();
@@ -1880,7 +1962,7 @@ impl App {
                 };
             }
             Event::Keyboard(keyboard::Event::KeyReleased { physical_key, .. }) => {
-                if let Some(b) = input::key_button(&physical_key) {
+                if let Some(b) = input::key_button(&self.settings.keys, &physical_key) {
                     self.input.keyboard.fetch_and(!b, Ordering::Relaxed);
                 }
                 if physical_key == Physical::Code(Code::Space) {
@@ -1950,6 +2032,16 @@ fn options_scroll(t: &Target, n: usize) -> f32 {
         Target::CoreOption(_) => 1.0,
         _ => 0.0,
     }
+}
+
+/// Options, top to bottom: the languages, "Restore defaults", then the game buttons in
+/// two columns, as the screen shows them (`BUTTONS` split in half, left then right).
+fn settings_grid() -> Vec<Vec<Target>> {
+    let n = keymap::BUTTONS.len();
+    let half = n.div_ceil(2);
+    let mut g = vec![LANGUAGES.iter().map(|&l| Target::Language(l)).collect(), vec![Target::KeysReset]];
+    g.extend((0..half).map(|r| [r, r + half].into_iter().filter(|&i| i < n).map(Target::GameKey).collect()));
+    g
 }
 
 /// The core options page, top to bottom: "Restore defaults", then one row per option.
@@ -2611,6 +2703,131 @@ mod tests {
             [("nestopia_blargg_ntsc_filter".to_string(), "composite".to_string()), ("nestopia_region".into(), "PAL".into())]
         );
         assert_eq!(app.start_options("mgba_libretro"), []);
+    }
+
+    fn key_index(b: &str) -> usize {
+        keymap::BUTTONS.iter().position(|x| *x == b).unwrap()
+    }
+
+    fn settings_app() -> App {
+        let mut app = app("graphite", true);
+        let _ = app.activate(Target::Rail(Screen::Settings), true);
+        app
+    }
+
+    #[test]
+    fn options_sits_after_theme_and_takes_the_focus() {
+        let mut app = app("graphite", true);
+        app.cursor = Some(Target::Rail(Screen::Theme));
+        press(&mut app, Code::ArrowDown);
+        assert_eq!(app.cursor, Some(Target::Rail(Screen::Settings)));
+        press(&mut app, Code::Enter);
+        assert_eq!(app.screen, Screen::Settings);
+        press(&mut app, Code::ArrowRight);
+        assert_eq!(app.cursor, Some(Target::Language(None)), "in on the first choice");
+        press(&mut app, Code::ArrowRight);
+        assert_eq!(app.cursor, Some(Target::Language(Some(Lang::En))));
+        press(&mut app, Code::ArrowDown);
+        assert_eq!(app.cursor, Some(Target::KeysReset));
+        press(&mut app, Code::ArrowDown);
+        assert_eq!(app.cursor, Some(Target::GameKey(0)));
+        press(&mut app, Code::ArrowRight);
+        assert_eq!(app.cursor, Some(Target::GameKey(7)), "the second column");
+        for _ in 0..10 {
+            press(&mut app, Code::ArrowDown);
+        }
+        assert_eq!(app.cursor, Some(Target::GameKey(13)), "down to the last button, and no further");
+        press(&mut app, Code::ArrowLeft);
+        assert_eq!(app.cursor, Some(Target::GameKey(6)));
+        press(&mut app, Code::ArrowLeft);
+        assert_eq!(app.cursor, Some(Target::Rail(Screen::Settings)), "from the first column to the rail");
+        // Q and W go round the four screens.
+        press(&mut app, Code::KeyW);
+        assert_eq!(app.screen, Screen::Library);
+        press(&mut app, Code::KeyQ);
+        assert_eq!(app.screen, Screen::Settings);
+        // Every button is in the grid once.
+        let keys: Vec<Target> = app.grid().into_iter().flatten().filter(|t| matches!(t, Target::GameKey(_))).collect();
+        assert_eq!(keys.len(), keymap::BUTTONS.len());
+    }
+
+    #[test]
+    fn options_remaps_a_game_key_and_the_game_gets_it() {
+        let mut app = settings_app();
+        let b = key_index("B");
+        let _ = app.set_cursor(Target::GameKey(b));
+        press(&mut app, Code::Enter);
+        assert_eq!(app.waiting_key, Some(b));
+        // A's key: the two swap. Z is the new key, not "confirm".
+        press(&mut app, Code::KeyZ);
+        assert_eq!(app.waiting_key, None);
+        assert_eq!(app.cursor, Some(Target::GameKey(b)));
+        assert_eq!(app.settings.keys.button("KeyZ"), Some("B"));
+        assert_eq!(app.settings.keys.button("KeyX"), Some("A"));
+        // A free key; Z still confirms in the app (the app's keys don't change).
+        press(&mut app, Code::KeyZ);
+        assert_eq!(app.waiting_key, Some(b));
+        press(&mut app, Code::KeyK);
+        assert_eq!(app.settings.keys.button("KeyK"), Some("B"));
+        assert_eq!(app.settings.keys.button("KeyZ"), None);
+        // In game, the new key plays the button and the old one plays nothing.
+        running(&mut app, false);
+        press(&mut app, Code::KeyK);
+        assert_eq!(app.input.keyboard.load(Ordering::Relaxed), button("B"));
+        release(&mut app, Code::KeyK);
+        assert_eq!(app.input.keyboard.load(Ordering::Relaxed), 0);
+        press(&mut app, Code::KeyZ);
+        assert_eq!(app.input.keyboard.load(Ordering::Relaxed), 0, "Z plays nothing now");
+        press(&mut app, Code::KeyX);
+        assert_eq!(app.input.keyboard.load(Ordering::Relaxed), button("A"));
+    }
+
+    #[test]
+    fn reserved_keys_and_cancelling_while_waiting() {
+        let mut app = settings_app();
+        let _ = app.set_cursor(Target::GameKey(0));
+        press(&mut app, Code::Enter);
+        press(&mut app, Code::Space);
+        assert_eq!(app.waiting_key, Some(0), "Space stays with the app: still waiting");
+        assert_eq!(app.toast.as_deref(), Some(app.t.key_reserved));
+        key(&mut app, Code::Enter, keyboard::Modifiers::ALT, event::Status::Ignored);
+        assert!(app.fullscreen, "Alt+Enter is still full screen");
+        assert_eq!(app.waiting_key, Some(0));
+        press(&mut app, Code::CapsLock);
+        assert_eq!(app.waiting_key, Some(0), "a key no button takes is ignored");
+        press(&mut app, Code::Escape);
+        assert_eq!(app.waiting_key, None, "Esc cancels");
+        assert_eq!(app.screen, Screen::Settings);
+        assert_eq!(app.settings.keys, keymap::Keymap::default(), "nothing changed");
+        // The controller's B cancels too, and so does a click elsewhere.
+        press(&mut app, Code::Enter);
+        let _ = app.pad(button("B"));
+        assert_eq!(app.waiting_key, None);
+        assert_eq!(app.cursor, Some(Target::GameKey(0)));
+        let _ = app.update(Message::Click(Target::GameKey(3)));
+        assert_eq!(app.waiting_key, Some(3));
+        let _ = app.update(Message::Click(Target::Language(None)));
+        assert_eq!(app.waiting_key, None);
+        // Leaving the screen stops waiting.
+        let _ = app.update(Message::Click(Target::GameKey(3)));
+        let _ = app.update(Message::Click(Target::Rail(Screen::Library)));
+        assert_eq!(app.waiting_key, None);
+    }
+
+    #[test]
+    fn options_restores_the_keys_and_switches_the_language() {
+        let mut app = settings_app();
+        app.settings.keys.assign(key_index("UP"), "KeyI");
+        let _ = app.update(Message::Click(Target::KeysReset));
+        assert_eq!(app.settings.keys, keymap::Keymap::default());
+        assert_eq!(app.toast.as_deref(), Some(app.t.keys_reset_done));
+        // The language changes right away.
+        let _ = app.update(Message::Click(Target::Language(Some(Lang::En))));
+        assert_eq!(app.settings.language, Some(Lang::En));
+        assert_eq!(app.rows()[0].name, "Recently played");
+        let _ = app.update(Message::Click(Target::Language(Some(Lang::Pt))));
+        assert_eq!(app.settings.language, Some(Lang::Pt));
+        assert_eq!(app.rows()[0].name, "Jogados recentemente");
     }
 
     #[test]

@@ -92,7 +92,7 @@ shows them only as the technical detail under a general sentence.
 
 The Windows app (`windows/shell`, `anyconsole.exe`) is Rust +
 [iced](https://github.com/iced-rs/iced) and follows the Android design:
-- a rail with Games, Cores and Theme;
+- a rail with Games, Cores, Theme and Options;
 - the selected game on top, one row per console below.
 
 How it runs games:
@@ -129,6 +129,22 @@ Other screens:
   core or remove the game.
 - **Theme:** build your own palettes, with the same contrast check and the same
   `theme.json` format as on Android.
+- **Options:** the language (same as Windows, English or Portuguese) and the
+  game keys, which can be changed. Pick a button, then press its new key; a key
+  another button already uses swaps with it. Esc cancels, and Esc, F11,
+  Alt+Enter and Space stay with the app. "Restore defaults" brings back the keys
+  below. The keys only apply in the game: the keys in the table above, which
+  move around the app, never change.
+
+Game keys by default (player 1, by the key's physical position):
+
+| Key | Button |
+|---|---|
+| Arrows | D-pad |
+| Z / X / A / S | A / B / X / Y |
+| Q / W | L1 / R1 |
+| 1 / 3 | L2 / R2 |
+| Enter / Backspace | Start / Select |
 
 Adding games:
 - the Add button;
@@ -138,6 +154,8 @@ Adding games:
 Files and folders:
 - The library lives in `%APPDATA%\AnyConsole\library.json`.
 - The core options you picked live in `%APPDATA%\AnyConsole\core_options.json`.
+- The language and the game keys live in `%APPDATA%\AnyConsole\settings.json`.
+  A missing or broken file means the defaults.
 - Core DLLs go in a `cores` folder next to `anyconsole.exe`, or in
   `%APPDATA%\AnyConsole\cores`.
 
@@ -177,8 +195,9 @@ Just the app:
 cargo build --release -j 2 --manifest-path windows\shell\Cargo.toml
 ```
 
-The app shows English or Portuguese, following the language Windows shows;
-`--lang en` or `--lang pt` on the command line overrides it.
+The app shows English or Portuguese: the one picked in Options, or else the
+language Windows shows; `--lang en` or `--lang pt` on the command line overrides
+both.
 
 Screens can be checked without opening a window:
 - `cargo test --manifest-path windows\shell\Cargo.toml -- --ignored snapshots`
