@@ -7,7 +7,8 @@
 //!
 //! ICore layout (Android's): A at the bottom, B on the right, X on the left,
 //! Y on top, same as the Xbox controller. Keyboard (by the key's physical
-//! position, works with any layout):
+//! position, works with any layout), until the user changes it in Options
+//! (see `crate::keymap`):
 //!
 //! | Key | Button |
 //! |---|---|
@@ -16,7 +17,7 @@
 //! | Q / W | L1 / R1 |
 //! | 1 / 3 | L2 / R2 |
 //! | Enter / Backspace | Start / Select |
-//! | Esc | game menu |
+//! | Esc | game menu (always) |
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -26,27 +27,119 @@ use anyconsole_ipc::{Channel, PadState, now_ns};
 use anyconsole_winhost::buttons::bit;
 use iced::keyboard::key::{Code, Physical};
 
-/// ICore button for a physical key.
-pub fn key_button(key: &Physical) -> Option<u32> {
+use crate::keymap::Keymap;
+
+/// The window's keys by their `keymap` name: every key a button can take
+/// (`keymap::KEYS`), plus the ones Options needs to tell apart (the reserved keys
+/// and the keypad's Enter).
+const CODES: &[(Code, &str)] = &[
+    (Code::KeyA, "KeyA"),
+    (Code::KeyB, "KeyB"),
+    (Code::KeyC, "KeyC"),
+    (Code::KeyD, "KeyD"),
+    (Code::KeyE, "KeyE"),
+    (Code::KeyF, "KeyF"),
+    (Code::KeyG, "KeyG"),
+    (Code::KeyH, "KeyH"),
+    (Code::KeyI, "KeyI"),
+    (Code::KeyJ, "KeyJ"),
+    (Code::KeyK, "KeyK"),
+    (Code::KeyL, "KeyL"),
+    (Code::KeyM, "KeyM"),
+    (Code::KeyN, "KeyN"),
+    (Code::KeyO, "KeyO"),
+    (Code::KeyP, "KeyP"),
+    (Code::KeyQ, "KeyQ"),
+    (Code::KeyR, "KeyR"),
+    (Code::KeyS, "KeyS"),
+    (Code::KeyT, "KeyT"),
+    (Code::KeyU, "KeyU"),
+    (Code::KeyV, "KeyV"),
+    (Code::KeyW, "KeyW"),
+    (Code::KeyX, "KeyX"),
+    (Code::KeyY, "KeyY"),
+    (Code::KeyZ, "KeyZ"),
+    (Code::Digit0, "Digit0"),
+    (Code::Digit1, "Digit1"),
+    (Code::Digit2, "Digit2"),
+    (Code::Digit3, "Digit3"),
+    (Code::Digit4, "Digit4"),
+    (Code::Digit5, "Digit5"),
+    (Code::Digit6, "Digit6"),
+    (Code::Digit7, "Digit7"),
+    (Code::Digit8, "Digit8"),
+    (Code::Digit9, "Digit9"),
+    (Code::ArrowUp, "ArrowUp"),
+    (Code::ArrowDown, "ArrowDown"),
+    (Code::ArrowLeft, "ArrowLeft"),
+    (Code::ArrowRight, "ArrowRight"),
+    (Code::Enter, "Enter"),
+    (Code::NumpadEnter, "NumpadEnter"),
+    (Code::Backspace, "Backspace"),
+    (Code::Tab, "Tab"),
+    (Code::ShiftLeft, "ShiftLeft"),
+    (Code::ShiftRight, "ShiftRight"),
+    (Code::ControlLeft, "ControlLeft"),
+    (Code::ControlRight, "ControlRight"),
+    (Code::Backquote, "Backquote"),
+    (Code::Minus, "Minus"),
+    (Code::Equal, "Equal"),
+    (Code::BracketLeft, "BracketLeft"),
+    (Code::BracketRight, "BracketRight"),
+    (Code::Backslash, "Backslash"),
+    (Code::Semicolon, "Semicolon"),
+    (Code::Quote, "Quote"),
+    (Code::Comma, "Comma"),
+    (Code::Period, "Period"),
+    (Code::Slash, "Slash"),
+    (Code::IntlBackslash, "IntlBackslash"),
+    (Code::IntlRo, "IntlRo"),
+    (Code::Insert, "Insert"),
+    (Code::Delete, "Delete"),
+    (Code::Home, "Home"),
+    (Code::End, "End"),
+    (Code::PageUp, "PageUp"),
+    (Code::PageDown, "PageDown"),
+    (Code::Numpad0, "Numpad0"),
+    (Code::Numpad1, "Numpad1"),
+    (Code::Numpad2, "Numpad2"),
+    (Code::Numpad3, "Numpad3"),
+    (Code::Numpad4, "Numpad4"),
+    (Code::Numpad5, "Numpad5"),
+    (Code::Numpad6, "Numpad6"),
+    (Code::Numpad7, "Numpad7"),
+    (Code::Numpad8, "Numpad8"),
+    (Code::Numpad9, "Numpad9"),
+    (Code::NumpadAdd, "NumpadAdd"),
+    (Code::NumpadSubtract, "NumpadSubtract"),
+    (Code::NumpadMultiply, "NumpadMultiply"),
+    (Code::NumpadDivide, "NumpadDivide"),
+    (Code::NumpadDecimal, "NumpadDecimal"),
+    (Code::F1, "F1"),
+    (Code::F2, "F2"),
+    (Code::F3, "F3"),
+    (Code::F4, "F4"),
+    (Code::F5, "F5"),
+    (Code::F6, "F6"),
+    (Code::F7, "F7"),
+    (Code::F8, "F8"),
+    (Code::F9, "F9"),
+    (Code::F10, "F10"),
+    (Code::F11, "F11"),
+    (Code::F12, "F12"),
+    (Code::Escape, "Escape"),
+    (Code::Space, "Space"),
+];
+
+/// The `keymap` name of a physical key. `None`: a key Options doesn't know.
+pub fn key_name(key: &Physical) -> Option<&'static str> {
     let Physical::Code(code) = key else { return None };
-    let name = match code {
-        Code::ArrowUp => "UP",
-        Code::ArrowDown => "DOWN",
-        Code::ArrowLeft => "LEFT",
-        Code::ArrowRight => "RIGHT",
-        Code::KeyZ => "A",
-        Code::KeyX => "B",
-        Code::KeyA => "X",
-        Code::KeyS => "Y",
-        Code::KeyQ => "L",
-        Code::KeyW => "R",
-        Code::Digit1 => "L2",
-        Code::Digit3 => "R2",
-        Code::Enter | Code::NumpadEnter => "START",
-        Code::Backspace => "SELECT",
-        _ => return None,
-    };
-    bit(name)
+    CODES.iter().find(|(c, _)| c == code).map(|(_, n)| *n)
+}
+
+/// ICore button for a physical key, with the user's keys.
+pub fn key_button(keys: &Keymap, key: &Physical) -> Option<u32> {
+    key_name(key).and_then(|n| keys.button(n)).and_then(bit)
 }
 
 pub fn button(name: &str) -> u32 {
@@ -227,14 +320,39 @@ mod tests {
 
     #[test]
     fn keys_and_pad_map_to_icore() {
-        assert_eq!(key_button(&Physical::Code(Code::KeyZ)), bit("A"));
-        assert_eq!(key_button(&Physical::Code(Code::Enter)), bit("START"));
-        assert_eq!(key_button(&Physical::Code(Code::KeyM)), None);
+        let keys = Keymap::default();
+        assert_eq!(key_button(&keys, &Physical::Code(Code::KeyZ)), bit("A"));
+        assert_eq!(key_button(&keys, &Physical::Code(Code::Enter)), bit("START"));
+        assert_eq!(key_button(&keys, &Physical::Code(Code::NumpadEnter)), bit("START"));
+        assert_eq!(key_button(&keys, &Physical::Code(Code::KeyM)), None);
 
         let g = XInputGamepad { buttons: 0x1000 | 0x0008, right_trigger: 200, thumb_ly: 20_000, ..Default::default() };
         let want = ["A", "RIGHT", "R2", "UP"].iter().fold(0, |m, n| m | button(n));
         assert_eq!(pad_mask(&g), want);
         assert_eq!(pad_mask(&XInputGamepad { thumb_lx: -5000, left_trigger: 10, ..Default::default() }), 0);
+    }
+
+    #[test]
+    fn the_users_keys_reach_the_game() {
+        let mut keys = Keymap::default();
+        let b = crate::keymap::BUTTONS.iter().position(|b| *b == "B").unwrap();
+        keys.assign(b, "KeyZ");
+        assert_eq!(key_button(&keys, &Physical::Code(Code::KeyZ)), bit("B"));
+        assert_eq!(key_button(&keys, &Physical::Code(Code::KeyX)), bit("A"), "swapped");
+    }
+
+    #[test]
+    fn every_key_a_button_takes_has_a_code() {
+        for k in crate::keymap::KEYS {
+            assert_eq!(CODES.iter().filter(|(_, n)| n == k).count(), 1, "{k}");
+        }
+        for (_, n) in CODES {
+            assert!(
+                crate::keymap::KEYS.contains(n) || crate::keymap::RESERVED.contains(n) || *n == "NumpadEnter",
+                "{n}: a name Options doesn't know"
+            );
+        }
+        assert_eq!(key_name(&Physical::Code(Code::CapsLock)), None);
     }
 
     #[test]

@@ -22,6 +22,11 @@ pub fn core_options_file() -> PathBuf {
     data_dir().join("core_options.json")
 }
 
+/// What the Options screen keeps: the language and the game keys (see `settings::Settings`).
+pub fn settings_file() -> PathBuf {
+    data_dir().join("settings.json")
+}
+
 pub fn save_dir() -> PathBuf {
     data_dir().join("saves")
 }

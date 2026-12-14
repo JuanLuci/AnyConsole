@@ -11,6 +11,8 @@ use anyconsole_winhost::netlink;
 use anyconsole_winhost::online::{self, State};
 use anyconsole_winhost::protocol::{self, ErrorCode};
 
+use crate::keymap::{self, Side};
+
 /// The interface language.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lang {
@@ -27,9 +29,14 @@ impl Lang {
     }
 
     /// `--lang en` / `--lang pt` (or `--lang=pt`) on the command line wins;
-    /// otherwise the language Windows shows.
-    pub fn from_env() -> Lang {
-        Lang::pick(std::env::args().skip(1), system)
+    /// otherwise the one picked in Options (`saved`), or else the language Windows shows.
+    pub fn from_env(saved: Option<Lang>) -> Lang {
+        Lang::pick(std::env::args().skip(1), || Lang::chosen(saved))
+    }
+
+    /// The language picked in Options; `None` is the language Windows shows.
+    pub fn chosen(choice: Option<Lang>) -> Lang {
+        choice.unwrap_or_else(system)
     }
 
     /// The flag in `args`, or else `system()`.
@@ -55,6 +62,14 @@ impl Lang {
             "pt" => Some(Lang::Pt),
             "en" => Some(Lang::En),
             _ => None,
+        }
+    }
+
+    /// The tag [`Lang::parse`] reads back ("en", "pt").
+    pub fn tag(self) -> &'static str {
+        match self {
+            Lang::En => "en",
+            Lang::Pt => "pt",
         }
     }
 
@@ -115,6 +130,7 @@ pub struct Strings {
     pub nav_games: &'static str,
     pub nav_cores: &'static str,
     pub nav_theme: &'static str,
+    pub nav_settings: &'static str,
     pub nav_add: &'static str,
     pub nav_folder: &'static str,
 
@@ -197,6 +213,34 @@ pub struct Strings {
     pub delete_palette_title: fn(&str) -> String,
     pub delete_palette_body: &'static str,
     pub cancel: &'static str,
+
+    // ---- options ----
+    pub settings_title: &'static str,
+    pub settings_subtitle: &'static str,
+    pub settings_language: &'static str,
+    /// Follow the language Windows shows.
+    pub language_system: &'static str,
+    /// Each language in its own words (the same in every language).
+    pub language_en: &'static str,
+    pub language_pt: &'static str,
+    pub keys_title: &'static str,
+    pub keys_hint: &'static str,
+    /// The game keys don't touch the app's; the reserved ones.
+    pub keys_note: &'static str,
+    /// In place of the key while waiting for the new one.
+    pub key_press: &'static str,
+    pub keys_reset: &'static str,
+    pub keys_reset_done: &'static str,
+    pub key_reserved: &'static str,
+    /// The game buttons with a name in words (the others are letters).
+    pub button_up: &'static str,
+    pub button_down: &'static str,
+    pub button_left: &'static str,
+    pub button_right: &'static str,
+    /// A key that comes in pairs (Shift, Ctrl), on the left or on the right.
+    pub key_left: fn(&str) -> String,
+    pub key_right: fn(&str) -> String,
+    pub settings_save_failed: fn(&str) -> String,
 
     // ---- palette editor ----
     /// Overlines, already in capitals.
@@ -409,6 +453,37 @@ pub fn shorten(text: &str, max: usize) -> String {
 }
 
 impl Strings {
+    /// A game button (`ICore` name) as Options shows it.
+    pub fn button_name(&self, button: &str) -> &'static str {
+        match button {
+            "UP" => self.button_up,
+            "DOWN" => self.button_down,
+            "LEFT" => self.button_left,
+            "RIGHT" => self.button_right,
+            "L" => "L1",
+            "R" => "R1",
+            "L2" => "L2",
+            "R2" => "R2",
+            "START" => "Start",
+            "SELECT" => "Select",
+            "A" => "A",
+            "B" => "B",
+            "X" => "X",
+            "Y" => "Y",
+            _ => "?",
+        }
+    }
+
+    /// A key (`keymap` name) as Options shows it.
+    pub fn key_name(&self, key: &str) -> String {
+        let (text, side) = keymap::label(key);
+        match side {
+            Side::None => text,
+            Side::Left => (self.key_left)(&text),
+            Side::Right => (self.key_right)(&text),
+        }
+    }
+
     /// An `err <code>` reply from the corehost. The detail only shows for the general error:
     /// the others say all the user needs.
     pub fn core_error(&self, e: &protocol::Error) -> String {
@@ -500,6 +575,7 @@ pub static EN: Strings = Strings {
     nav_games: "Games",
     nav_cores: "Cores",
     nav_theme: "Theme",
+    nav_settings: "Options",
     nav_add: "Add",
     nav_folder: "Folder",
 
@@ -581,6 +657,27 @@ pub static EN: Strings = Strings {
     delete_palette_title: |name| format!("Delete {name}?"),
     delete_palette_body: "This can't be undone. If it's in use, AnyConsole goes back to Graphite.",
     cancel: "Cancel",
+
+    settings_title: "Options",
+    settings_subtitle: "The app's language and the keys the game uses.",
+    settings_language: "Language",
+    language_system: "Same as Windows",
+    language_en: "English",
+    language_pt: "Português",
+    keys_title: "Game keys",
+    keys_hint: "Pick a button, then press the new key for it. A key already in use swaps places. Esc cancels.",
+    keys_note: "They only apply in the game: the keys that move around the app don't change. Esc, F11, Alt+Enter and Space stay with the app.",
+    key_press: "Press a key…",
+    keys_reset: "Restore defaults",
+    keys_reset_done: "Default keys restored",
+    key_reserved: "That key belongs to the app: pick another",
+    button_up: "Up",
+    button_down: "Down",
+    button_left: "Left",
+    button_right: "Right",
+    key_left: |k| format!("Left {k}"),
+    key_right: |k| format!("Right {k}"),
+    settings_save_failed: |e| format!("Couldn't save the options: {e}"),
 
     editor_new_title: "NEW PALETTE",
     editor_edit_title: "EDIT PALETTE",
@@ -737,6 +834,7 @@ pub static PT: Strings = Strings {
     nav_games: "Jogos",
     nav_cores: "Cores",
     nav_theme: "Tema",
+    nav_settings: "Opções",
     nav_add: "Adicionar",
     nav_folder: "Pasta",
 
@@ -815,6 +913,27 @@ pub static PT: Strings = Strings {
     delete_palette_title: |name| format!("Excluir {name}?"),
     delete_palette_body: "Não dá pra desfazer. Se ela estiver em uso, o AnyConsole volta pra Grafite.",
     cancel: "Cancelar",
+
+    settings_title: "Opções",
+    settings_subtitle: "O idioma do app e as teclas que o jogo usa.",
+    settings_language: "Idioma",
+    language_system: "Igual ao Windows",
+    language_en: "English",
+    language_pt: "Português",
+    keys_title: "Teclas do jogo",
+    keys_hint: "Escolha um botão e aperte a nova tecla pra ele. Uma tecla já em uso troca de lugar. Esc cancela.",
+    keys_note: "Elas só valem no jogo: as teclas que navegam no app não mudam. Esc, F11, Alt+Enter e Espaço ficam com o app.",
+    key_press: "Aperte uma tecla…",
+    keys_reset: "Restaurar padrão",
+    keys_reset_done: "Teclas padrão restauradas",
+    key_reserved: "Essa tecla é do app: escolha outra",
+    button_up: "Cima",
+    button_down: "Baixo",
+    button_left: "Esquerda",
+    button_right: "Direita",
+    key_left: |k| format!("{k} esquerdo"),
+    key_right: |k| format!("{k} direito"),
+    settings_save_failed: |e| format!("Não consegui salvar as opções: {e}"),
 
     editor_new_title: "NOVA PALETA",
     editor_edit_title: "EDITAR PALETA",
@@ -979,6 +1098,28 @@ mod tests {
         assert_eq!(Lang::pick(args(&["--lang", "fr"]), || Lang::Pt), Lang::Pt, "unknown: the system's");
         assert_eq!(Lang::pick(args(&["--lang"]), || Lang::En), Lang::En);
         assert_eq!(Lang::pick(args(&[]), || Lang::Pt), Lang::Pt);
+        // The language picked in Options stands in for the system's; the flag still wins.
+        assert_eq!(Lang::pick(args(&[]), || Lang::chosen(Some(Lang::En))), Lang::En);
+        assert_eq!(Lang::pick(args(&["--lang", "pt"]), || Lang::chosen(Some(Lang::En))), Lang::Pt);
+        assert_eq!(Lang::parse(Lang::En.tag()), Some(Lang::En));
+        assert_eq!(Lang::parse(Lang::Pt.tag()), Some(Lang::Pt));
+    }
+
+    #[test]
+    fn button_and_key_names() {
+        assert_eq!(EN.button_name("UP"), "Up");
+        assert_eq!(PT.button_name("LEFT"), "Esquerda");
+        assert_eq!(PT.button_name("L"), "L1");
+        assert_eq!(EN.button_name("START"), "Start");
+        for b in keymap::BUTTONS {
+            assert_ne!(EN.button_name(b), "?", "{b}");
+            assert_ne!(PT.button_name(b), "?", "{b}");
+        }
+        assert_eq!(EN.key_name("KeyZ"), "Z");
+        assert_eq!(PT.key_name("ArrowUp"), "↑");
+        assert_eq!(EN.key_name("ShiftLeft"), "Left Shift");
+        assert_eq!(PT.key_name("ShiftLeft"), "Shift esquerdo");
+        assert_eq!(PT.key_name("ControlRight"), "Ctrl direito");
     }
 
     #[test]
