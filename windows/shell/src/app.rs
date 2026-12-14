@@ -208,6 +208,15 @@ impl Running {
     pub fn online_now(&self) -> bool {
         speed::online(self.online.is_some(), self.online.as_ref().is_some_and(|o| o.status().ended))
     }
+
+    /// The core's options changed: when online, the other device gets the whole list again and
+    /// both compare again. Read back from the core, which may not have taken a value as asked;
+    /// without an answer, what the menu shows.
+    fn share_options(&mut self) {
+        let Some(online) = self.online.as_ref().filter(|o| !o.status().ended) else { return };
+        let options = self.session.as_mut().and_then(|s| s.get_options().ok()).unwrap_or_else(|| self.options.clone());
+        online.set_options(options.into_iter().map(|o| (o.key, o.value)).collect());
+    }
 }
 
 /// Palette editor. The controls use the current theme; only the preview uses
@@ -1404,6 +1413,7 @@ impl App {
         }
         r.options[i].value = value.clone();
         r.notice = None;
+        r.share_options();
         self.choices.set(&r.core, &key, &value);
         self.save_choices();
     }
@@ -1423,10 +1433,13 @@ impl App {
                 && let Err(e) = s.set_option(&o.key, &want)
             {
                 r.notice = Some(e);
+                // Those before it did change.
+                r.share_options();
                 return;
             }
             o.value = want;
         }
+        r.share_options();
         r.notice = Some(t.core_options_reset_done.into());
         if self.choices.clear(&r.core) {
             self.save_choices();
@@ -2571,6 +2584,61 @@ mod tests {
         assert!(app.choices.of("nestopia_libretro").is_none(), "nothing picked for this core any more");
         assert!(app.choices.of("mgba_libretro").is_some(), "the other cores keep theirs");
         assert_eq!(app.running.as_ref().unwrap().notice.as_deref(), Some(app.t.core_options_reset_done));
+    }
+
+    /// An option changed in the menu while online reaches the other device, which compares again.
+    #[test]
+    fn an_option_changed_online_reaches_the_other_device() {
+        use anyconsole_winhost::netlink;
+        struct Pipe;
+        impl online::Commands for Pipe {
+            fn cmd(&self, _: &str) -> Result<String, anyconsole_winhost::protocol::Error> {
+                Ok("ok".into())
+            }
+        }
+        // The other device listens; this one joins (and so waits for it to start the game).
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut app = app("graphite", true);
+        running(&mut app, true);
+        let r = app.running.as_mut().unwrap();
+        r.options = core_options::parse(r#"ok [{"key":"r_region","desc":"Region","value":"PAL","values":["NTSC","PAL"]}]"#);
+        let pal = vec![("r_region".to_string(), "PAL".to_string())];
+        let link = Link {
+            mode: Mode::Join { addr: format!("127.0.0.1:{port}") },
+            game: "G".into(),
+            name: "PC".into(),
+            state_file: PathBuf::new(),
+            delay: None,
+            window: online::DEFAULT_WINDOW,
+            options: pal.clone(),
+        };
+        r.online = Some(Online::start(link, Arc::new(Pipe)));
+        let (mut phone, _) = listener.accept().unwrap();
+        phone.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        netlink::write(&mut phone, &netlink::Message::Hello { protocol: netlink::PROTOCOL, core: "c".into(), game: "G".into(), name: "Phone".into() }).unwrap();
+        netlink::write(&mut phone, &netlink::Message::Options { options: pal.clone() }).unwrap();
+        let mut reader = std::io::BufReader::new(phone.try_clone().unwrap());
+        assert!(matches!(netlink::read(&mut reader).unwrap(), netlink::Message::Hello { .. }));
+        assert_eq!(netlink::read(&mut reader).unwrap(), netlink::Message::Options { options: pal });
+
+        let _ = app.update(Message::Click(Target::CoreOption(0)));
+        assert_eq!(options(&app)[0].value, "NTSC");
+        let sent = loop {
+            if let netlink::Message::Options { options } = netlink::read(&mut reader).unwrap() {
+                break options;
+            }
+        };
+        assert_eq!(sent, [("r_region".to_string(), "NTSC".to_string())]);
+        let want = vec![online::OptionDiff { key: "r_region".into(), here: "NTSC".into(), there: "PAL".into() }];
+        let end = Instant::now() + Duration::from_secs(10);
+        while app.running.as_ref().unwrap().online.as_ref().unwrap().status().options != want {
+            assert!(Instant::now() < end, "{:?}", app.running.as_ref().unwrap().online.as_ref().unwrap().status());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if let Some(o) = app.running.as_mut().unwrap().online.take() {
+            o.stop();
+        }
     }
 
     #[test]

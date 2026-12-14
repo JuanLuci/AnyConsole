@@ -217,6 +217,34 @@ class NetplayTest {
     }
 
     @Test
+    fun aDifferenceThatAppearsIsTheOneNotThereBefore() {
+        val region = OptionDiff("region", "NTSC", "PAL")
+        val bios = OptionDiff("bios", "on", "off")
+        assertEquals(listOf(bios), OptionDiff.appeared(listOf(region), listOf(region, bios)))
+        // The same key with another value on the other side is not new; one going away is not either.
+        assertEquals(emptyList<OptionDiff>(), OptionDiff.appeared(listOf(region), listOf(region.copy(there = "JP"))))
+        assertEquals(emptyList<OptionDiff>(), OptionDiff.appeared(listOf(region, bios), listOf(region)))
+    }
+
+    @Test
+    fun theKeysThatDifferedStayInTheOrderTheyCame() {
+        val keys = OptionDiff.keysSoFar(emptyList(), listOf(OptionDiff("region", "NTSC", "PAL")))
+        assertEquals(listOf("region"), keys)
+        // Changed back: the key stays.
+        assertEquals(listOf("region"), OptionDiff.keysSoFar(keys, emptyList()))
+        assertEquals(listOf("region", "bios"), OptionDiff.keysSoFar(keys, listOf(OptionDiff("bios", "on", "off"), OptionDiff("region", "a", "b"))))
+    }
+
+    @Test
+    fun longKeysAndValuesAreCutOnScreen() {
+        assertEquals("NTSC", OptionDiff.shorten("NTSC", OptionDiff.VALUE_MAX))
+        assertEquals("x".repeat(24), OptionDiff.shorten("x".repeat(24), 24))
+        assertEquals("v".repeat(23) + "…", OptionDiff.shorten("v".repeat(1000), 24))
+        // Counted in characters, as on Windows: an emoji is one.
+        assertEquals("😀".repeat(23) + "…", OptionDiff.shorten("😀".repeat(30), 24))
+    }
+
+    @Test
     fun anotherGameIsRefusedOnBothSides() {
         val hostStates = LinkedBlockingQueue<NetState>()
         val guestStates = LinkedBlockingQueue<NetState>()
@@ -322,6 +350,38 @@ class NetplayTest {
             assertEquals(60, desync.desyncFrame)
             // The options that differed go with it, for the message.
             assertEquals(listOf(OptionDiff("region", "PAL", "NTSC")), desync.optionDiffs)
+            assertEquals(listOf("region"), desync.differed)
+        }
+    }
+
+    @Test
+    fun anOptionChangedDuringAGameIsComparedAgainOnBothSides() {
+        connected(FakeBridge(), FakeBridge(), guestOptions = listOf("region" to "NTSC")) { host, guest, hostStates, guestStates ->
+            host.play()
+            assertEquals(emptyList<OptionDiff>(), next<NetState.Playing>(hostStates).optionDiffs)
+            next<NetState.Playing>(guestStates)
+            // The guest changes one: a second Options, during the game.
+            guest.updateOptions(listOf("region" to "PAL"))
+            val onHost = until<NetState.Playing>(hostStates) { it.optionDiffs.isNotEmpty() }
+            assertEquals(listOf(OptionDiff("region", "NTSC", "PAL")), onHost.optionDiffs)
+            assertEquals(listOf(OptionDiff("region", "PAL", "NTSC")), until<NetState.Playing>(guestStates) { it.optionDiffs.isNotEmpty() }.optionDiffs)
+            // Back to the same value: the warning goes on both sides, the key stays for a desync.
+            guest.updateOptions(listOf("region" to "NTSC"))
+            val again = until<NetState.Playing>(hostStates) { it.optionDiffs.isEmpty() }
+            assertEquals(listOf("region"), again.differed)
+            assertEquals(listOf("region"), until<NetState.Playing>(guestStates) { it.optionDiffs.isEmpty() }.differed)
+        }
+    }
+
+    @Test
+    fun anOptionChangedBeforeTheGameUpdatesTheWarning() {
+        connected(FakeBridge(), FakeBridge(), guestOptions = listOf("region" to "PAL")) { host, _, hostStates, _ ->
+            host.updateOptions(listOf("region" to "PAL"))
+            val s = until<NetState.Connected>(hostStates) { it.optionDiffs.isEmpty() }
+            assertEquals(emptyList<OptionDiff>(), s.optionDiffs)
+            // A game starting now counts nothing as having differed.
+            host.play()
+            assertEquals(emptyList<String>(), next<NetState.Playing>(hostStates).differed)
         }
     }
 
@@ -347,6 +407,17 @@ class NetplayTest {
             assertTrue(hostCore.stopped)
             assertTrue(guestCore.stopped)
         }
+    }
+
+    /** The next state of type [T] that passes [ok], skipping others; fails after 5 s without one. */
+    private inline fun <reified T : NetState> until(q: LinkedBlockingQueue<NetState>, ok: (T) -> Boolean): T {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (System.nanoTime() < deadline) {
+            val s = q.poll(100, TimeUnit.MILLISECONDS) ?: continue
+            if (s is T && ok(s)) return s
+            if (s is NetState.Failed) throw AssertionError("failed: ${s.failure}")
+        }
+        throw AssertionError("no ${T::class.simpleName} like that")
     }
 
     /** The next state of type [T], skipping others (Connecting); fails after 5 s. */

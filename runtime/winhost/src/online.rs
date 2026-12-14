@@ -151,14 +151,20 @@ pub struct Status {
     pub ended: bool,
     /// The first frame where the two games were found to differ.
     pub desync: Option<u32>,
-    /// The core options that differ between the two devices (known once they have introduced
-    /// themselves): a warning, and a likely reason for a desync.
+    /// The core options that differ between the two devices now (known once they have
+    /// introduced themselves, compared again whenever either side changes one): a warning.
     pub options: Vec<OptionDiff>,
+    /// The keys of every option that differed at some point in this session, even if it was
+    /// changed back since (the games may have drifted apart meanwhile): the likely reason for a
+    /// desync. In the order they first differed.
+    pub differed: Vec<String>,
 }
 
 pub struct Online {
     stop: Arc<AtomicBool>,
     status: Arc<Mutex<Status>>,
+    /// This side's options after a change, until the session's thread sends them.
+    new_options: Arc<NewOptions>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -170,12 +176,13 @@ impl Online {
     pub fn start(link: Link, corehost: Arc<dyn Commands>) -> Online {
         let stop = Arc::new(AtomicBool::new(false));
         let status = Arc::new(Mutex::new(Status::default()));
+        let new_options = Arc::new(Mutex::new(None));
         let thread = {
-            let (stop, status) = (stop.clone(), status.clone());
+            let (stop, status, new_options) = (stop.clone(), status.clone(), new_options.clone());
             std::thread::Builder::new()
                 .name("online".into())
                 .spawn(move || {
-                    let outcome = session(&link, &*corehost, &stop, &status);
+                    let outcome = session(&link, &*corehost, &stop, &status, &new_options);
                     let mut s = lock(&status);
                     s.playing = false;
                     s.ended = true;
@@ -192,11 +199,18 @@ impl Online {
             s.ended = true;
         }
         let thread = thread.ok();
-        Online { stop, status, thread }
+        Online { stop, status, new_options, thread }
     }
 
     pub fn status(&self) -> Status {
         lock(&self.status).clone()
+    }
+
+    /// This side's core options changed: `options` is every key and value as the core reports
+    /// them now. The other side is told and both compare again. Returns at once: the session's
+    /// thread does the sending (before the two have met, the introductions carry the newest).
+    pub fn set_options(&self, options: Vec<(String, String)>) {
+        *lock(&self.new_options) = Some(options);
     }
 
     /// Stops and waits for the thread (it leaves the corehost's game as it was, running alone).
@@ -242,8 +256,38 @@ fn connect(addr: &str) -> Result<TcpStream, State> {
     Err(last)
 }
 
+/// This side's options after a change ([`Online::set_options`]), until the session's thread sends them.
+type NewOptions = Mutex<Option<Vec<(String, String)>>>;
+
+/// Both sides' core options, as last sent and heard.
+struct Options {
+    mine: Vec<(String, String)>,
+    theirs: Vec<(String, String)>,
+}
+
+impl Options {
+    /// Compares them again: the status gets the options that differ now, and keeps the keys
+    /// of every one that differed in this session.
+    fn compare(&self, status: &Mutex<Status>) {
+        let diffs = differing_options(&self.mine, &self.theirs, IGNORED_OPTIONS);
+        let mut s = lock(status);
+        for d in &diffs {
+            if !s.differed.contains(&d.key) {
+                s.differed.push(d.key.clone());
+            }
+        }
+        s.options = diffs;
+    }
+}
+
 /// The connection and everything that happens on it. `Ok` when stopped or the other side left.
-fn session(link: &Link, corehost: &dyn Commands, stop: &AtomicBool, status: &Mutex<Status>) -> Result<(), State> {
+fn session(
+    link: &Link,
+    corehost: &dyn Commands,
+    stop: &AtomicBool,
+    status: &Mutex<Status>,
+    new_options: &NewOptions,
+) -> Result<(), State> {
     let (stream, mut pads) = match &link.mode {
         Mode::Host { port } => {
             let listener = TcpListener::bind(("0.0.0.0", *port)).map_err(|e| State::CantListen { port: *port, detail: e.to_string() })?;
@@ -286,12 +330,11 @@ fn session(link: &Link, corehost: &dyn Commands, stop: &AtomicBool, status: &Mut
     });
 
     let mut playing = false;
-    let outcome = handshake(link, &mut writer, &rx, stop, status)
-        .map(|(peer, options)| {
-            lock(status).options = options;
-            peer
-        })
-        .and_then(|peer| play(link, corehost, stop, status, &mut writer, &rx, &mut pads, &peer, &mut playing));
+    let outcome = handshake(link, &mut writer, &rx, stop, status, new_options).and_then(|(peer, options)| {
+        options.compare(status);
+        let mut talk = Talk { writer: &mut writer, rx: &rx, pads: &mut pads, options, new_options };
+        play(link, corehost, stop, status, &mut talk, &peer, &mut playing)
+    });
     if playing {
         let _ = corehost.cmd("net-stop");
     }
@@ -323,51 +366,65 @@ fn next_hello(
 /// Trades the introductions. A phone speaks first, so this side answers with the same core
 /// (the two run different builds of one core; the phone's name for it is the one that counts).
 /// Each side's core options follow its Hello. Returns the other side's name (`""` if stopped
-/// meanwhile) and the options that differ.
+/// meanwhile) and both sides' options.
 fn handshake(
     link: &Link,
     writer: &mut TcpStream,
     rx: &mpsc::Receiver<Result<Message, String>>,
     stop: &AtomicBool,
     status: &Mutex<Status>,
-) -> Result<(String, Vec<OptionDiff>), State> {
+    new_options: &NewOptions,
+) -> Result<(String, Options), State> {
     say(status, State::Introducing);
     let deadline = Instant::now() + Duration::from_secs(10);
+    let nothing = || (String::new(), Options { mine: Vec::new(), theirs: Vec::new() });
     let (protocol, core, game, name) = match next_hello(rx, stop, deadline)? {
-        None => return Ok((String::new(), Vec::new())),
+        None => return Ok(nothing()),
         Some(Message::Hello { protocol, core, game, name }) => (protocol, core, game, name),
         Some(other) => return Err(State::Unexpected { detail: format!("{other:?}") }),
     };
-    // Before anything else is read: an older version sends no options.
+    // Our Hello goes first, whatever the other side's says: with another version, it then
+    // sees the versions differ too, instead of a connection that just ends.
+    netlink::write(writer, &Message::Hello { protocol: netlink::PROTOCOL, core, game: link.game.clone(), name: link.name.clone() })
+        .map_err(lost)?;
+    // Before anything else is sent or read: an older version expects no options.
     if protocol != netlink::PROTOCOL {
         return Err(State::OtherProtocol { protocol });
     }
-    netlink::write(writer, &Message::Hello { protocol: netlink::PROTOCOL, core, game: link.game.clone(), name: link.name.clone() })
-        .map_err(lost)?;
-    netlink::write(writer, &Message::Options { options: link.options.clone() }).map_err(lost)?;
+    // Changed while waiting for the other side: the newest go.
+    let mine = lock(new_options).take().unwrap_or_else(|| link.options.clone());
+    netlink::write(writer, &Message::Options { options: mine.clone() }).map_err(lost)?;
     if game != link.game {
         return Err(State::OtherGame { peer: name });
     }
     let theirs = match next_hello(rx, stop, deadline)? {
-        None => return Ok((String::new(), Vec::new())),
+        None => return Ok(nothing()),
         Some(Message::Options { options }) => options,
         Some(other) => return Err(State::Unexpected { detail: format!("{other:?}") }),
     };
-    Ok((name, differing_options(&link.options, &theirs, IGNORED_OPTIONS)))
+    Ok((name, Options { mine, theirs }))
 }
 
-#[allow(clippy::too_many_arguments)]
+/// The connection once the two have met: where to write, what was read, the pads, and the
+/// core options of both sides.
+struct Talk<'a> {
+    writer: &'a mut TcpStream,
+    rx: &'a mpsc::Receiver<Result<Message, String>>,
+    pads: &'a mut Pads,
+    options: Options,
+    new_options: &'a NewOptions,
+}
+
 fn play(
     link: &Link,
     corehost: &dyn Commands,
     stop: &AtomicBool,
     status: &Mutex<Status>,
-    writer: &mut TcpStream,
-    rx: &mpsc::Receiver<Result<Message, String>>,
-    pads: &mut Pads,
+    talk: &mut Talk,
     peer: &str,
     playing: &mut bool,
 ) -> Result<(), State> {
+    let Talk { writer, rx, pads, options, new_options } = talk;
     let send = |w: &mut TcpStream, m: &Message| netlink::write(w, m).map_err(lost);
     let start = Instant::now();
     let mut rtt: Option<i64> = None;
@@ -385,7 +442,12 @@ fn play(
             match rx.try_recv() {
                 Ok(Ok(Message::Ping { n, t })) => send(writer, &Message::Pong { n, t })?,
                 Ok(Ok(Message::Pong { t, .. })) => rtt = Some(((start.elapsed().as_nanos() as i64 - t) / 1_000_000).max(0)),
-                Ok(Ok(Message::Hello { .. } | Message::Options { .. })) => {}
+                Ok(Ok(Message::Hello { .. })) => {}
+                // The other side changed an option: compare again (matching again clears the warning).
+                Ok(Ok(Message::Options { options: theirs })) => {
+                    options.theirs = theirs;
+                    options.compare(status);
+                }
                 Ok(Ok(Message::Begin { players, input_delay, window, token, state })) => {
                     if *playing {
                         continue;
@@ -414,6 +476,14 @@ fn play(
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => return Err(lost("")),
             }
+        }
+
+        // This side changed an option: the other side is told, and both compare again.
+        let changed = lock(new_options).take();
+        if let Some(mine) = changed {
+            send(writer, &Message::Options { options: mine.clone() })?;
+            options.mine = mine;
+            options.compare(status);
         }
 
         // The listening side starts the game for both once the other one has introduced itself.
@@ -867,6 +937,77 @@ mod tests {
         wait("recusa", || online.status().ended);
         assert_eq!(online.status().state, State::OtherProtocol { protocol: netlink::PROTOCOL + 1 });
         online.stop();
+    }
+
+    /// Another version still gets this side's Hello, so it can say the versions differ
+    /// (before, it only saw the connection end), and nothing after it but the End.
+    #[test]
+    fn the_phone_hears_our_version_when_it_differs() {
+        let _serial = lock(&SERIAL);
+        let (online, phone) = host_with(netlink::PROTOCOL - 1, Arc::new(Fake::default()));
+        let mut reader = BufReader::new(phone);
+        match netlink::read(&mut reader).unwrap() {
+            Message::Hello { protocol, name, .. } => assert_eq!((protocol, name.as_str()), (netlink::PROTOCOL, "PC")),
+            other => panic!("esperava o Hello, veio {other:?}"),
+        }
+        assert_eq!(netlink::read(&mut reader).unwrap(), Message::End, "no options for an older version");
+        wait("recusa", || online.status().ended);
+        assert_eq!(online.status().state, State::OtherProtocol { protocol: netlink::PROTOCOL - 1 });
+        online.stop();
+    }
+
+    /// An option changed on either side during the game: both compare again, and the keys that
+    /// differed stay for the desync message.
+    #[test]
+    fn options_changed_during_the_game_are_compared_again() {
+        let _serial = lock(&SERIAL);
+        let port = free_port();
+        let dir = std::env::temp_dir().join(format!("anyconsole-online-opts-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let state_file = dir.join("state.bin");
+        let fake = Arc::new(Fake { state_file: state_file.clone(), ..Fake::default() });
+        let link = Link {
+            mode: Mode::Host { port },
+            game: "G".into(),
+            name: "PC".into(),
+            state_file,
+            delay: Some(2),
+            window: 8,
+            options: opts(&[("region", "NTSC"), ("bios", "on")]),
+        };
+        let online = Online::start(link, fake);
+        let mut phone = connect_to(port);
+        netlink::write(&mut phone, &Message::Hello { protocol: netlink::PROTOCOL, core: "c".into(), game: "G".into(), name: "Phone".into() }).unwrap();
+        netlink::write(&mut phone, &Message::Options { options: opts(&[("region", "NTSC"), ("bios", "on")]) }).unwrap();
+        let mut reader = BufReader::new(phone.try_clone().unwrap());
+        wait("jogando", || online.status().playing);
+        assert_eq!(online.status().options, vec![], "the same options: no warning");
+
+        // The phone changes one: a second Options during the game.
+        netlink::write(&mut phone, &Message::Options { options: opts(&[("region", "PAL"), ("bios", "on")]) }).unwrap();
+        let region = OptionDiff { key: "region".into(), here: "NTSC".into(), there: "PAL".into() };
+        wait("diferença", || online.status().options == vec![region.clone()]);
+        // And back: the warning goes, the key stays for a desync.
+        netlink::write(&mut phone, &Message::Options { options: opts(&[("region", "NTSC"), ("bios", "on")]) }).unwrap();
+        wait("igual de novo", || online.status().options.is_empty());
+        assert_eq!(online.status().differed, vec!["region".to_string()]);
+
+        // This side changes one: the phone gets the whole list again.
+        online.set_options(opts(&[("region", "NTSC"), ("bios", "off")]));
+        let sent = loop {
+            match netlink::read(&mut reader).unwrap() {
+                Message::Options { options } if options.len() == 2 && options[1].1 == "off" => break options,
+                _ => {}
+            }
+        };
+        assert_eq!(sent, opts(&[("region", "NTSC"), ("bios", "off")]));
+        let bios = OptionDiff { key: "bios".into(), here: "off".into(), there: "on".into() };
+        wait("diferença daqui", || online.status().options == vec![bios.clone()]);
+        assert_eq!(online.status().differed, vec!["region".to_string(), "bios".to_string()]);
+        assert!(online.status().playing, "a warning, never a stop");
+
+        online.stop();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The corehost's error reaches the status with its code (the shell has a text for it).

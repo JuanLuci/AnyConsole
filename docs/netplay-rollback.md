@@ -74,18 +74,28 @@ never changes a player's options by itself.
   Windows), in the core's order. Tag 7, then an `int` with the size of what follows, then an `int` count
   and each key and value as `writeUTF`. The size is at most `MAX_OPTIONS` (64 KiB): the writer leaves out
   options that don't fit, and the reader refuses a bigger one before allocating anything. Each side
-  checks the other's protocol before reading on, so an older version is still told apart by its `Hello`.
+  checks the other's protocol before reading on, so an older version is still told apart by its `Hello`;
+  Windows answers with its own `Hello` before that check, so the other side learns the versions differ
+  too, and sends `Options` only to the same version.
+- **Changed while connected** (`NetLink.updateOptions`, `Online::set_options`): when a player changes an
+  option from the game menu, before or during a game, that side sends `Options` again with the whole list,
+  and both compare again; values that match again clear the warning. Android reads the list back from
+  the core after the change (the core may not take a value as asked) and writes it to the socket on a
+  thread of the link's; Windows reads it back too, and the session's thread sends it.
 - **Comparing** (`OptionDiff.between` in `OptionDiff.kt`, `differing_options` in `online.rs`): the keys both
   sides have with different values, in this side's order. A key only one side has (another build of the
   core, or a core that reports none) is no warning, and neither is a key in the ignored list
   (`OptionDiff.IGNORED`, `IGNORED_OPTIONS`): options that never change the emulation, such as a
   renderer. That list starts empty; each key added needs a link to the core's code that shows it, and
   both lists must stay the same.
-- **What the players see**: on Android the online page lists the options that differ, with the value on
-  each side, as soon as the devices are connected, before the host presses *Play together*. On Windows
-  the corner of the picture says it (the first three, then how many more); a Windows host starts the game
-  as soon as the other device connects, so there it shows as the game starts. If the games later stop
-  agreeing, the desync message names the keys that differed.
+- **What the players see**: on Android the online page lists the options that differ (the first three,
+  then how many more), with the value on each side, as soon as the devices are connected, before the host
+  presses *Play together*; a difference that appears during a game shows as a short toast on both
+  devices, since the players are in the game. On Windows the corner of the picture only says how many
+  differ, and the *Play online* panel of the game menu lists them with both values; a Windows host starts
+  the game as soon as the other device connects, so there it shows as the game starts. Keys and values
+  come from the network and are cut on screen when very long. If the games later stop agreeing, the
+  desync message names every option that differed at some point in the game, even one changed back since.
 - Streaming is not affected: only one device runs the game there.
 
 ## Not done

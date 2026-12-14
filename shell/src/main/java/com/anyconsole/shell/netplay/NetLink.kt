@@ -28,7 +28,7 @@ sealed interface NetState {
 
     /**
      * Talking to [peer]; [pingMs] is the last round trip, null until the first. [optionDiffs]: the
-     * core options that differ on the two devices, a warning before playing.
+     * core options that differ on the two devices now, a warning before playing.
      */
     data class Connected(val peer: String, val pingMs: Int?, val optionDiffs: List<OptionDiff> = emptyList()) : NetState
 
@@ -39,8 +39,13 @@ sealed interface NetState {
         val desyncFrame: Int? = null,
         /** The worst of the recent pings: a spike the median hides. */
         val worstMs: Int? = null,
-        /** The core options that differ on the two devices: the likely reason for a desync. */
+        /** The core options that differ on the two devices now (either side may change one during the game). */
         val optionDiffs: List<OptionDiff> = emptyList(),
+        /**
+         * The keys of every option that differed at some point in this game, even if changed back
+         * since (the games may have drifted apart meanwhile): the likely reason for a desync.
+         */
+        val differed: List<String> = emptyList(),
     ) : NetState
 
     /** The other side has another core, game or app version. */
@@ -79,7 +84,8 @@ interface PlayBridge {
 /**
  * One connection to another AnyConsole, over TCP (the same Wi-Fi, or
  * Tailscale from anywhere): both say who they are, refuse if the core or the
- * game differ, warn if the core options differ, then ping each other every second. Once connected the host can
+ * game differ, warn if the core options differ (again whenever one changes, see [updateOptions]),
+ * then ping each other every second. Once connected the host can
  * [play]: the games start from the host's state and the two cores trade pads
  * through this link (see [PlayBridge]). Everything runs on its own threads;
  * [onState] is called from them. [close] ends it without a report.
@@ -100,6 +106,20 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
     @Volatile private var output: DataOutputStream? = null
     @Volatile private var peerName = ""
     @Volatile private var optionDiffs = emptyList<OptionDiff>()
+    @Volatile private var differed = emptyList<String>()
+
+    /** Both sides' core options, and what is compared, under [optionsLock]. */
+    private val optionsLock = Any()
+    private var myOptions = emptyList<Pair<String, String>>()
+
+    /** The other side's options; null until it introduced itself. */
+    private var theirOptions: List<Pair<String, String>>? = null
+
+    /** Counts [updateOptions]: one during the introductions makes [me]'s options old. */
+    private var optionUpdates = 0
+
+    /** This side's Options went out after its Hello: a change can follow them now. */
+    private var optionsSent = false
     @Volatile private var lastPing: Int? = null
     private val recentPings = ArrayDeque<Int>()
     @Volatile private var playing = false
@@ -212,6 +232,42 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
 
     private fun nowMs() = System.nanoTime() / 1_000_000
 
+    /**
+     * This side's core options changed: [options] are every key and value as the core reports
+     * them after the change. The other side gets the whole list again and both compare again
+     * (matching again clears the warning). Any thread: the socket is written on one of the link's.
+     */
+    fun updateOptions(options: List<Pair<String, String>>) {
+        synchronized(optionsLock) {
+            myOptions = options
+            optionUpdates++
+            // Before the introductions are out, they carry the newest.
+            if (!optionsSent) return
+        }
+        thread(name = "netplay-options", isDaemon = true) {
+            try {
+                // Under the lock: two quick changes go out in order, the newest last.
+                synchronized(optionsLock) { send(NetMessage.Options(myOptions)) }
+            } catch (_: Exception) {
+                // The reading side reports how the connection ended.
+                return@thread
+            }
+            // Before the other side's options are in, the introductions report it.
+            if (compareOptions()) report(current())
+        }
+    }
+
+    /**
+     * Compares both sides' options again; during a game, the keys that differ are kept. False
+     * while the other side's options are unknown.
+     */
+    private fun compareOptions(): Boolean = synchronized(optionsLock) {
+        val theirs = theirOptions ?: return false
+        optionDiffs = OptionDiff.between(myOptions, theirs)
+        if (playing) differed = OptionDiff.keysSoFar(differed, optionDiffs)
+        true
+    }
+
     /** Stops playing (the other side is told); the connection stays. */
     fun stopPlaying() {
         if (!playing) return
@@ -265,9 +321,15 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
         val input = DataInputStream(BufferedInputStream(peer.getInputStream()))
         output = DataOutputStream(BufferedOutputStream(peer.getOutputStream()))
 
+        val updates = synchronized(optionsLock) { optionUpdates }
         val mine = me()
         send(mine.hello())
-        send(NetMessage.Options(mine.options))
+        synchronized(optionsLock) {
+            // Changed while [me] was asked: those are newer.
+            if (optionUpdates == updates) myOptions = mine.options
+            send(NetMessage.Options(myOptions))
+            optionsSent = true
+        }
         val hello = NetMessage.read(input) as? NetMessage.Hello ?: throw IOException("no hello")
         // Each side checks on its own, so both see why. Before anything else is read: an older
         // version sends no options.
@@ -276,7 +338,8 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
             return
         }
         val theirs = NetMessage.read(input) as? NetMessage.Options ?: throw IOException("no options")
-        optionDiffs = OptionDiff.between(mine.options, theirs.options)
+        synchronized(optionsLock) { theirOptions = theirs.options }
+        compareOptions()
         peerName = hello.name
         report(NetState.Connected(hello.name, null, optionDiffs))
         udp?.let { listen(it) }
@@ -305,7 +368,13 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
                     }
                     report(current())
                 }
-                is NetMessage.Hello, is NetMessage.Options -> Unit
+                is NetMessage.Hello -> Unit
+                // The other side changed an option: compare again.
+                is NetMessage.Options -> {
+                    synchronized(optionsLock) { theirOptions = m.options }
+                    compareOptions()
+                    report(current())
+                }
                 is NetMessage.Begin -> onBegin(m)
                 is NetMessage.Lines -> if (playing) deliver(m.first, m.text.split('\n').filter { it.isNotEmpty() })
                 NetMessage.End -> if (playing) {
@@ -322,7 +391,9 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
     private fun medianPing(): Int? = synchronized(recentPings) { recentPings.sorted().let { it.getOrNull(it.size / 2) } }
 
     private fun current(): NetState = when {
-        playing -> NetState.Playing(peerName, lastPing, desyncFrame, synchronized(recentPings) { recentPings.maxOrNull() }, optionDiffs)
+        playing -> NetState.Playing(
+            peerName, lastPing, desyncFrame, synchronized(recentPings) { recentPings.maxOrNull() }, optionDiffs, differed,
+        )
         cantPlay -> NetState.Unsupported
         else -> NetState.Connected(peerName, lastPing, optionDiffs)
     }
@@ -346,13 +417,18 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
         pump(b)
     }
 
-    /** A game starts: the lines are numbered from 0 again, and datagrams of another game don't count. */
+    /**
+     * A game starts: the lines are numbered from 0 again, datagrams of another game don't count,
+     * and so don't options that differed in another game.
+     */
     private fun newLines(t: Long) {
         synchronized(inboxLock) {
             token = t
             outbox = Outbox()
             inbox = Inbox()
         }
+        // What differs from now on counts for this game, starting with what differs already.
+        synchronized(optionsLock) { differed = optionDiffs.map { it.key } }
     }
 
     /** Lines from the other side (by TCP or UDP): to the core in order, each once. */

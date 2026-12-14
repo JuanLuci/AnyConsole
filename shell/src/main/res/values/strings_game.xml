@@ -44,6 +44,8 @@
     <string name="netplay_desync_options">Core options that differed: %1$s</string>
     <string name="netplay_options_differ">%1$s has other core options. The games may drift apart; you can still play:</string>
     <string name="netplay_option_diff">%1$s: %2$s here, %3$s there</string>
+    <string name="netplay_options_more">%1$d more</string>
+    <string name="netplay_options_now_differ">Core options now differ from %1$s: %2$s</string>
     <string name="netplay_closed">The connection dropped or the other side left.</string>
     <string name="stream_section">Stream the game</string>
     <string name="stream_hint">For heavy consoles (GameCube, Wii, PS2): watch a game running on another device and play as another player. Type its address.</string>
