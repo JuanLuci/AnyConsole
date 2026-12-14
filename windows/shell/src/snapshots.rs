@@ -118,6 +118,17 @@ fn shoot_all(lang: Lang, prefix: &str) {
     shoot(&app, prefix, "delete-palette");
     app.dialog = None;
 
+    // Options: the languages and the keys, then one button waiting for its new key.
+    app.screen = Screen::Settings;
+    app.cursor = None;
+    shoot(&app, prefix, "settings");
+    app.settings.keys.assign(5, "ShiftLeft");
+    app.cursor = Some(Target::GameKey(4));
+    app.waiting_key = Some(4);
+    shoot(&app, prefix, "settings-waiting");
+    app.waiting_key = None;
+    app.settings = Default::default();
+
     let mut paper = testing::app_in(lang, "paper", true);
     settle(&mut paper);
     shoot(&paper, prefix, "library-paper");

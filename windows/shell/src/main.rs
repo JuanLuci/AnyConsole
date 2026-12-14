@@ -14,10 +14,12 @@ mod cover;
 mod i18n;
 mod icons;
 mod input;
+mod keymap;
 mod library;
 mod paths;
 mod pause;
 mod session;
+mod settings;
 mod speed;
 #[cfg(test)]
 mod snapshots;

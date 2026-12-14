@@ -4,6 +4,7 @@ mod cores;
 mod dialog;
 mod game;
 mod library;
+mod settings;
 mod themes;
 
 use iced::widget::{Space, button, column, container, mouse_area, opaque, row, stack, svg, text};
@@ -81,6 +82,7 @@ pub fn view(app: &App) -> El<'_> {
                 Screen::Library => library::view(app),
                 Screen::Cores => cores::view(app),
                 Screen::Theme => themes::view(app),
+                Screen::Settings => settings::view(app),
             };
             // Screen switch: the new content shows up under a veil in the
             // background color that fades out in 180 ms.
@@ -143,6 +145,7 @@ fn rail(app: &App) -> El<'_> {
             item(Icon::Games, tx.nav_games, Target::Rail(Screen::Library), app.screen == Screen::Library),
             item(Icon::Cores, tx.nav_cores, Target::Rail(Screen::Cores), app.screen == Screen::Cores),
             item(Icon::Theme, tx.nav_theme, Target::Rail(Screen::Theme), app.screen == Screen::Theme),
+            item(Icon::Settings, tx.nav_settings, Target::Rail(Screen::Settings), app.screen == Screen::Settings),
             Space::new().height(Length::Fill),
             item(Icon::Add, tx.nav_add, Target::RailAdd, false),
             item(Icon::Folder, tx.nav_folder, Target::RailAddFolder, false),
