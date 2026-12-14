@@ -2,7 +2,8 @@
 //! Online play for a shell: plays with another AnyConsole (a phone, or another PC) over TCP,
 //! the Windows end of `NetLink.kt`. The corehost does the rollback (`net-*` commands, see
 //! [`crate::protocol`]); this side only carries the pad lines between the two and makes
-//! sure both run the same game. Runs on its own thread: [`Online::start`] returns at once
+//! sure both run the same game (and warns when they run the core with different options, see
+//! [`differing_options`]). Runs on its own thread: [`Online::start`] returns at once
 //! and [`Online::status`] says what is going on.
 //!
 //! Who does what (same as the phone): whoever listens is player 1 and starts the game
@@ -63,6 +64,40 @@ pub struct Link {
     /// Only the host decides (the guest uses what it is told).
     pub delay: Option<i32>,
     pub window: i32,
+    /// The key and current value of every option the core declared (`get-options`), sent to the
+    /// other side so both can see which ones differ. Empty: nothing to compare.
+    pub options: Vec<(String, String)>,
+}
+
+/// An option of the core with a different value on each side. Some change the emulation and
+/// the games then drift apart (a desync), so the players are warned; nothing is refused, since
+/// a phone and a PC differ in some options by nature.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OptionDiff {
+    pub key: String,
+    /// The value on this device.
+    pub here: String,
+    /// The value on the other one.
+    pub there: String,
+}
+
+/// Option keys that never change the emulation (a renderer, say), so a difference in them is no
+/// warning. Each entry needs a link, in a comment, to the core's code that shows it; none has
+/// been read yet, so the list starts empty. Keep it the same as `OptionDiff.IGNORED` on Android.
+pub const IGNORED_OPTIONS: &[&str] = &[];
+
+/// The options set on both sides with different values, in this side's order. A key only one
+/// side has is left out (another build of the core, or no options at all), and so are the
+/// `ignored` ones. If the other side repeats a key, its last value counts.
+pub fn differing_options(here: &[(String, String)], there: &[(String, String)], ignored: &[&str]) -> Vec<OptionDiff> {
+    let there: std::collections::HashMap<&str, &str> = there.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    here.iter()
+        .filter(|(k, _)| !ignored.contains(&k.as_str()))
+        .filter_map(|(k, v)| {
+            let other = *there.get(k.as_str())?;
+            (other != v).then(|| OptionDiff { key: k.clone(), here: v.clone(), there: other.to_string() })
+        })
+        .collect()
 }
 
 /// What is going on. The shell turns it into text in the user's language; `detail`s are
@@ -116,6 +151,9 @@ pub struct Status {
     pub ended: bool,
     /// The first frame where the two games were found to differ.
     pub desync: Option<u32>,
+    /// The core options that differ between the two devices (known once they have introduced
+    /// themselves): a warning, and a likely reason for a desync.
+    pub options: Vec<OptionDiff>,
 }
 
 pub struct Online {
@@ -249,6 +287,10 @@ fn session(link: &Link, corehost: &dyn Commands, stop: &AtomicBool, status: &Mut
 
     let mut playing = false;
     let outcome = handshake(link, &mut writer, &rx, stop, status)
+        .map(|(peer, options)| {
+            lock(status).options = options;
+            peer
+        })
         .and_then(|peer| play(link, corehost, stop, status, &mut writer, &rx, &mut pads, &peer, &mut playing));
     if playing {
         let _ = corehost.cmd("net-stop");
@@ -258,41 +300,60 @@ fn session(link: &Link, corehost: &dyn Commands, stop: &AtomicBool, status: &Mut
     outcome
 }
 
+/// The next message of the introductions, `None` if stopped meanwhile. Gives up at `deadline`.
+fn next_hello(
+    rx: &mpsc::Receiver<Result<Message, String>>,
+    stop: &AtomicBool,
+    deadline: Instant,
+) -> Result<Option<Message>, State> {
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(Ok(m)) => return Ok(Some(m)),
+            Ok(Err(e)) => return Err(lost(e)),
+            Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < deadline => {}
+            Err(mpsc::RecvTimeoutError::Timeout) => return Err(State::NoHello),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(lost("")),
+        }
+    }
+}
+
 /// Trades the introductions. A phone speaks first, so this side answers with the same core
 /// (the two run different builds of one core; the phone's name for it is the one that counts).
-/// Returns the other side's name, or `""` if stopped meanwhile.
+/// Each side's core options follow its Hello. Returns the other side's name (`""` if stopped
+/// meanwhile) and the options that differ.
 fn handshake(
     link: &Link,
     writer: &mut TcpStream,
     rx: &mpsc::Receiver<Result<Message, String>>,
     stop: &AtomicBool,
     status: &Mutex<Status>,
-) -> Result<String, State> {
+) -> Result<(String, Vec<OptionDiff>), State> {
     say(status, State::Introducing);
     let deadline = Instant::now() + Duration::from_secs(10);
-    let hello = loop {
-        if stop.load(Ordering::Relaxed) {
-            return Ok(String::new());
-        }
-        match rx.recv_timeout(Duration::from_millis(100)) {
-            Ok(Ok(m @ Message::Hello { .. })) => break m,
-            Ok(Ok(other)) => return Err(State::Unexpected { detail: format!("{other:?}") }),
-            Ok(Err(e)) => return Err(lost(e)),
-            Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < deadline => {}
-            Err(mpsc::RecvTimeoutError::Timeout) => return Err(State::NoHello),
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(lost("")),
-        }
+    let (protocol, core, game, name) = match next_hello(rx, stop, deadline)? {
+        None => return Ok((String::new(), Vec::new())),
+        Some(Message::Hello { protocol, core, game, name }) => (protocol, core, game, name),
+        Some(other) => return Err(State::Unexpected { detail: format!("{other:?}") }),
     };
-    let Message::Hello { protocol, core, game, name } = hello else { unreachable!() };
+    // Before anything else is read: an older version sends no options.
     if protocol != netlink::PROTOCOL {
         return Err(State::OtherProtocol { protocol });
     }
     netlink::write(writer, &Message::Hello { protocol: netlink::PROTOCOL, core, game: link.game.clone(), name: link.name.clone() })
         .map_err(lost)?;
+    netlink::write(writer, &Message::Options { options: link.options.clone() }).map_err(lost)?;
     if game != link.game {
         return Err(State::OtherGame { peer: name });
     }
-    Ok(name)
+    let theirs = match next_hello(rx, stop, deadline)? {
+        None => return Ok((String::new(), Vec::new())),
+        Some(Message::Options { options }) => options,
+        Some(other) => return Err(State::Unexpected { detail: format!("{other:?}") }),
+    };
+    Ok((name, differing_options(&link.options, &theirs, IGNORED_OPTIONS)))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -324,7 +385,7 @@ fn play(
             match rx.try_recv() {
                 Ok(Ok(Message::Ping { n, t })) => send(writer, &Message::Pong { n, t })?,
                 Ok(Ok(Message::Pong { t, .. })) => rtt = Some(((start.elapsed().as_nanos() as i64 - t) / 1_000_000).max(0)),
-                Ok(Ok(Message::Hello { .. })) => {}
+                Ok(Ok(Message::Hello { .. } | Message::Options { .. })) => {}
                 Ok(Ok(Message::Begin { players, input_delay, window, token, state })) => {
                     if *playing {
                         continue;
@@ -610,6 +671,49 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    fn opts(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn equal_options_differ_in_nothing() {
+        let a = opts(&[("region", "NTSC"), ("bios", "on")]);
+        assert_eq!(differing_options(&a, &a, IGNORED_OPTIONS), vec![]);
+        assert_eq!(differing_options(&[], &a, IGNORED_OPTIONS), vec![], "no options on one side: nothing to compare");
+    }
+
+    #[test]
+    fn different_values_are_listed_with_both_sides() {
+        let here = opts(&[("region", "NTSC"), ("bios", "on"), ("speed", "1x")]);
+        let there = opts(&[("speed", "2x"), ("region", "PAL"), ("bios", "on")]);
+        assert_eq!(
+            differing_options(&here, &there, IGNORED_OPTIONS),
+            vec![
+                OptionDiff { key: "region".into(), here: "NTSC".into(), there: "PAL".into() },
+                OptionDiff { key: "speed".into(), here: "1x".into(), there: "2x".into() },
+            ],
+            "in this side's order"
+        );
+    }
+
+    #[test]
+    fn a_key_only_one_side_has_is_no_warning() {
+        let here = opts(&[("region", "NTSC"), ("pc_only", "a")]);
+        let there = opts(&[("region", "NTSC"), ("phone_only", "b")]);
+        assert_eq!(differing_options(&here, &there, IGNORED_OPTIONS), vec![]);
+    }
+
+    #[test]
+    fn an_ignored_key_is_no_warning() {
+        let here = opts(&[("renderer", "gl"), ("region", "NTSC")]);
+        let there = opts(&[("renderer", "vulkan"), ("region", "PAL")]);
+        assert_eq!(
+            differing_options(&here, &there, &["renderer"]),
+            vec![OptionDiff { key: "region".into(), here: "NTSC".into(), there: "PAL".into() }]
+        );
+        assert!(IGNORED_OPTIONS.is_empty(), "each key needs a link to the core's code that shows it");
+    }
+
     #[derive(Default)]
     struct Fake {
         log: Mutex<Vec<String>>,
@@ -676,17 +780,29 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let state_file = dir.join("state.bin");
         let fake = Arc::new(Fake { state_file: state_file.clone(), ..Fake::default() });
-        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file, delay: Some(2), window: 8 };
+        let pc_options = opts(&[("region", "NTSC"), ("bios", "on")]);
+        let link = Link {
+            mode: Mode::Host { port },
+            game: "G".into(),
+            name: "PC".into(),
+            state_file,
+            delay: Some(2),
+            window: 8,
+            options: pc_options.clone(),
+        };
         let online = Online::start(link, fake.clone());
 
         let mut phone = connect_to(port);
         phone.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
         netlink::write(&mut phone, &Message::Hello { protocol: netlink::PROTOCOL, core: "core@1".into(), game: "G".into(), name: "Phone".into() }).unwrap();
+        let phone_options = opts(&[("region", "PAL"), ("bios", "on"), ("phone_only", "x")]);
+        netlink::write(&mut phone, &Message::Options { options: phone_options }).unwrap();
         let mut reader = BufReader::new(phone.try_clone().unwrap());
         match netlink::read(&mut reader).unwrap() {
             Message::Hello { core, game, name, .. } => assert_eq!((core.as_str(), game.as_str(), name.as_str()), ("core@1", "G", "PC")),
             other => panic!("esperava o Hello, veio {other:?}"),
         }
+        assert_eq!(netlink::read(&mut reader).unwrap(), Message::Options { options: pc_options });
         loop {
             match netlink::read(&mut reader).unwrap() {
                 Message::Begin { players, input_delay, window, state, .. } => {
@@ -707,6 +823,8 @@ mod tests {
         assert!(lock(&fake.log).iter().any(|l| l.starts_with("net-start 2 0 2 8 host ")));
         wait("jogando", || matches!(online.status().state, State::Playing { ref peer, .. } if peer == "Phone"));
         assert!(online.status().playing);
+        // Different options are a warning: the game started all the same.
+        assert_eq!(online.status().options, vec![OptionDiff { key: "region".into(), here: "NTSC".into(), there: "PAL".into() }]);
 
         netlink::write(&mut phone, &Message::End).unwrap();
         wait("fim", || online.status().ended);
@@ -721,7 +839,7 @@ mod tests {
         let _serial = lock(&SERIAL);
         let port = free_port();
         let fake = Arc::new(Fake::default());
-        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: Some(2), window: 8 };
+        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: Some(2), window: 8, options: Vec::new() };
         let online = Online::start(link, fake.clone());
         let mut phone = connect_to(port);
         netlink::write(&mut phone, &Message::Hello { protocol: netlink::PROTOCOL, core: "c".into(), game: "OTHER".into(), name: "Phone".into() }).unwrap();
@@ -734,10 +852,11 @@ mod tests {
     /// A phone that introduces itself with `protocol` and then waits.
     fn host_with(protocol: i32, fake: Arc<Fake>) -> (Online, TcpStream) {
         let port = free_port();
-        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: Some(2), window: 8 };
+        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: Some(2), window: 8, options: Vec::new() };
         let online = Online::start(link, fake);
         let mut phone = connect_to(port);
         netlink::write(&mut phone, &Message::Hello { protocol, core: "c".into(), game: "G".into(), name: "Phone".into() }).unwrap();
+        netlink::write(&mut phone, &Message::Options { options: Vec::new() }).unwrap();
         (online, phone)
     }
 
@@ -766,7 +885,7 @@ mod tests {
     fn the_other_side_leaving_is_a_lost_connection() {
         let _serial = lock(&SERIAL);
         let port = free_port();
-        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: Some(2), window: 8 };
+        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: Some(2), window: 8, options: Vec::new() };
         let online = Online::start(link, Arc::new(Fake::default()));
         wait("esperando", || online.status().state == State::Waiting { port });
         drop(connect_to(port));
@@ -779,7 +898,7 @@ mod tests {
     fn stopping_says_stopped() {
         let _serial = lock(&SERIAL);
         let port = free_port();
-        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: Some(2), window: 8 };
+        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: Some(2), window: 8, options: Vec::new() };
         let online = Online::start(link, Arc::new(Fake::default()));
         wait("esperando", || online.status().state == State::Waiting { port });
         let status = Arc::clone(&online.status);
@@ -791,7 +910,7 @@ mod tests {
 
     #[test]
     fn a_bad_address_says_so() {
-        let link = Link { mode: Mode::Join { addr: " 192.168.1.13:port ".into() }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: None, window: 8 };
+        let link = Link { mode: Mode::Join { addr: " 192.168.1.13:port ".into() }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: None, window: 8, options: Vec::new() };
         let online = Online::start(link, Arc::new(Fake::default()));
         wait("endereço", || online.status().ended);
         assert!(matches!(online.status().state, State::BadAddress { ref addr, .. } if addr == "192.168.1.13:port"), "{:?}", online.status());
@@ -803,7 +922,7 @@ mod tests {
         let _serial = lock(&SERIAL);
         let port = free_port();
         let addr = format!("127.0.0.1:{port}");
-        let link = Link { mode: Mode::Join { addr: addr.clone() }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: None, window: 8 };
+        let link = Link { mode: Mode::Join { addr: addr.clone() }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: None, window: 8, options: Vec::new() };
         let online = Online::start(link, Arc::new(Fake::default()));
         wait("conexão recusada", || online.status().ended);
         assert!(matches!(online.status().state, State::CantConnect { addr: ref a, .. } if *a == addr), "{:?}", online.status());

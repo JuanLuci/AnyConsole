@@ -380,7 +380,10 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
     }
 
-    /** The core with its version and the game file's fingerprint. On the connection thread (reads the file). */
+    /**
+     * The core with its version, the game file's fingerprint and the core's options in effect.
+     * On the connection thread (reads the file).
+     */
     private fun netIdentity(): NetIdentity {
         val pkg = intent.getStringExtra(EXTRA_PACKAGE)
         val version = pkg?.let { p ->
@@ -403,7 +406,12 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 }
             }
         } ?: throw IOException("can't read the game")
-        return NetIdentity("$coreKey@${version ?: 0}", game, Build.MODEL)
+        // The options as the core reports them now (API 5), for the other side to compare with.
+        // None when the core can't say: nothing is compared then.
+        val options = core?.takeIf { apiVersion >= 5 }?.let { c ->
+            runCatching { CoreOption.parse(c.options).map { it.key to it.value } }.getOrNull()
+        }.orEmpty()
+        return NetIdentity("$coreKey@${version ?: 0}", game, Build.MODEL, options)
     }
     private lateinit var banner: TextView
     private val bannerQueue = ArrayDeque<String>()

@@ -1306,7 +1306,11 @@ impl App {
             r.notice = Some(t.online_need_address.into());
             return;
         }
-        let Some(pipe) = r.session.as_ref().map(Session::pipe) else { return };
+        let Some(session) = &mut r.session else { return };
+        let pipe = session.pipe();
+        // The options in effect now, for the other side to compare with. One that can't be
+        // read only means nothing is compared.
+        let options = session.get_options().unwrap_or_default().into_iter().map(|o| (o.key, o.value)).collect();
         let game = match online::fingerprint(&r.game.path) {
             Ok(g) => g,
             Err(e) => {
@@ -1322,6 +1326,7 @@ impl App {
             state_file: std::env::temp_dir().join("anyconsole-net-state.bin"),
             delay: None,
             window: online::DEFAULT_WINDOW,
+            options,
         };
         r.online = Some(Online::start(link, pipe));
         r.notice = None;

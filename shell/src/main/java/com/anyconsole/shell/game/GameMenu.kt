@@ -43,6 +43,7 @@ import com.anyconsole.shell.cheevos.Cheevos
 import com.anyconsole.shell.netplay.LocalAddresses
 import com.anyconsole.shell.netplay.Mismatch
 import com.anyconsole.shell.netplay.NetState
+import com.anyconsole.shell.netplay.OptionDiff
 import com.anyconsole.shell.netplay.stream.StreamState
 import com.anyconsole.shell.profile.CoreOptionLayers
 import com.anyconsole.shell.settings.GameView
@@ -658,8 +659,23 @@ private fun NetplayPage(netplay: NetplayState, actions: GameMenuActions, first: 
             )
         }
     }
+    val (peer, optionDiffs) = when (s) {
+        is NetState.Connected -> s.peer to s.optionDiffs
+        is NetState.Playing -> s.peer to s.optionDiffs
+        else -> "" to emptyList<OptionDiff>()
+    }
     if (s is NetState.Playing && s.desyncFrame != null) {
         Text(stringResource(R.string.netplay_desync, s.desyncFrame), color = c.text)
+        // The options that differed are the likely reason.
+        if (optionDiffs.isNotEmpty()) {
+            Text(stringResource(R.string.netplay_desync_options, optionDiffs.joinToString(", ") { it.key }), color = c.text)
+        }
+    } else if (optionDiffs.isNotEmpty()) {
+        // Before playing: a warning, never a refusal (a phone and a PC differ in some options by nature).
+        Text(stringResource(R.string.netplay_options_differ, peer), color = c.text)
+        for (d in optionDiffs) {
+            Text(stringResource(R.string.netplay_option_diff, d.key, d.here, d.there), style = AcTheme.type.label, color = c.textSecondary)
+        }
     }
     if (s is NetState.Connected) {
         when {

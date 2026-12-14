@@ -355,6 +355,15 @@ pub struct Strings {
     pub online_playing: fn(&str, Option<i64>) -> String,
     /// Added to `online_playing`: the frame where the games stopped matching.
     pub online_desync: fn(u32) -> String,
+    /// Added to `online_desync`: the keys of the core options that differed, already joined.
+    pub online_desync_options: fn(&str) -> String,
+    /// Added to `online_connected` and `online_playing`: the core options that differ on the two
+    /// devices, already joined (each an `online_option_diff`).
+    pub online_options_differ: fn(&str) -> String,
+    /// One option that differs: key, value here, value on the other device.
+    pub online_option_diff: fn(&str, &str, &str) -> String,
+    /// How many more differ than the badge lists.
+    pub online_options_more: fn(usize) -> String,
     pub online_ended: &'static str,
     /// The other device's name.
     pub online_peer_left: fn(&str) -> String,
@@ -393,6 +402,20 @@ impl Strings {
         }
     }
 
+    /// The warning about core options that differ between the two devices ("" when none do).
+    /// The badge lists the first few; the rest are counted.
+    fn online_options(&self, s: &online::Status) -> String {
+        const SHOWN: usize = 3;
+        if s.options.is_empty() {
+            return String::new();
+        }
+        let mut parts: Vec<String> = s.options.iter().take(SHOWN).map(|d| (self.online_option_diff)(&d.key, &d.here, &d.there)).collect();
+        if s.options.len() > SHOWN {
+            parts.push((self.online_options_more)(s.options.len() - SHOWN));
+        }
+        (self.online_options_differ)(&parts.join("; "))
+    }
+
     /// What online play is doing, for the badge in the corner of the game.
     pub fn online_status(&self, s: &online::Status) -> String {
         match &s.state {
@@ -400,12 +423,17 @@ impl Strings {
             State::Waiting { port } => (self.online_waiting)(*port),
             State::Connecting { addr } => (self.online_connecting)(addr),
             State::Introducing => self.online_introducing.into(),
-            State::Connected { peer } => (self.online_connected)(peer),
+            State::Connected { peer } => (self.online_connected)(peer) + &self.online_options(s),
             State::Playing { peer, ping_ms } => {
                 let text = (self.online_playing)(peer, *ping_ms);
                 match s.desync {
+                    // After a desync the options are its likely reason: their keys are enough.
+                    Some(frame) if !s.options.is_empty() => {
+                        let keys: Vec<&str> = s.options.iter().map(|d| d.key.as_str()).collect();
+                        text + &(self.online_desync)(frame) + &(self.online_desync_options)(&keys.join(", "))
+                    }
                     Some(frame) => text + &(self.online_desync)(frame),
-                    None => text,
+                    None => text + &self.online_options(s),
                 }
             }
             State::Stopped => self.online_ended.into(),
@@ -639,6 +667,10 @@ pub static EN: Strings = Strings {
         None => format!("Playing with {peer}"),
     },
     online_desync: |frame| format!(" · the games drifted apart at frame {frame}; stop and start again"),
+    online_desync_options: |keys| format!(" · core options that differed: {keys}"),
+    online_options_differ: |list| format!(" · the core options differ, the games may drift apart: {list}"),
+    online_option_diff: |key, here, there| format!("{key} (here {here}, there {there})"),
+    online_options_more: |n| format!("{n} more"),
     online_ended: "Stopped",
     online_peer_left: |peer| format!("{peer} stopped playing"),
     online_other_game: |peer| format!("{peer} opened another game (or another version of the ROM)"),
@@ -865,6 +897,10 @@ pub static PT: Strings = Strings {
         None => format!("Jogando com {peer}"),
     },
     online_desync: |frame| format!(" · os jogos se separaram no quadro {frame}; pare e comece de novo"),
+    online_desync_options: |keys| format!(" · opções do core que eram diferentes: {keys}"),
+    online_options_differ: |list| format!(" · as opções do core são diferentes, os jogos podem se separar: {list}"),
+    online_option_diff: |key, here, there| format!("{key} (aqui {here}, lá {there})"),
+    online_options_more: |n| format!("mais {n}"),
     online_ended: "Parado",
     online_peer_left: |peer| format!("{peer} parou de jogar"),
     online_other_game: |peer| format!("{peer} abriu outro jogo (ou outra versão da ROM)"),
@@ -1037,6 +1073,37 @@ mod tests {
         assert_eq!(EN.online_status(&s), "Playing with Phone · ping 40 ms");
         s.desync = Some(120);
         assert_eq!(PT.online_status(&s), "Jogando com Phone · ping 40 ms · os jogos se separaram no quadro 120; pare e comece de novo");
+    }
+
+    #[test]
+    fn different_options_are_a_warning_and_the_desync_names_them() {
+        let diff = |key: &str, here: &str, there: &str| online::OptionDiff { key: key.into(), here: here.into(), there: there.into() };
+        let mut s = status(State::Connected { peer: "Phone".into() });
+        assert_eq!(EN.online_status(&s), "Connected to Phone; waiting for the game to start…", "no options differ: no warning");
+        s.options = vec![diff("region", "NTSC", "PAL")];
+        assert_eq!(
+            EN.online_status(&s),
+            "Connected to Phone; waiting for the game to start… · the core options differ, the games may drift apart: region (here NTSC, there PAL)"
+        );
+        s.state = State::Playing { peer: "Phone".into(), ping_ms: Some(40) };
+        assert_eq!(
+            PT.online_status(&s),
+            "Jogando com Phone · ping 40 ms · as opções do core são diferentes, os jogos podem se separar: region (aqui NTSC, lá PAL)"
+        );
+        // Past three, the rest are counted.
+        s.options = vec![diff("a", "1", "2"), diff("b", "1", "2"), diff("c", "1", "2"), diff("d", "1", "2"), diff("e", "1", "2")];
+        assert!(EN.online_status(&s).ends_with("a (here 1, there 2); b (here 1, there 2); c (here 1, there 2); 2 more"), "{}", EN.online_status(&s));
+        assert!(PT.online_status(&s).ends_with("; mais 2"));
+        // A desync names the keys that differed.
+        s.desync = Some(120);
+        assert_eq!(
+            EN.online_status(&s),
+            "Playing with Phone · ping 40 ms · the games drifted apart at frame 120; stop and start again · core options that differed: a, b, c, d, e"
+        );
+        assert_eq!(
+            PT.online_status(&s),
+            "Jogando com Phone · ping 40 ms · os jogos se separaram no quadro 120; pare e comece de novo · opções do core que eram diferentes: a, b, c, d, e"
+        );
     }
 
     #[test]

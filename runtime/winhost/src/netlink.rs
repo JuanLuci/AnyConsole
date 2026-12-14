@@ -3,7 +3,8 @@
 //! `NetMessage.kt` on Android (Java's `DataOutputStream`: big-endian, strings
 //! as `writeUTF`), so a PC can play with a phone.
 //!
-//! A tag byte, then the fields. Who each side is ([`Message::Hello`]) and the
+//! A tag byte, then the fields. Who each side is ([`Message::Hello`]), the core
+//! options it runs with ([`Message::Options`], right after the Hello) and the
 //! round trip ([`Message::Ping`], [`Message::Pong`]); then, playing together,
 //! the host's starting state ([`Message::Begin`]), the pads and fingerprints the
 //! cores trade ([`Message::Lines`]; they also go by UDP, see [`crate::padlink`]) and the
@@ -12,10 +13,13 @@
 use std::io::{self, Read, Write};
 
 /// Bumped whenever the messages change (`NetMessage.PROTOCOL`).
-pub const PROTOCOL: i32 = 3;
+pub const PROTOCOL: i32 = 4;
 /// The biggest state `Begin` carries.
 pub const MAX_STATE: usize = 48 << 20;
 const MAX_LINES: usize = 256 << 10;
+/// The most bytes an [`Message::Options`] carries after its size: what doesn't fit is left out
+/// when writing, and a bigger one is refused when reading (before anything is allocated).
+pub const MAX_OPTIONS: usize = 64 << 10;
 
 const HELLO: u8 = 1;
 const PING: u8 = 2;
@@ -23,6 +27,7 @@ const PONG: u8 = 3;
 const BEGIN: u8 = 4;
 const LINES: u8 = 5;
 const END: u8 = 6;
+const OPTIONS: u8 = 7;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Message {
@@ -34,6 +39,9 @@ pub enum Message {
     /// `first` is the number of the first line ([`crate::padlink::Outbox`]).
     Lines { first: i32, text: String },
     End,
+    /// The key and the current value of every option the core declared (`get-options`), in the
+    /// core's order. Sent right after the [`Message::Hello`]; see [`crate::online::differing_options`].
+    Options { options: Vec<(String, String)> },
 }
 
 /// Java's modified UTF-8 (`DataOutputStream.writeUTF`): a length of two bytes, then
@@ -106,6 +114,45 @@ fn read_i64(input: &mut impl Read) -> io::Result<i64> {
     Ok(i64::from_be_bytes(b))
 }
 
+/// What follows an [`Message::Options`]'s size: the count, then each key and value as `writeUTF`.
+/// An option that would take the body past [`MAX_OPTIONS`] is left out (and so is one too long
+/// for `writeUTF`): the other side then has nothing to compare it with, which is no warning.
+fn options_body(options: &[(String, String)]) -> Vec<u8> {
+    let mut pairs = Vec::new();
+    let mut count = 0i32;
+    for (key, value) in options {
+        let mut pair = Vec::new();
+        if write_utf(&mut pair, key).is_err() || write_utf(&mut pair, value).is_err() || 4 + pairs.len() + pair.len() > MAX_OPTIONS {
+            continue;
+        }
+        pairs.extend_from_slice(&pair);
+        count += 1;
+    }
+    let mut body = count.to_be_bytes().to_vec();
+    body.extend_from_slice(&pairs);
+    body
+}
+
+fn read_options(input: &mut impl Read) -> io::Result<Vec<(String, String)>> {
+    let size = usize::try_from(read_i32(input)?).ok().filter(|s| *s <= MAX_OPTIONS).ok_or_else(|| bad("options size"))?;
+    let mut body = vec![0u8; size];
+    input.read_exact(&mut body)?;
+    let mut body = body.as_slice();
+    let count = read_i32(&mut body)?;
+    if count < 0 {
+        return Err(bad("options count"));
+    }
+    let mut options = Vec::new();
+    for _ in 0..count {
+        // A count bigger than the body runs out of bytes here: an error, not a big allocation.
+        options.push((read_utf(&mut body)?, read_utf(&mut body)?));
+    }
+    if !body.is_empty() {
+        return Err(bad("options size"));
+    }
+    Ok(options)
+}
+
 /// Writes the message and flushes.
 pub fn write(out: &mut impl Write, m: &Message) -> io::Result<()> {
     // One buffer, one write: the message never goes out in pieces.
@@ -140,6 +187,12 @@ pub fn write(out: &mut impl Write, m: &Message) -> io::Result<()> {
             buf.extend_from_slice(text.as_bytes());
         }
         Message::End => buf.push(END),
+        Message::Options { options } => {
+            buf.push(OPTIONS);
+            let body = options_body(options);
+            buf.extend_from_slice(&(body.len() as i32).to_be_bytes());
+            buf.extend_from_slice(&body);
+        }
     }
     out.write_all(&buf)?;
     out.flush()
@@ -179,6 +232,7 @@ pub fn read(input: &mut impl Read) -> io::Result<Message> {
             Message::Lines { first, text: String::from_utf8_lossy(&text).into_owned() }
         }
         END => Message::End,
+        OPTIONS => Message::Options { options: read_options(input)? },
         other => return Err(bad(&format!("unknown message {other}"))),
     })
 }
@@ -203,6 +257,8 @@ mod tests {
         round_trip(Message::Begin { players: 2, input_delay: 2, window: 8, token: -42, state: vec![1, 2, 3, 0, 255] });
         round_trip(Message::Lines { first: 7, text: "I 1 0 5\nC 3 9\n".into() });
         round_trip(Message::End);
+        round_trip(Message::Options { options: vec![("mgba_skip_bios".into(), "OFF".into()), ("é".into(), String::new())] });
+        round_trip(Message::Options { options: vec![] });
     }
 
     #[test]
@@ -215,6 +271,48 @@ mod tests {
         wire.clear();
         write(&mut wire, &Message::Hello { protocol: 2, core: "ab".into(), game: String::new(), name: "é".into() }).unwrap();
         assert_eq!(wire, [1, 0, 0, 0, 2, 0, 2, b'a', b'b', 0, 0, 0, 2, 0xC3, 0xA9]);
+    }
+
+    #[test]
+    fn options_are_the_bytes_the_phone_reads() {
+        // The same bytes are checked in NetplayTest.kt: tag, size of what follows, count, then
+        // each key and value as writeUTF.
+        let m = Message::Options { options: vec![("a".into(), "1".into()), ("é".into(), "x".into())] };
+        let want = [7, 0, 0, 0, 17, 0, 0, 0, 2, 0, 1, b'a', 0, 1, b'1', 0, 2, 0xC3, 0xA9, 0, 1, b'x'];
+        let mut wire = Vec::new();
+        write(&mut wire, &m).unwrap();
+        assert_eq!(wire, want);
+        assert_eq!(read(&mut want.as_slice()).unwrap(), m);
+    }
+
+    #[test]
+    fn options_too_big_are_refused_before_allocating() {
+        // The same bytes are checked in NetplayTest.kt: a size one past the limit.
+        assert_eq!(MAX_OPTIONS, 65536);
+        let wire = [7u8, 0, 1, 0, 1];
+        assert!(read(&mut wire.as_slice()).is_err());
+        // A negative size, a count the body can't hold, and bytes left over.
+        assert!(read(&mut [7u8, 0xFF, 0xFF, 0xFF, 0xFF].as_slice()).is_err());
+        assert!(read(&mut [7u8, 0, 0, 0, 4, 0x7F, 0xFF, 0xFF, 0xFF].as_slice()).is_err());
+        assert!(read(&mut [7u8, 0, 0, 0, 5, 0, 0, 0, 0, 9].as_slice()).is_err());
+        assert!(read(&mut [7u8, 0, 0, 0, 4, 0xFF, 0xFF, 0xFF, 0xFF].as_slice()).is_err());
+    }
+
+    #[test]
+    fn options_that_do_not_fit_are_left_out() {
+        // 300 options of about 230 bytes: only what fits in MAX_OPTIONS goes.
+        let options: Vec<(String, String)> = (0..300).map(|i| (format!("key{i:03}"), "v".repeat(220))).collect();
+        let mut wire = Vec::new();
+        write(&mut wire, &Message::Options { options: options.clone() }).unwrap();
+        assert!(wire.len() <= 1 + 4 + MAX_OPTIONS);
+        let Message::Options { options: got } = read(&mut wire.as_slice()).unwrap() else { panic!() };
+        assert!(got.len() > 200 && got.len() < 300, "{}", got.len());
+        assert_eq!(got[..], options[..got.len()]);
+        // One too long for writeUTF is left out; the rest still go.
+        let huge = vec![("big".to_string(), "x".repeat(70_000)), ("small".to_string(), "1".to_string())];
+        wire.clear();
+        write(&mut wire, &Message::Options { options: huge }).unwrap();
+        assert_eq!(read(&mut wire.as_slice()).unwrap(), Message::Options { options: vec![("small".into(), "1".into())] });
     }
 
     #[test]

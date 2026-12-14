@@ -26,8 +26,11 @@ sealed interface NetState {
     data class Waiting(val addresses: List<LocalAddress>, val port: Int) : NetState
     data class Connecting(val target: String) : NetState
 
-    /** Talking to [peer]; [pingMs] is the last round trip, null until the first. */
-    data class Connected(val peer: String, val pingMs: Int?) : NetState
+    /**
+     * Talking to [peer]; [pingMs] is the last round trip, null until the first. [optionDiffs]: the
+     * core options that differ on the two devices, a warning before playing.
+     */
+    data class Connected(val peer: String, val pingMs: Int?, val optionDiffs: List<OptionDiff> = emptyList()) : NetState
 
     /** Playing together with [peer]. [desyncFrame] is set if the two games stopped agreeing. */
     data class Playing(
@@ -36,6 +39,8 @@ sealed interface NetState {
         val desyncFrame: Int? = null,
         /** The worst of the recent pings: a spike the median hides. */
         val worstMs: Int? = null,
+        /** The core options that differ on the two devices: the likely reason for a desync. */
+        val optionDiffs: List<OptionDiff> = emptyList(),
     ) : NetState
 
     /** The other side has another core, game or app version. */
@@ -74,7 +79,7 @@ interface PlayBridge {
 /**
  * One connection to another AnyConsole, over TCP (the same Wi-Fi, or
  * Tailscale from anywhere): both say who they are, refuse if the core or the
- * game differ, then ping each other every second. Once connected the host can
+ * game differ, warn if the core options differ, then ping each other every second. Once connected the host can
  * [play]: the games start from the host's state and the two cores trade pads
  * through this link (see [PlayBridge]). Everything runs on its own threads;
  * [onState] is called from them. [close] ends it without a report.
@@ -94,6 +99,7 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
     @Volatile private var socket: Socket? = null
     @Volatile private var output: DataOutputStream? = null
     @Volatile private var peerName = ""
+    @Volatile private var optionDiffs = emptyList<OptionDiff>()
     @Volatile private var lastPing: Int? = null
     private val recentPings = ArrayDeque<Int>()
     @Volatile private var playing = false
@@ -261,14 +267,18 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
 
         val mine = me()
         send(mine.hello())
+        send(NetMessage.Options(mine.options))
         val hello = NetMessage.read(input) as? NetMessage.Hello ?: throw IOException("no hello")
-        // Each side checks on its own, so both see why.
+        // Each side checks on its own, so both see why. Before anything else is read: an older
+        // version sends no options.
         mine.mismatch(hello)?.let {
             report(NetState.Refused(it, hello.name))
             return
         }
+        val theirs = NetMessage.read(input) as? NetMessage.Options ?: throw IOException("no options")
+        optionDiffs = OptionDiff.between(mine.options, theirs.options)
         peerName = hello.name
-        report(NetState.Connected(hello.name, null))
+        report(NetState.Connected(hello.name, null, optionDiffs))
         udp?.let { listen(it) }
         thread(name = "netplay-ping", isDaemon = true) {
             var n = 0
@@ -295,7 +305,7 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
                     }
                     report(current())
                 }
-                is NetMessage.Hello -> Unit
+                is NetMessage.Hello, is NetMessage.Options -> Unit
                 is NetMessage.Begin -> onBegin(m)
                 is NetMessage.Lines -> if (playing) deliver(m.first, m.text.split('\n').filter { it.isNotEmpty() })
                 NetMessage.End -> if (playing) {
@@ -312,9 +322,9 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
     private fun medianPing(): Int? = synchronized(recentPings) { recentPings.sorted().let { it.getOrNull(it.size / 2) } }
 
     private fun current(): NetState = when {
-        playing -> NetState.Playing(peerName, lastPing, desyncFrame, synchronized(recentPings) { recentPings.maxOrNull() })
+        playing -> NetState.Playing(peerName, lastPing, desyncFrame, synchronized(recentPings) { recentPings.maxOrNull() }, optionDiffs)
         cantPlay -> NetState.Unsupported
-        else -> NetState.Connected(peerName, lastPing)
+        else -> NetState.Connected(peerName, lastPing, optionDiffs)
     }
 
     /** Playing was refused (by this core or the other): stays on screen until the next try, not until the next ping. */

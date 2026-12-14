@@ -5,8 +5,15 @@ import java.security.MessageDigest
 /**
  * Who this side is, to check before playing together: the same core (and its
  * version) and the same game file. [name] is only shown to the other side.
+ * [options] are the core's options in effect (key and value, ICore.getOptions): the
+ * other side compares them with its own and warns about the ones that differ.
  */
-data class NetIdentity(val core: String, val game: String, val name: String) {
+data class NetIdentity(
+    val core: String,
+    val game: String,
+    val name: String,
+    val options: List<Pair<String, String>> = emptyList(),
+) {
 
     /** Why [other] can't play with this side, or null if it can. */
     fun mismatch(other: NetMessage.Hello): Mismatch? = when {
