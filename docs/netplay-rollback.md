@@ -49,7 +49,7 @@ confirmed, or where this side could not repair a prediction. Interval: 60 frames
   core's state to a file; the state goes to the guest in a `Begin` message and the guest starts from it with
   `sendState = false`. From then on a pump thread carries `netplayPull` lines to the other side's
   `netplayPush` (every 3 ms). The host is player 1, the guest player 2, with `inputDelay` 2 and `window` 8.
-- **The pads travel two ways at once** (protocol 3, `NetLines.kt` / `padlink.rs`). Each `I`/`C` line gets a
+- **The pads travel two ways at once** (since protocol 3, `NetLines.kt` / `padlink.rs`). Each `I`/`C` line gets a
   sequence number and goes in a TCP `Lines` message (which always arrives) and in a UDP datagram on the same
   port number that repeats the newest 32 lines. The receiver hands each line to the core once and in order,
   whichever copy comes first. Why: on Wi-Fi the PC lost about 2% of its TCP segments, and every loss held the
@@ -61,6 +61,42 @@ confirmed, or where this side could not repair a prediction. Interval: 60 frames
   alone, as before.
 - A session needs a core that can serialize, and refuses hardcore achievements. A core on API < 9 only
   checks the connection.
+
+## Core options
+
+Both devices must run the same emulation, and some core options change it (a region, a CPU timing, a
+hack). The connection check refuses another protocol, core or game, but not other options: a phone and a
+PC differ in some of them by nature, so different options are a **warning**, never a refusal. The app
+never changes a player's options by itself.
+
+- **On the wire** (protocol 4): right after its `Hello`, each side sends an `Options` message with the key
+  and current value of every option its core declared (`ICore.getOptions` on Android, `get-options` on
+  Windows), in the core's order. Tag 7, then an `int` with the size of what follows, then an `int` count
+  and each key and value as `writeUTF`. The size is at most `MAX_OPTIONS` (64 KiB): the writer leaves out
+  options that don't fit, and the reader refuses a bigger one before allocating anything. Each side
+  checks the other's protocol before reading on, so an older version is still told apart by its `Hello`;
+  Windows answers with its own `Hello` before that check, so the other side learns the versions differ
+  too, and sends `Options` only to the same version.
+- **Changed while connected** (`NetLink.updateOptions`, `Online::set_options`): when a player changes an
+  option from the game menu, before or during a game, that side sends `Options` again with the whole list,
+  and both compare again; values that match again clear the warning. Android reads the list back from
+  the core after the change (the core may not take a value as asked) and writes it to the socket on a
+  thread of the link's; Windows reads it back too, and the session's thread sends it.
+- **Comparing** (`OptionDiff.between` in `OptionDiff.kt`, `differing_options` in `online.rs`): the keys both
+  sides have with different values, in this side's order. A key only one side has (another build of the
+  core, or a core that reports none) is no warning, and neither is a key in the ignored list
+  (`OptionDiff.IGNORED`, `IGNORED_OPTIONS`): options that never change the emulation, such as a
+  renderer. That list starts empty; each key added needs a link to the core's code that shows it, and
+  both lists must stay the same.
+- **What the players see**: on Android the online page lists the options that differ (the first three,
+  then how many more), with the value on each side, as soon as the devices are connected, before the host
+  presses *Play together*; a difference that appears during a game shows as a short toast on both
+  devices, since the players are in the game. On Windows the corner of the picture only says how many
+  differ, and the *Play online* panel of the game menu lists them with both values; a Windows host starts
+  the game as soon as the other device connects, so there it shows as the game starts. Keys and values
+  come from the network and are cut on screen when very long. If the games later stop agreeing, the
+  desync message names every option that differed at some point in the game, even one changed back since.
+- Streaming is not affected: only one device runs the game there.
 
 ## Not done
 

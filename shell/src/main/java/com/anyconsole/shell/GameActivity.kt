@@ -114,6 +114,7 @@ import com.anyconsole.shell.netplay.LinkQuality
 import com.anyconsole.shell.netplay.NetIdentity
 import com.anyconsole.shell.netplay.NetLink
 import com.anyconsole.shell.netplay.NetState
+import com.anyconsole.shell.netplay.OptionDiff
 import com.anyconsole.shell.netplay.PlayBridge
 import com.anyconsole.shell.netplay.stream.StreamHost
 import com.anyconsole.shell.netplay.stream.StreamPacket
@@ -243,7 +244,15 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         net?.close()
         holdWifi()
         lateinit var link: NetLink
-        link = NetLink(::netIdentity) { s -> runOnUiThread { if (net === link) { netState = s; updateNetBadge() } } }
+        link = NetLink(::netIdentity) { s ->
+            runOnUiThread {
+                if (net === link) {
+                    announceNewOptionDiffs(netState, s)
+                    netState = s
+                    updateNetBadge()
+                }
+            }
+        }
         // An older core has no rollback: the link only checks the connection then.
         if (apiVersion >= 9) link.bridge = playBridge
         link.onTimings = { Log.i(TAG, it) }
@@ -252,6 +261,18 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         netState = NetState.Idle
         updateNetBadge()
         go(link)
+    }
+
+    /**
+     * During a game, a core option that starts to differ on the two devices (changed on either
+     * one) is said at once: the player is in the game, not on the online page.
+     */
+    private fun announceNewOptionDiffs(before: NetState, after: NetState) {
+        if (before !is NetState.Playing || after !is NetState.Playing) return
+        val new = OptionDiff.appeared(before.optionDiffs, after.optionDiffs)
+        if (new.isEmpty()) return
+        val keys = new.joinToString(", ") { OptionDiff.shorten(it.key, OptionDiff.KEY_MAX) }
+        toast(getString(R.string.netplay_options_now_differ, after.peer, keys))
     }
 
     /** Top right while playing online: a dot (green, yellow, red) and the ping, so a bad link is not a mystery. */
@@ -380,7 +401,10 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
     }
 
-    /** The core with its version and the game file's fingerprint. On the connection thread (reads the file). */
+    /**
+     * The core with its version, the game file's fingerprint and the core's options in effect.
+     * On the connection thread (reads the file).
+     */
     private fun netIdentity(): NetIdentity {
         val pkg = intent.getStringExtra(EXTRA_PACKAGE)
         val version = pkg?.let { p ->
@@ -403,7 +427,12 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 }
             }
         } ?: throw IOException("can't read the game")
-        return NetIdentity("$coreKey@${version ?: 0}", game, Build.MODEL)
+        // The options as the core reports them now (API 5), for the other side to compare with.
+        // None when the core can't say: nothing is compared then.
+        val options = core?.takeIf { apiVersion >= 5 }?.let { c ->
+            runCatching { CoreOption.parse(c.options).map { it.key to it.value } }.getOrNull()
+        }.orEmpty()
+        return NetIdentity("$coreKey@${version ?: 0}", game, Build.MODEL, options)
     }
     private lateinit var banner: TextView
     private val bannerQueue = ArrayDeque<String>()
@@ -918,15 +947,22 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
     }
 
-    /** Asks the core for the option list (API 5) and shows it. */
-    private fun refreshCoreOptions() {
+    /**
+     * Asks the core for the option list (API 5) and shows it; it comes after the changes queued
+     * before it. With [changed], an online connection also gets it, as the core took the values,
+     * for the other device to compare.
+     */
+    private fun refreshCoreOptions(changed: Boolean = false) {
         options = options.copy(coreLayers = coreLayers())
         if (apiVersion < 5) {
             options = options.copy(core = emptyList(), coreTooOld = true)
             return
         }
+        val link = net.takeIf { changed }
         onCore { c ->
             val list = CoreOption.parse(c.options)
+            // On the core's thread; the link writes to the socket on one of its own.
+            link?.updateOptions(list.map { it.key to it.value })
             runOnUiThread { options = options.copy(core = list, coreTooOld = false) }
         }
     }
@@ -1634,7 +1670,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             // Shows it now; the list comes back from the core with the value it accepted.
             options = options.copy(core = options.core?.map { if (it.key == key) it.copy(value = value) else it })
             onCore { it.setOption(key, value) }
-            refreshCoreOptions()
+            refreshCoreOptions(changed = true)
         }
 
         override fun autoCoreOption(key: String) {
@@ -1642,7 +1678,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             (if (options.perGame) gameCoreOptions else coreOptions).remove(key)
             options = options.copy(core = options.core?.map { if (it.key == key) it.copy(value = value) else it })
             onCore { it.setOption(key, value) }
-            refreshCoreOptions()
+            refreshCoreOptions(changed = true)
         }
 
         override fun resetCoreOptions() {
@@ -1675,7 +1711,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 applyView(c, view)
                 for (key in gameKeys) global[key]?.let { c.setOption(key, it) }
             }
-            refreshCoreOptions()
+            refreshCoreOptions(changed = true)
             toast(getString(R.string.game_restored))
         }
 

@@ -43,6 +43,7 @@ import com.anyconsole.shell.cheevos.Cheevos
 import com.anyconsole.shell.netplay.LocalAddresses
 import com.anyconsole.shell.netplay.Mismatch
 import com.anyconsole.shell.netplay.NetState
+import com.anyconsole.shell.netplay.OptionDiff
 import com.anyconsole.shell.netplay.stream.StreamState
 import com.anyconsole.shell.profile.CoreOptionLayers
 import com.anyconsole.shell.settings.GameView
@@ -658,8 +659,41 @@ private fun NetplayPage(netplay: NetplayState, actions: GameMenuActions, first: 
             )
         }
     }
+    val (peer, optionDiffs) = when (s) {
+        is NetState.Connected -> s.peer to s.optionDiffs
+        is NetState.Playing -> s.peer to s.optionDiffs
+        else -> "" to emptyList<OptionDiff>()
+    }
     if (s is NetState.Playing && s.desyncFrame != null) {
         Text(stringResource(R.string.netplay_desync, s.desyncFrame), color = c.text)
+        // Every option that differed in this game is a likely reason, even one changed back since.
+        if (s.differed.isNotEmpty()) {
+            val keys = s.differed.joinToString(", ") { OptionDiff.shorten(it, OptionDiff.KEY_MAX) }
+            Text(stringResource(R.string.netplay_desync_options, keys), color = c.text)
+        }
+    } else if (optionDiffs.isNotEmpty()) {
+        // A warning, never a refusal (a phone and a PC differ in some options by nature). The
+        // first few, so a core with many doesn't push the buttons far down.
+        Text(stringResource(R.string.netplay_options_differ, peer), color = c.text)
+        for (d in optionDiffs.take(SHOWN_OPTION_DIFFS)) {
+            Text(
+                stringResource(
+                    R.string.netplay_option_diff,
+                    OptionDiff.shorten(d.key, OptionDiff.KEY_MAX),
+                    OptionDiff.shorten(d.here, OptionDiff.VALUE_MAX),
+                    OptionDiff.shorten(d.there, OptionDiff.VALUE_MAX),
+                ),
+                style = AcTheme.type.label,
+                color = c.textSecondary,
+            )
+        }
+        if (optionDiffs.size > SHOWN_OPTION_DIFFS) {
+            Text(
+                stringResource(R.string.netplay_options_more, optionDiffs.size - SHOWN_OPTION_DIFFS),
+                style = AcTheme.type.label,
+                color = c.textSecondary,
+            )
+        }
     }
     if (s is NetState.Connected) {
         when {
@@ -686,6 +720,9 @@ private fun NetplayPage(netplay: NetplayState, actions: GameMenuActions, first: 
         enabled = LocalAddresses.parseTarget(target) != null,
     )
 }
+
+/** How many of the core options that differ the online page lists; the rest are counted. */
+private const val SHOWN_OPTION_DIFFS = 3
 
 /** Streaming mode, for consoles too heavy to run on both devices: the guest only watches and sends its pad. */
 @Composable

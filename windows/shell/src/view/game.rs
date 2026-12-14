@@ -82,9 +82,12 @@ fn net_button<'a>(app: &App, t: Target, name: &'static str) -> El<'a> {
 fn online_panel<'a>(app: &'a App, r: &'a Running) -> El<'a> {
     let c = app.colors;
     let t = app.t;
-    let status = match &r.online {
-        Some(o) => t.online_status(&o.status()),
-        None => t.online_intro.to_string(),
+    let (status, lines) = match &r.online {
+        Some(o) => {
+            let s = o.status();
+            (t.online_status(&s), t.online_option_lines(&s))
+        }
+        None => (t.online_intro.to_string(), Vec::new()),
     };
     let address = text_input(t.online_address, &app.net_addr)
         .id("net-addr")
@@ -93,22 +96,34 @@ fn online_panel<'a>(app: &'a App, r: &'a Running) -> El<'a> {
         .size(size::BODY)
         .padding([10, 12])
         .style(style::text_field(c));
-    container(
-        column![
-            label(t.menu_online, size::HEADING, BOLD, c.text),
-            label((t.online_host_hint)(online::DEFAULT_PORT), size::CAPTION, MEDIUM, c.text_secondary),
-            net_button(app, Target::NetHost, t.online_host),
-            label(t.online_join_hint, size::CAPTION, MEDIUM, c.text_secondary),
-            address,
-            row![net_button(app, Target::NetJoin, t.online_join), net_button(app, Target::NetStop, t.online_stop)].spacing(4),
-            label(status, size::BODY, MEDIUM, alpha(c.text, 0.9)),
-        ]
-        .spacing(10)
-        .width(380),
-    )
-    .padding(20)
-    .style(style::panel(c))
-    .into()
+    let mut body = column![
+        label(t.menu_online, size::HEADING, BOLD, c.text),
+        label((t.online_host_hint)(online::DEFAULT_PORT), size::CAPTION, MEDIUM, c.text_secondary),
+        net_button(app, Target::NetHost, t.online_host),
+        label(t.online_join_hint, size::CAPTION, MEDIUM, c.text_secondary),
+        address,
+        row![net_button(app, Target::NetJoin, t.online_join), net_button(app, Target::NetStop, t.online_stop)].spacing(4),
+        label(status, size::BODY, MEDIUM, alpha(c.text, 0.9)),
+    ]
+    .spacing(10)
+    .width(380);
+    // The core options that differ, with both values: here, not over the picture. A core with
+    // many of them scrolls.
+    let panel = if lines.is_empty() {
+        container(body)
+    } else {
+        let mut list = column![].spacing(4);
+        for line in lines {
+            list = list.push(label(line, size::CAPTION, MEDIUM, c.text_secondary));
+        }
+        body = body.push(
+            scrollable(list.padding(Padding { right: 12.0, ..Padding::ZERO }))
+                .direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(4).scroller_width(4)))
+                .height(Length::Fill),
+        );
+        container(body).height(Length::Fill)
+    };
+    panel.padding(20).style(style::panel(c)).into()
 }
 
 /// "Game speed": slow motion, normal and fast forward; the key holds fast forward too.

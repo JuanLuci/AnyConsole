@@ -673,6 +673,8 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
         let mut sent_hello = false;
         if let Some(core_id) = &cfg.net_core {
             send(&mut writer, &Message::Hello { protocol: netlink::PROTOCOL, core: core_id.clone(), game: cfg.net_game.clone(), name: "PC".into() })?;
+            // Each Hello is followed by the core's options; the harness sends none (nothing to compare).
+            send(&mut writer, &Message::Options { options: Vec::new() })?;
             sent_hello = true;
         }
         let hello = match rx.recv_timeout(Duration::from_secs(10)) {
@@ -688,6 +690,7 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
         }
         if !sent_hello {
             send(&mut writer, &Message::Hello { protocol: netlink::PROTOCOL, core: peer_core, game: cfg.net_game.clone(), name: "PC".into() })?;
+            send(&mut writer, &Message::Options { options: Vec::new() })?;
         }
 
         let state_file = std::path::absolute(cfg.out.join("net-state.bin")).map_err(|e| e.to_string())?;
@@ -718,6 +721,7 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
                         rtt_ms = Some(((start.elapsed().as_nanos() as i64 - t) / 1_000_000).max(0));
                     }
                     Ok(Ok(Message::Hello { .. })) => {}
+                    Ok(Ok(Message::Options { options })) => println!("o outro lado mandou {} opções do core", options.len()),
                     Ok(Ok(Message::Begin { players, input_delay, window, token, state })) => {
                         if playing {
                             continue;

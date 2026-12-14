@@ -41,6 +41,11 @@
     <string name="netplay_core_old">Este core é antigo demais para jogar online: atualize-o.</string>
     <string name="netplay_unsupported">Este core não joga online (sem save state, ou conquistas em hardcore).</string>
     <string name="netplay_desync">Os dois jogos deixaram de concordar (a partir do quadro %1$d). Pare e comece de novo.</string>
+    <string name="netplay_desync_options">Opções do core que eram diferentes: %1$s</string>
+    <string name="netplay_options_differ">%1$s está com outras opções do core. Os jogos podem se separar; dá para jogar assim mesmo:</string>
+    <string name="netplay_option_diff">%1$s: %2$s aqui, %3$s lá</string>
+    <string name="netplay_options_more">mais %1$d</string>
+    <string name="netplay_options_now_differ">As opções do core agora são diferentes das de %1$s: %2$s</string>
     <string name="netplay_closed">A conexão caiu ou o outro lado saiu.</string>
     <string name="stream_section">Transmitir o jogo</string>
     <string name="stream_hint">Para consoles pesados (GameCube, Wii, PS2): assista a um jogo rodando em outro aparelho e jogue como outro jogador. Digite o endereço dele.</string>
