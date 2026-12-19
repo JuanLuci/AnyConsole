@@ -21,7 +21,7 @@ class FpsMeter {
             speed?.let { append(" · ").append((it * 100).roundToInt()).append('%') }
         }
 
-        /** "8,3 ms · pior 15,1 ms" ([worst] is the word "worst" in the UI language). */
+        /** "8.3 ms · worst 15.1 ms" ([worst] is the word "worst" in the UI language). */
         fun timing(worst: String): String? {
             val avg = frameMs ?: return null
             return buildString {

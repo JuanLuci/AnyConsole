@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.AnyConsole" parent="android:Theme.Material.NoActionBar">
-        <!-- Mesmo fundo da biblioteca, pra não piscar branco ao abrir. -->
+        <!-- Same background as the library, so it doesn't flash white on opening. -->
         <item name="android:windowBackground">@color/ac_background</item>
     </style>
 

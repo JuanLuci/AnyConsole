@@ -89,7 +89,7 @@ open class AppFilesProvider : DocumentsProvider() {
 
     override fun createDocument(parentDocumentId: String, mimeType: String, displayName: String): String {
         val dir = fileOf(parentDocumentId)
-        val name = safeName(displayName) ?: throw FileNotFoundException("nome inválido: $displayName")
+        val name = safeName(displayName) ?: throw FileNotFoundException("invalid name: $displayName")
         var f = File(dir, name)
         // Duplicate name: "x (1).bin", as Android itself does.
         var n = 1
@@ -100,24 +100,24 @@ open class AppFilesProvider : DocumentsProvider() {
             n++
         }
         val ok = if (mimeType == Document.MIME_TYPE_DIR) f.mkdir() else f.createNewFile()
-        if (!ok) throw FileNotFoundException("não deu pra criar ${f.name}")
+        if (!ok) throw FileNotFoundException("could not create ${f.name}")
         notifyChildren(dir)
         return docId(base, f)
     }
 
     override fun deleteDocument(documentId: String) {
         val f = fileOf(documentId)
-        if (f == base) throw FileNotFoundException("a raiz não sai")
-        if (!f.deleteRecursively()) throw FileNotFoundException("não deu pra apagar ${f.name}")
+        if (f == base) throw FileNotFoundException("the root cannot be deleted")
+        if (!f.deleteRecursively()) throw FileNotFoundException("could not delete ${f.name}")
         f.parentFile?.let { notifyChildren(it) }
     }
 
     override fun renameDocument(documentId: String, displayName: String): String {
         val f = fileOf(documentId)
-        val name = safeName(displayName) ?: throw FileNotFoundException("nome inválido: $displayName")
-        if (f == base) throw FileNotFoundException("a raiz não muda de nome")
+        val name = safeName(displayName) ?: throw FileNotFoundException("invalid name: $displayName")
+        if (f == base) throw FileNotFoundException("the root cannot be renamed")
         val to = File(f.parentFile, name)
-        if (to.exists() || !f.renameTo(to)) throw FileNotFoundException("não deu pra renomear pra $name")
+        if (to.exists() || !f.renameTo(to)) throw FileNotFoundException("could not rename to $name")
         f.parentFile?.let { notifyChildren(it) }
         return docId(base, to)
     }
@@ -131,7 +131,7 @@ open class AppFilesProvider : DocumentsProvider() {
     override fun getDocumentType(documentId: String): String = mimeOf(fileOf(documentId))
 
     protected fun fileOf(documentId: String): File =
-        resolve(base, documentId) ?: throw FileNotFoundException("fora da pasta do app: $documentId")
+        resolve(base, documentId) ?: throw FileNotFoundException("outside the app's folder: $documentId")
 
     private fun addRow(c: MatrixCursor, f: File) {
         val b = base

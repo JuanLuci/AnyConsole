@@ -71,8 +71,8 @@ $installed = @(& $adb shell pm list packages com.anyconsole) -replace "^package:
 
 $failed = 0
 foreach ($c in $cases) {
-    if (-not (Test-Path $c.Rom)) { "PULADO  $($c.Name): falta $($c.Rom)"; continue }
-    if ($c.Needs -and $installed -notcontains $c.Needs) { "PULADO  $($c.Name): falta instalar $($c.Needs)"; continue }
+    if (-not (Test-Path $c.Rom)) { "SKIPPED $($c.Name): missing $($c.Rom)"; continue }
+    if ($c.Needs -and $installed -notcontains $c.Needs) { "SKIPPED $($c.Name): not installed: $($c.Needs)"; continue }
     $a = @("-Rom", $c.Rom, "-Frames", "$($c.Frames)", "-Out", "suite-$($c.Name)")
     if ($c.Ref) { $a += @("-Ref", $c.Ref) }
     if ($c.Core) { $a += @("-Core", $c.Core) }
@@ -83,7 +83,7 @@ foreach ($c in $cases) {
     $out = powershell -ExecutionPolicy Bypass -File $run @a 2>&1
     $text = $out -join "`n"
     $ok = $text -match "INSTRUMENTATION_CODE: -1"
-    if ($c.Ref -and $text -notmatch "diferencas_ref=0\b") { $ok = $false }
+    if ($c.Ref -and $text -notmatch "ref_diff=0\b") { $ok = $false }
     if ($ok -and $c.SnesExpect) {
         $png = Join-Path $here "out\suite-$($c.Name)\f*.png"
         $check = powershell -ExecutionPolicy Bypass -File (Join-Path $here "snes-input.ps1") -Png $png -Expect $c.SnesExpect
@@ -91,10 +91,10 @@ foreach ($c in $cases) {
     }
     if ($ok -and $c.Pixels) {
         $check = powershell -ExecutionPolicy Bypass -File (Join-Path $here "pixel-check.ps1") -Dir (Join-Path $here "out\suite-$($c.Name)") -Expect $c.Pixels -Tolerance 24
-        if ($LASTEXITCODE) { $ok = $false; $check | Where-Object { $_ -match "FALHOU|FALTA" } }
+        if ($LASTEXITCODE) { $ok = $false; $check | Where-Object { $_ -match "FAILED|MISSING" } }
     }
-    $info = (($out | Select-String "^tempo=|diferencas" | Select-Object -First 2 | ForEach-Object { $_.Line }) -join "  ")
-    if ($ok) { "ok      $($c.Name)  $info" } else { "FALHOU  $($c.Name)  $info"; $failed++ }
+    $info = (($out | Select-String "^time=|ref_diff" | Select-Object -First 2 | ForEach-Object { $_.Line }) -join "  ")
+    if ($ok) { "ok      $($c.Name)  $info" } else { "FAILED  $($c.Name)  $info"; $failed++ }
 }
-"$failed falha(s). Frames em $here\out\suite-*"
+"$failed failure(s). Frames in $here\out\suite-*"
 exit [int]($failed -gt 0)

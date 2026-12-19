@@ -57,7 +57,7 @@ pub fn slots(game: &Game) -> Vec<Slot> {
 /// Writes the thumbnail of a frame (the RGBA image on screen).
 pub fn write_thumb(path: &Path, frame: &image::Handle) -> std::io::Result<()> {
     let image::Handle::Rgba { width, height, pixels, .. } = frame else {
-        return Err(std::io::Error::other("frame sem pixels"));
+        return Err(std::io::Error::other("frame without pixels"));
     };
     let (w, h, rgba) = downscale(*width, *height, pixels, THUMB_MAX_W);
     if let Some(d) = path.parent() {

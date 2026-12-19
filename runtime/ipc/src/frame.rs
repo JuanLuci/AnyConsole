@@ -488,7 +488,7 @@ mod tests {
             let middle = h.header().middle.load(Relaxed) & INDEX_MASK;
             let mut idx = [back, front, middle];
             idx.sort();
-            assert_eq!(idx, [0, 1, 2], "índices repetidos: back {back} front {front} middle {middle}");
+            assert_eq!(idx, [0, 1, 2], "repeated indices: back {back} front {front} middle {middle}");
         }
     }
 
@@ -517,8 +517,8 @@ mod tests {
         for _ in 0..20_000 {
             if let Some(f) = r.latest() {
                 assert_eq!(f.width, 1 + (f.frame % 64) as u32);
-                assert!(f.data.iter().all(|&b| b == f.frame as u8), "frame rasgado: {}", f.frame);
-                assert!(f.sequence >= last, "voltou no tempo");
+                assert!(f.data.iter().all(|&b| b == f.frame as u8), "torn frame: {}", f.frame);
+                assert!(f.sequence >= last, "went back in time");
                 last = f.sequence;
                 seen += 1;
             }

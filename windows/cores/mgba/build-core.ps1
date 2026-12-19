@@ -41,7 +41,7 @@ if (-not $VcVars -or -not $CMake -or -not $Ninja) {
     if (-not $Ninja) { $Ninja = Join-Path $cmakeDir "Ninja\ninja.exe" }
 }
 foreach ($tool in @($VcVars, $CMake, $Ninja)) {
-    if (-not (Test-Path $tool)) { throw "não achei $tool" }
+    if (-not (Test-Path $tool)) { throw "could not find $tool" }
 }
 
 $src = Join-Path $Deps "mgba"
@@ -49,13 +49,13 @@ $build = Join-Path $Deps "mgba-build-win64"
 if (-not (Test-Path $src)) {
     New-Item -ItemType Directory -Force $Deps | Out-Null
     git clone https://github.com/libretro/mgba.git $src
-    if ($LASTEXITCODE) { throw "git clone falhou" }
+    if ($LASTEXITCODE) { throw "git clone failed" }
 }
 $head = git -C $src rev-parse HEAD
 if ($head -ne $Commit) {
     git -C $src fetch origin $Commit
     git -C $src checkout --detach $Commit
-    if ($LASTEXITCODE) { throw "git checkout falhou" }
+    if ($LASTEXITCODE) { throw "git checkout failed" }
 }
 
 # MSVC doesn't accept a preprocessor directive inside a macro argument
@@ -65,12 +65,12 @@ if ($head -ne $Commit) {
 # libretro build: the #else branch (__LIBRETRO__) is kept.
 $winSrc = Join-Path $Deps "mgba-src-win64"
 robocopy $src $winSrc /MIR /XD .git /NFL /NDL /NJH /NJS /NP | Out-Null
-if ($LASTEXITCODE -ge 8) { throw "robocopy falhou ($LASTEXITCODE)" }
+if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE)" }
 $dma = Join-Path $winSrc "src\gba\dma.c"
 $text = [IO.File]::ReadAllText($dma)
 $pattern = '#ifndef __LIBRETRO__\r?\n\s*mLOG\(GBA_DMA, INFO, "Starting DMA[^\r\n]*\r?\n#else\r?\n(\s*mLOG\(GBA_DMA, DEBUG, "Starting DMA[^\r\n]*)\r?\n#endif'
 $fixed = [regex]::Replace($text, $pattern, '$1')
-if ($fixed -eq $text) { throw "não achei o trecho de src/gba/dma.c pra corrigir; o mGBA mudou?" }
+if ($fixed -eq $text) { throw "could not find the snippet of src/gba/dma.c to fix; did mGBA change?" }
 [IO.File]::WriteAllText($dma, $fixed)
 
 $flags = @(
@@ -87,19 +87,19 @@ $flags = @(
 # MSVC needs the variables from vcvars64.bat (PATH, INCLUDE, LIB...): run the
 # .bat in a cmd.exe, read the resulting environment with `set` and copy it into this session.
 $envDump = cmd.exe /d /c "`"$VcVars`" >nul 2>&1 && set"
-if ($LASTEXITCODE) { throw "vcvars64.bat falhou" }
+if ($LASTEXITCODE) { throw "vcvars64.bat failed" }
 foreach ($line in $envDump) {
     if ($line -match "^([^=]+)=(.*)$") { Set-Item -Path "Env:$($Matches[1])" -Value $Matches[2] }
 }
 
 & $CMake -S $winSrc -B $build -G Ninja "-DCMAKE_MAKE_PROGRAM=$Ninja" `
     -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl @flags
-if ($LASTEXITCODE) { throw "cmake configure falhou" }
+if ($LASTEXITCODE) { throw "cmake configure failed" }
 & $CMake --build $build --target mgba_libretro -j $Jobs
-if ($LASTEXITCODE) { throw "build do mGBA falhou" }
+if ($LASTEXITCODE) { throw "mGBA build failed" }
 
 $dll = Get-ChildItem $build -Recurse -Filter "mgba_libretro.dll" | Select-Object -First 1
-if (-not $dll) { throw "mgba_libretro.dll não apareceu em $build" }
+if (-not $dll) { throw "mgba_libretro.dll did not show up in $build" }
 $out = Join-Path $PSScriptRoot "bin"
 New-Item -ItemType Directory -Force $out | Out-Null
 Copy-Item $dll.FullName (Join-Path $out "mgba_libretro.dll") -Force

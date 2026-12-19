@@ -38,7 +38,7 @@ use anyconsole_retro::retro::*;
 use crate::audio::Audio;
 use crate::hw;
 use crate::pace::{self, Clock};
-use crate::protocol::{Command, Error, ErrorCode};
+use crate::protocol::{self, Command, Error, ErrorCode};
 
 pub struct Options {
     pub core: PathBuf,
@@ -109,8 +109,8 @@ fn log(msg: &str) {
 fn core_log(level: Level, msg: &str) {
     match level {
         Level::Info => log(msg),
-        Level::Warn => log(&format!("aviso: {msg}")),
-        Level::Error => log(&format!("erro: {msg}")),
+        Level::Warn => log(&format!("{}: {msg}", protocol::LOG_WARNING)),
+        Level::Error => log(&format!("{}: {msg}", protocol::LOG_ERROR)),
     }
 }
 
@@ -122,7 +122,7 @@ pub fn start(opts: &Options) -> Result<std::thread::JoinHandle<()>, String> {
     }
     // A folder with accents (e.g. C:\Users\João) goes by its short name: see `win::ascii_path`.
     let to_c = |p: &Path| {
-        CString::new(crate::win::ascii_path(p).to_string_lossy().as_bytes()).map_err(|_| "caminho com NUL".to_string())
+        CString::new(crate::win::ascii_path(p).to_string_lossy().as_bytes()).map_err(|_| "path with a NUL".to_string())
     };
     env::init_dirs(&to_c(&opts.system_dir)?, &to_c(&opts.save_dir)?);
     env::set_logger(core_log);
@@ -133,20 +133,20 @@ pub fn start(opts: &Options) -> Result<std::thread::JoinHandle<()>, String> {
     }
 
     if let Some(h) = opts.input_handle {
-        let channel = Channel::open(h).ok_or_else(|| format!("canal de input inválido (handle {h})"))?;
+        let channel = Channel::open(h).ok_or_else(|| format!("invalid input channel (handle {h})"))?;
         *lock(&IO.input) = Some(channel);
     }
     if let Some(h) = opts.frame_handle {
-        let frames = SharedFrames::open(h).ok_or_else(|| format!("região de frames inválida (handle {h})"))?;
+        let frames = SharedFrames::open(h).ok_or_else(|| format!("invalid frame region (handle {h})"))?;
         *lock(&IO.frames) = Some(frames);
     }
     if let Some(h) = opts.frame_event {
-        let event = Event::open(h).ok_or_else(|| format!("evento de frame inválido (handle {h})"))?;
+        let event = Event::open(h).ok_or_else(|| format!("invalid frame event (handle {h})"))?;
         let _ = FRAME_EVENT.set(event);
     }
     *lock(&LIB) = Some(CoreLib::open(&opts.core)?);
 
-    std::thread::Builder::new().name("retro-emu".into()).spawn(emu_loop).map_err(|e| format!("thread de emulação: {e}"))
+    std::thread::Builder::new().name("retro-emu".into()).spawn(emu_loop).map_err(|e| format!("emulation thread: {e}"))
 }
 
 /// Handles a shell command and returns the reply line.
@@ -220,7 +220,7 @@ fn load(path: &Path) -> Result<String, Error> {
     // A core without VFS opens the ROM with fopen (ANSI code page): with accents, the short name goes.
     let core_path = crate::win::ascii_path(path);
     if core_path.to_str().is_none_or(|s| !s.is_ascii()) {
-        log(&format!("aviso: {} não tem nome curto só com ASCII; core sem VFS pode não abrir", path.display()));
+        log(&format!("{}: {} has no ASCII-only short name; a core without VFS may not open it", protocol::LOG_WARNING, path.display()));
     }
     let rom_path = CString::new(core_path.to_string_lossy().as_bytes()).map_err(|_| "path with a NUL")?;
     let (_, save_dir) = env::dirs().ok_or("folders not set")?;
@@ -299,7 +299,7 @@ fn load(path: &Path) -> Result<String, Error> {
         let session = Session { lib, av, sram_path, reset, _rom: rom, _rom_path: rom_path };
         load_sram(&session);
         log(&format!(
-            "{name} {version}: {}x{} a {:.2} fps, áudio {:.0} Hz, save {}",
+            "{name} {version}: {}x{} at {:.2} fps, audio {:.0} Hz, save {}",
             av.geometry.base_width,
             av.geometry.base_height,
             av.timing.fps,
@@ -310,7 +310,7 @@ fn load(path: &Path) -> Result<String, Error> {
         if env::with_options(|o| o.audio) {
             match Audio::open(av.timing.sample_rate, av.timing.fps) {
                 Ok(audio) => *lock(&IO.audio) = Some(audio),
-                Err(e) => log(&format!("sem áudio ({e}); ritmo pelo timer")),
+                Err(e) => log(&format!("no audio ({e}); pacing by the timer")),
             }
         }
         FRAME.store(0, Release);
@@ -680,7 +680,7 @@ fn load_sram(s: &Session) {
         let size = (s.lib.get_memory_size)(MEMORY_SAVE_RAM);
         if !data.is_null() && size > 0 {
             core::ptr::copy_nonoverlapping(bytes.as_ptr(), data, size.min(bytes.len()));
-            log(&format!("SRAM carregado: {} bytes", size.min(bytes.len())));
+            log(&format!("SRAM loaded: {} bytes", size.min(bytes.len())));
         }
     }
 }
@@ -697,7 +697,7 @@ fn flush_sram(s: &Session) -> bool {
         std::slice::from_raw_parts(data, size).to_vec()
     };
     if let Err(e) = write_atomic(&s.sram_path, &bytes) {
-        log(&format!("não consegui gravar o SRAM: {e}"));
+        log(&format!("could not write the SRAM: {e}"));
     }
     true
 }
@@ -738,7 +738,7 @@ unsafe extern "C" fn video_refresh(data: *const c_void, width: c_uint, height: c
         }
     } else if !IO.warned_size.swap(true, Relaxed) {
         let (mw, mh) = writer.max_size();
-        log(&format!("frame {w}x{h} não cabe na região de frames ({mw}x{mh}); descartando"));
+        log(&format!("frame {w}x{h} does not fit in the frame region ({mw}x{mh}); dropping it"));
     }
 }
 

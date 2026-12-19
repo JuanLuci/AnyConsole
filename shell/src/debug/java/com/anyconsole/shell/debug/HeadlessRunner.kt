@@ -40,8 +40,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * you can test with the phone locked in your pocket.
  *
  *     adb shell am instrument -w -r \
- *       -e rom headless/roms/teste.gba -e frames 300 \
- *       -e input "60:+B,120:-B" -e dump "59,119,299" -e out teste \
+ *       -e rom headless/roms/test.gba -e frames 300 \
+ *       -e input "60:+B,120:-B" -e dump "59,119,299" -e out test \
  *       com.anyconsole/com.anyconsole.shell.debug.HeadlessRunner
  *
  * Arguments (all optional except rom):
@@ -79,18 +79,18 @@ class HeadlessRunner : Instrumentation() {
             run(targetContext, result)
             Activity.RESULT_OK
         } catch (t: Throwable) {
-            Log.e(TAG, "headless falhou", t)
+            Log.e(TAG, "headless failed", t)
             result.putString("error", t.toString())
-            result.putString(REPORT_KEY_STREAMRESULT, "ERRO: $t\n")
+            result.putString(REPORT_KEY_STREAMRESULT, "ERROR: $t\n")
             Activity.RESULT_CANCELED
         }
         finish(code, result)
     }
 
     private fun run(context: Context, result: Bundle) {
-        val romArg = requireNotNull(args.getString("rom")) { "falta -e rom" }
+        val romArg = requireNotNull(args.getString("rom")) { "missing -e rom" }
         val rom = File(romArg).let { if (it.isAbsolute) it else File(context.filesDir, romArg) }
-        require(rom.isFile) { "ROM não encontrada: $rom" }
+        require(rom.isFile) { "ROM not found: $rom" }
         val totalFrames = args.getString("frames")?.toInt() ?: 300
         val events = parseInput(args.getString("input").orEmpty())
         val dumps = args.getString("dump").orEmpty().split(',').mapNotNull { it.trim().toIntOrNull() }.toSet() +
@@ -105,7 +105,7 @@ class HeadlessRunner : Instrumentation() {
         args.getString("install")?.let { install(context, it) }
 
         val core = pickCore(context, rom.name)
-        log("core ${core.id} pra ${rom.name}, $totalFrames frames")
+        log("core ${core.id} for ${rom.name}, $totalFrames frames")
 
         // Connects to the core.
         val connected = CountDownLatch(1)
@@ -117,16 +117,16 @@ class HeadlessRunner : Instrumentation() {
             }
 
             override fun onServiceDisconnected(name: ComponentName?) {
-                Log.w(TAG, "core desconectou")
+                Log.w(TAG, "core disconnected")
             }
         }
         val intent = Intent(ICore.ACTION).setComponent(core.component)
-        check(context.bindService(intent, connection, Context.BIND_AUTO_CREATE)) { "bindService recusou ${core.id}" }
+        check(context.bindService(intent, connection, Context.BIND_AUTO_CREATE)) { "bindService refused ${core.id}" }
         try {
-            check(connected.await(10, TimeUnit.SECONDS)) { "core não conectou em 10 s" }
+            check(connected.await(10, TimeUnit.SECONDS)) { "core did not connect in 10 s" }
             val c = binder!!
             val version = c.apiVersion
-            check(version >= 2) { "core com API $version não aceita modo sem som (precisa de 2)" }
+            check(version >= 2) { "core with API $version does not accept silent mode (needs 2)" }
             core.runtimeId?.let { c.setOption(ICore.OPTION_RUNTIME_CORE, it) }
             c.setOption(ICore.OPTION_AUDIO, "off")
             c.setOption(ICore.OPTION_CAPTURE, "on")
@@ -136,14 +136,14 @@ class HeadlessRunner : Instrumentation() {
                 c.setOption(it.substringBefore('='), it.substringAfter('='))
             }
 
-            val input = checkNotNull(InputChannel.create()) { "não consegui criar o canal de input" }
+            val input = checkNotNull(InputChannel.create()) { "could not create the input channel" }
             input.fileDescriptor().use { c.setInputChannel(it) }
             // -e extra "a.bin,b.bin": other game files, in the same folder as the ROM.
             val extras = args.getString("extra").orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
-            if (extras.isNotEmpty()) check(version >= 3) { "core com API $version não aceita arquivos extras (precisa de 3)" }
+            if (extras.isNotEmpty()) check(version >= 3) { "core with API $version does not accept extra files (needs 3)" }
             for (name in extras) {
                 val f = File(rom.parentFile, name)
-                require(f.isFile) { "arquivo extra não encontrado: $f" }
+                require(f.isFile) { "extra file not found: $f" }
                 ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY).use { c.addFile(name, it) }
             }
             ParcelFileDescriptor.open(rom, ParcelFileDescriptor.MODE_READ_ONLY).use { c.loadGame(it) }
@@ -174,20 +174,20 @@ class HeadlessRunner : Instrumentation() {
                         stateThread.execute {
                             val t0 = SystemClock.elapsedRealtime()
                             c.setSurface(null)
-                            log("setSurface(null) no frame $n: ${SystemClock.elapsedRealtime() - t0} ms")
+                            log("setSurface(null) at frame $n: ${SystemClock.elapsedRealtime() - t0} ms")
                             when (step) {
                                 // Kept in a file, so another run can load it (like reopening the app).
                                 "save" -> {
                                     val ok = SaveStates.writeState(c, version, stateFile)
-                                    log("estado salvo no frame $n: ${if (ok) stateFile.length() else "falhou"} bytes")
+                                    log("state saved at frame $n: ${if (ok) stateFile.length() else "failed"} bytes")
                                 }
                                 "load" -> if (stateFile.isFile) {
-                                    log("estado carregado no frame $n: ${SaveStates.readState(c, version, stateFile)}")
+                                    log("state loaded at frame $n: ${SaveStates.readState(c, version, stateFile)}")
                                 }
-                                else -> log("só pausa no frame $n")
+                                else -> log("pause only at frame $n")
                             }
                             c.setSurface(captureSurface)
-                            log("passo $step no frame $n: ${SystemClock.elapsedRealtime() - t0} ms no total")
+                            log("step $step at frame $n: ${SystemClock.elapsedRealtime() - t0} ms in total")
                         }
                     }
                     events[n]?.let { change ->
@@ -219,27 +219,27 @@ class HeadlessRunner : Instrumentation() {
             val fps = if (elapsed > 0) count * 1000.0 / elapsed else 0.0
             val summary = StringBuilder()
                 .append("core=${core.id}\nrom=${rom.name}\nframes=$count/$totalFrames\n")
-                .append("tempo=${elapsed} ms (%.1f fps)\n".format(fps))
-            last?.let { summary.append("ultimo=${it.width}x${it.height}\n") }
+                .append("time=${elapsed} ms (%.1f fps)\n".format(fps))
+            last?.let { summary.append("last=${it.width}x${it.height}\n") }
             args.getString("ref")?.let { refPath ->
                 val ref = BitmapFactory.decodeFile(File(context.filesDir, refPath).path)
                 val tolerance = args.getString("tolerance")?.toInt() ?: 8
                 val diff = if (ref == null || last == null) -1 else countDiff(last!!, ref, tolerance)
-                summary.append("diferencas_ref=$diff\n")
+                summary.append("ref_diff=$diff\n")
                 result.putInt("mismatch", diff)
             }
-            if (!ok) summary.append("TIMEOUT: só chegaram $count frames\n")
+            if (!ok) summary.append("TIMEOUT: only $count frames arrived\n")
             // The longest intervals between frames (stalls).
             (1 until minOf(count, totalFrames)).map { it to arrivals[it] - arrivals[it - 1] }
                 .sortedByDescending { it.second }.take(6)
-                .forEach { (n, ms) -> summary.append("intervalo antes do frame $n: $ms ms\n") }
+                .forEach { (n, ms) -> summary.append("gap before frame $n: $ms ms\n") }
             // Options the core declared (API 5), to check the options menu without a screen.
             if (version >= 5) File(outDir, "options.json").writeText(c.options)
             File(outDir, "summary.txt").writeText(summary.toString())
             result.putInt("frames", count)
             result.putString("summary", summary.toString())
             result.putString(REPORT_KEY_STREAMRESULT, summary.toString())
-            check(ok) { "timeout: $count de $totalFrames frames" }
+            check(ok) { "timeout: $count of $totalFrames frames" }
         } finally {
             context.unbindService(connection)
         }
@@ -250,22 +250,22 @@ class HeadlessRunner : Instrumentation() {
             val catalog = CoreStore.fetchCatalog(what)
             for (e in catalog.cores) {
                 val m = CoreStore.install(context, e, what)
-                log("instalado ${m.id} ${m.version} (catálogo)")
+                log("installed ${m.id} ${m.version} (catalog)")
             }
             return
         }
         val zip = File(what).let { if (it.isAbsolute) it else File(context.filesDir, what) }
         val m = CorePackage.install(zip, CoreStore.coresDir(context))
-        log("instalado ${m.id} ${m.version} de ${zip.name}")
+        log("installed ${m.id} ${m.version} from ${zip.name}")
     }
 
     private fun pickCore(context: Context, fileName: String): CoreInfo {
         val cores = CoreRegistry.query(context)
         args.getString("core")?.let { id ->
-            return cores.firstOrNull { it.id == id || it.packageName == id } ?: error("core $id não instalado")
+            return cores.firstOrNull { it.id == id || it.packageName == id } ?: error("core $id not installed")
         }
         return CoreMatch.candidates(fileName, cores).firstOrNull()
-            ?: error("nenhum core abre $fileName (instalados: ${cores.joinToString { it.id }})")
+            ?: error("no core opens $fileName (installed: ${cores.joinToString { it.id }})")
     }
 
     private fun parseInput(script: String): Map<Int, (Int) -> Int> {
@@ -275,7 +275,7 @@ class HeadlessRunner : Instrumentation() {
             val action = item.substringAfter(':')
             val press = !action.startsWith('-')
             val name = action.trimStart('+', '-').uppercase()
-            val bit = BUTTONS[name] ?: error("botão desconhecido: $name")
+            val bit = BUTTONS[name] ?: error("unknown button: $name")
             byFrame.getOrPut(frame) { mutableListOf() }.add(press to bit)
         }
         return byFrame.mapValues { (_, changes) ->

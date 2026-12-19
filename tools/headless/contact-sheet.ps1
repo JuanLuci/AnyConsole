@@ -2,7 +2,7 @@
 # Combines the last frame of several headless outputs into a single image, with
 # each one's name below it. Handy for eyeballing a test batch.
 #
-#   powershell -ExecutionPolicy Bypass -File tools\headless\contact-sheet.ps1 -Pattern "gba-*" -Output folha.png
+#   powershell -ExecutionPolicy Bypass -File tools\headless\contact-sheet.ps1 -Pattern "gba-*" -Output sheet.png
 param(
     [string]$Pattern = "*",
     [string]$Output = "",
@@ -16,14 +16,14 @@ $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not $Dir) { $Dir = Join-Path $here "out" }
-if (-not $Output) { $Output = Join-Path $Dir "folha.png" }
+if (-not $Output) { $Output = Join-Path $Dir "sheet.png" }
 
 $runs = Get-ChildItem $Dir -Directory -Filter $Pattern | Sort-Object Name
 $shots = @(foreach ($run in $runs) {
     $last = Get-ChildItem $run.FullName -Filter "f*.png" | Sort-Object Name | Select-Object -Last 1
     if ($last) { [pscustomobject]@{ Name = $run.Name; Image = [System.Drawing.Image]::FromFile($last.FullName) } }
 })
-if (-not $shots) { throw "nenhuma saída em $Dir com $Pattern" }
+if (-not $shots) { throw "no output in $Dir matching $Pattern" }
 
 if ($Fit -gt 0) {
     # Equal cells of Fit x (Fit * 3/4): each frame scales to fit.
@@ -55,4 +55,4 @@ for ($i = 0; $i -lt $shots.Count; $i++) {
 $sheet.Save($Output, [System.Drawing.Imaging.ImageFormat]::Png)
 $shots | ForEach-Object { $_.Image.Dispose() }
 $g.Dispose(); $sheet.Dispose()
-"folha: $Output"
+"sheet: $Output"

@@ -365,6 +365,6 @@ mod tests {
         assert_eq!(fired, 3);
         assert_eq!(r.step(0, 16), 0);
         assert_eq!(r.step(a, 16), a);
-        assert_eq!(r.step(a, 1000), 0, "botão de ação não repete");
+        assert_eq!(r.step(a, 1000), 0, "an action button does not repeat");
     }
 }

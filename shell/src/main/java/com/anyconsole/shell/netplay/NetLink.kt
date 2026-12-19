@@ -198,7 +198,7 @@ class NetLink(private val me: () -> NetIdentity, private val onState: (NetState)
             if (reportAt == 0L) reportAt = nowMs + TIMINGS_EVERY_MS
             if (nowMs < reportAt) return null
             reportAt = nowMs + TIMINGS_EVERY_MS
-            val text = "net link: pull ${pullMs} ms, send ${sendMs} ms, push ${pushMs} ms, maior intervalo entre mensagens lidas ${gapMs} ms"
+            val text = "net link: pull ${pullMs} ms, send ${sendMs} ms, push ${pushMs} ms, longest gap between messages read ${gapMs} ms"
             pullMs = 0; sendMs = 0; pushMs = 0; gapMs = 0
             return text
         }

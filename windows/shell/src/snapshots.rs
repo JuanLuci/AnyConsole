@@ -34,7 +34,7 @@ fn settle(app: &mut App) {
 }
 
 #[test]
-#[ignore = "grava PNGs; rodar com --ignored"]
+#[ignore = "writes PNGs; run with --ignored"]
 fn snapshots() {
     for (lang, prefix) in [(Lang::Pt, ""), (Lang::En, "en-")] {
         shoot_all(lang, prefix);

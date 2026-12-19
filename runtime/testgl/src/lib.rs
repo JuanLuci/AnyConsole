@@ -360,12 +360,12 @@ pub unsafe extern "C" fn retro_load_game(_game: *const GameInfo) -> bool {
             };
             if env(ENV_SET_HW_RENDER, (&raw mut cb).cast()) {
                 state().hw = Some(cb);
-                log(1, &format!("contexto pedido: tipo {context_type} {major}.{minor}"));
+                log(1, &format!("context requested: type {context_type} {major}.{minor}"));
                 return true;
             }
         }
     }
-    log(3, "o frontend recusou OpenGL core e GLES 3");
+    log(3, "the frontend refused OpenGL core and GLES 3");
     false
 }
 
@@ -462,7 +462,7 @@ unsafe extern "C" fn context_destroy() {
 unsafe fn build_scene(get: unsafe extern "C" fn(*const c_char) -> ProcAddressFn, gles: bool) -> Result<Scene, String> {
     // SAFETY: context current (the caller guarantees it).
     unsafe {
-        let gl = Gl::load(get).map_err(|name| format!("função ausente: {}", name.to_string_lossy()))?;
+        let gl = Gl::load(get).map_err(|name| format!("missing function: {}", name.to_string_lossy()))?;
         let header = if gles { "#version 300 es\nprecision highp float;\n" } else { "#version 330 core\n" };
         // Image pixels (origin at the top left) to NDC.
         let vertex = format!(
@@ -482,7 +482,7 @@ unsafe fn build_scene(get: unsafe extern "C" fn(*const c_char) -> ProcAddressFn,
         (gl.get_programiv)(program, LINK_STATUS, &mut ok);
         if ok == 0 {
             (gl.delete_program)(program);
-            return Err("link do programa falhou".into());
+            return Err("linking the program failed".into());
         }
         let offset = (gl.get_uniform_location)(program, c"u_offset".as_ptr());
         let color = (gl.get_uniform_location)(program, c"u_color".as_ptr());
@@ -505,7 +505,7 @@ unsafe fn build_scene(get: unsafe extern "C" fn(*const c_char) -> ProcAddressFn,
 }
 
 unsafe fn compile(gl: &Gl, kind: u32, source: &str) -> Result<u32, String> {
-    let src = std::ffi::CString::new(source).map_err(|_| "shader com NUL")?;
+    let src = std::ffi::CString::new(source).map_err(|_| "shader with a NUL")?;
     // SAFETY: context current; zero-terminated source.
     unsafe {
         let shader = (gl.create_shader)(kind);
@@ -515,7 +515,7 @@ unsafe fn compile(gl: &Gl, kind: u32, source: &str) -> Result<u32, String> {
         (gl.get_shaderiv)(shader, COMPILE_STATUS, &mut ok);
         if ok == 0 {
             (gl.delete_shader)(shader);
-            return Err(format!("shader {kind:#x} não compilou"));
+            return Err(format!("shader {kind:#x} did not compile"));
         }
         Ok(shader)
     }

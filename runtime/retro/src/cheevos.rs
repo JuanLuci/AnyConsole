@@ -336,7 +336,7 @@ pub unsafe extern "C" fn acr_cheevos_item(
 pub unsafe extern "C" fn acr_cheevos_log(message: *const c_char) {
     // SAFETY: rcheevos string.
     let message = unsafe { text(message) };
-    crate::android::log(crate::android::LOG_INFO, &format!("conquistas: {message}"));
+    crate::android::log(crate::android::LOG_INFO, &format!("achievements: {message}"));
 }
 
 // ---- Reading the game for the hash (rcheevos filereader) ----

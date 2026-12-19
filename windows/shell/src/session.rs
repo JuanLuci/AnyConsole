@@ -130,6 +130,12 @@ pub struct Paths<'a> {
 
 const LOG_LINES: usize = 200;
 
+/// The log line to show below an error that stopped a game: the core's last warning or
+/// error, marked by the corehost with [`protocol::LOG_WARNING`] or [`protocol::LOG_ERROR`].
+fn last_problem(log: &[String]) -> Option<&str> {
+    log.iter().rev().map(String::as_str).find(|l| l.contains(protocol::LOG_ERROR) || l.contains(protocol::LOG_WARNING))
+}
+
 impl Session {
     /// Starts the corehost, loads the ROM and sets it running. Blocks until
     /// `load` replies (run it off the UI thread). Errors come in `t`'s language.
@@ -223,7 +229,7 @@ impl Session {
 
     fn with_log(&self, e: String) -> String {
         let log = self.log.lock().unwrap_or_else(|e| e.into_inner());
-        match log.iter().rev().find(|l| l.contains("erro") || l.contains("aviso")) {
+        match last_problem(&log) {
             Some(l) => format!("{e}\n{l}"),
             None => e,
         }
@@ -337,7 +343,7 @@ mod tests {
     /// ROM. Needs the release corehost and the buildbot DLL
     /// (`cargo test -- --ignored real_core`).
     #[test]
-    #[ignore = "precisa do corehost e da DLL do Stella"]
+    #[ignore = "needs the corehost and the Stella DLL"]
     fn real_core() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let corehost = repo.join("runtime/target/release/anyconsole-corehost.exe");
@@ -350,7 +356,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("start: {e}"));
         assert!(s.info.fps > 50.0, "{:?}", s.info.fps);
         let feed = s.take_feed().unwrap();
-        assert!(s.take_feed().is_none(), "o feed sai uma vez só");
+        assert!(s.take_feed().is_none(), "the feed comes out only once");
 
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = std::sync::mpsc::channel();
@@ -363,7 +369,7 @@ mod tests {
         assert_eq!(first.rgba.len(), (first.width * first.height * 4) as usize);
         assert!(first.rgba.chunks_exact(4).all(|p| p[3] == 255));
         for _ in 0..30 {
-            rx.recv_timeout(Duration::from_secs(1)).expect("frames seguidos");
+            rx.recv_timeout(Duration::from_secs(1)).expect("frames in a row");
         }
 
         let state = tmp.join("slot.state");
@@ -374,7 +380,7 @@ mod tests {
         s.reset().unwrap();
         s.resume().unwrap();
         while rx.try_recv().is_ok() {}
-        rx.recv_timeout(Duration::from_secs(2)).expect("volta a rodar");
+        rx.recv_timeout(Duration::from_secs(2)).expect("runs again");
         assert!(!s.exited());
 
         let pid = s.process.pid;
@@ -390,7 +396,7 @@ mod tests {
     /// The catalog options arrive before `load`: Nestopia turns the NTSC
     /// filter on by default (602 wide); with our option it comes out at 256.
     #[test]
-    #[ignore = "precisa do corehost, da DLL do Nestopia e da ROM 240p"]
+    #[ignore = "needs the corehost, the Nestopia DLL and the 240p ROM"]
     fn catalog_options_reach_the_core() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let corehost = repo.join("runtime/target/release/anyconsole-corehost.exe");
@@ -404,6 +410,23 @@ mod tests {
         assert_eq!(s.info.width, 256);
         s.quit();
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// The corehost's log as it comes when a game doesn't open: the line shown is the
+    /// core's last warning or error, whatever came after it.
+    #[test]
+    fn shows_the_last_warning_or_error_of_the_log() {
+        let log: Vec<String> = [
+            "[corehost] SET_HW_RENDER: Vulkan".to_string(),
+            format!("[corehost] {}: [core] missing BIOS", protocol::LOG_ERROR),
+            format!("[corehost] {}: [core] no disc in the drive", protocol::LOG_WARNING),
+            "[corehost] SRAM loaded: 8192 bytes".to_string(),
+        ]
+        .into();
+        assert_eq!(last_problem(&log), Some("[corehost] warning: [core] no disc in the drive"));
+        assert_eq!(last_problem(&log[..2]), Some("[corehost] error: [core] missing BIOS"));
+        assert_eq!(last_problem(&log[..1]), None);
+        assert_eq!(last_problem(&[]), None);
     }
 
     #[test]

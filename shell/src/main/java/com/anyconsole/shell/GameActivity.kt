@@ -677,7 +677,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         hotkeysOn = appSettings.hotkeys
         getSystemService(InputManager::class.java)?.registerInputDeviceListener(deviceListener, null)
         input = InputChannel.create()
-        if (input == null) Log.e(TAG, "Não foi possível criar o canal de input")
+        if (input == null) Log.e(TAG, "Could not create the input channel")
 
         val pkg = intent.getStringExtra(EXTRA_PACKAGE)
         val service = intent.getStringExtra(EXTRA_SERVICE)
@@ -880,7 +880,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         try {
             if (states.saveAuto(c, apiVersion)) lastFrame?.let { runCatching { states.saveThumb(null, it) } }
         } catch (e: IOException) {
-            Log.w(TAG, "Não salvou o estado automático", e)
+            Log.w(TAG, "Did not save the automatic state", e)
         }
     }
 
@@ -894,9 +894,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
             put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/AnyConsole")
             put(MediaStore.Images.Media.IS_PENDING, 1)
         }
-        val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: throw IOException("sem lugar")
+        val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: throw IOException("no place")
         try {
-            contentResolver.openOutputStream(uri)?.use { frame.compress(Bitmap.CompressFormat.PNG, 100, it) } ?: throw IOException("sem saída")
+            contentResolver.openOutputStream(uri)?.use { frame.compress(Bitmap.CompressFormat.PNG, 100, it) } ?: throw IOException("no output")
             values.clear()
             values.put(MediaStore.Images.Media.IS_PENDING, 0)
             contentResolver.update(uri, values, null, null)
@@ -1237,7 +1237,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
         }
     }
 
-    /** "38,5 °C · 85% · quente": battery and, if heating up, the system's warning. */
+    /** "38.5 °C · 85% · hot": battery and, if heating up, the system's warning. */
     private fun batteryLine(): String? {
         val b = runCatching { registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }.getOrNull()
             ?: return null
@@ -1877,18 +1877,18 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback, ServiceConnect
                 // The core only says whether it vibrates after the load.
                 runOnUiThread { updateLive() }
             } catch (e: IOException) {
-                Log.w(TAG, "Falha ao abrir a ROM $rom", e)
+                Log.w(TAG, "Failed to open the ROM $rom", e)
                 runOnUiThread { fail(getString(R.string.error_rom)) }
             } catch (e: SecurityException) {
-                Log.w(TAG, "Sem permissão pra ROM $rom", e)
+                Log.w(TAG, "No permission for the ROM $rom", e)
                 runOnUiThread { fail(getString(R.string.error_rom)) }
             } catch (e: RemoteException) {
-                Log.w(TAG, "Core morreu durante a inicialização", e)
+                Log.w(TAG, "Core died during startup", e)
                 runOnUiThread { fail(getString(R.string.core_crashed)) }
             } catch (e: RuntimeException) {
                 // The core refused the game (missing BIOS, no space, format...):
                 // the exception crosses binder with the reason.
-                Log.w(TAG, "Core não abriu $rom", e)
+                Log.w(TAG, "Core did not open $rom", e)
                 runOnUiThread { failWithDialog(Failure.fromCore(e.message).text(this@GameActivity)) }
             } finally {
                 inputFd?.close()

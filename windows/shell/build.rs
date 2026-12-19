@@ -9,7 +9,7 @@ fn main() {
         res.set("ProductName", "AnyConsole");
         if let Err(e) = res.compile() {
             // Without the Windows SDK's rc.exe the exe comes out without an icon, but it builds.
-            println!("cargo:warning=ícone não embutido: {e}");
+            println!("cargo:warning=icon not embedded: {e}");
         }
     }
 }

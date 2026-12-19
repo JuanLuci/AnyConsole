@@ -606,7 +606,7 @@ macro_rules! vk_table {
                 Ok($table {
                     $($field: {
                         let Some(p) = f($name) else {
-                            return Err(format!("função Vulkan ausente: {}", $name.to_string_lossy()));
+                            return Err(format!("missing Vulkan function: {}", $name.to_string_lossy()));
                         };
                         // SAFETY: the symbol has the signature from the Vulkan spec.
                         unsafe { core::mem::transmute::<unsafe extern "system" fn(), unsafe extern "system" fn($($arg),*) $(-> $ret)?>(p) }

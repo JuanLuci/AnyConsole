@@ -230,7 +230,7 @@ object Cheevos {
                 conn.disconnect()
             }
         } catch (e: IOException) {
-            Log.w(TAG, "Sem resposta do servidor de conquistas", e)
+            Log.w(TAG, "No answer from the achievements server", e)
             0 to ByteArray(0)
         }
     }

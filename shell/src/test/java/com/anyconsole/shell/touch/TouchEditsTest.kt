@@ -16,7 +16,7 @@ class TouchEditsTest {
     fun everyControlHasItsOwnKey() {
         for (console in consoles) for ((w, h) in listOf(2400f to 1080f, 1080f to 2400f)) {
             val keys = TouchLayout.layout(console, w, h, 2.75f).map(TouchEdits::key)
-            assertEquals("chave repetida em $console ${w}x$h: $keys", keys.size, keys.toSet().size)
+            assertEquals("repeated key in $console ${w}x$h: $keys", keys.size, keys.toSet().size)
         }
     }
 
@@ -39,7 +39,7 @@ class TouchEditsTest {
         val edits = base.associate { TouchEdits.key(it) to ControlEdit(dx = 5f, dy = -5f, scale = 9f) }
         for ((b, c) in base.zip(TouchEdits.apply(base, edits, 2400f, 1080f))) {
             if (b.kind == TouchLayout.Kind.MENU) {
-                assertEquals("o menu não muda", b, c)
+                assertEquals("the menu does not change", b, c)
                 continue
             }
             assertTrue(c.cx in 0f..2400f && c.cy in 0f..1080f)

@@ -36,7 +36,7 @@ open class CoreFilesBridge : ContentProvider() {
     override fun onCreate(): Boolean = true
 
     private fun fileOf(id: String): File =
-        AppFilesProvider.resolve(base, id) ?: throw FileNotFoundException("fora da pasta do core: $id")
+        AppFilesProvider.resolve(base, id) ?: throw FileNotFoundException("outside the core's folder: $id")
 
     private fun idOf(uri: Uri): String = uri.path.orEmpty().removePrefix("/").ifEmpty { AppFilesProvider.ROOT_ID }
 
@@ -59,11 +59,11 @@ open class CoreFilesBridge : ContentProvider() {
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
         caller.enforce()
-        val f = fileOf(arg ?: throw FileNotFoundException("sem id"))
+        val f = fileOf(arg ?: throw FileNotFoundException("no id"))
         val b = base
         val out = when (method) {
             CREATE -> {
-                val name = AppFilesProvider.safeName(extras?.getString(EXTRA_NAME).orEmpty()) ?: throw FileNotFoundException("nome inválido")
+                val name = AppFilesProvider.safeName(extras?.getString(EXTRA_NAME).orEmpty()) ?: throw FileNotFoundException("invalid name")
                 var target = File(f, name)
                 var n = 1
                 while (target.exists()) {
@@ -73,22 +73,22 @@ open class CoreFilesBridge : ContentProvider() {
                     n++
                 }
                 val ok = if (extras?.getBoolean(EXTRA_DIR) == true) target.mkdir() else target.createNewFile()
-                if (!ok) throw FileNotFoundException("não deu pra criar ${target.name}")
+                if (!ok) throw FileNotFoundException("could not create ${target.name}")
                 target
             }
             DELETE -> {
-                if (f == b) throw FileNotFoundException("a raiz não sai")
-                if (!f.deleteRecursively()) throw FileNotFoundException("não deu pra apagar ${f.name}")
+                if (f == b) throw FileNotFoundException("the root cannot be deleted")
+                if (!f.deleteRecursively()) throw FileNotFoundException("could not delete ${f.name}")
                 f
             }
             RENAME -> {
-                val name = AppFilesProvider.safeName(extras?.getString(EXTRA_NAME).orEmpty()) ?: throw FileNotFoundException("nome inválido")
-                if (f == b) throw FileNotFoundException("a raiz não muda de nome")
+                val name = AppFilesProvider.safeName(extras?.getString(EXTRA_NAME).orEmpty()) ?: throw FileNotFoundException("invalid name")
+                if (f == b) throw FileNotFoundException("the root cannot be renamed")
                 val to = File(f.parentFile, name)
-                if (to.exists() || !f.renameTo(to)) throw FileNotFoundException("não deu pra renomear pra $name")
+                if (to.exists() || !f.renameTo(to)) throw FileNotFoundException("could not rename to $name")
                 to
             }
-            else -> throw IllegalArgumentException("método desconhecido: $method")
+            else -> throw IllegalArgumentException("unknown method: $method")
         }
         return Bundle().apply { putString(EXTRA_ID, AppFilesProvider.docId(b, out)) }
     }

@@ -38,7 +38,7 @@ $adb = Join-Path $env:LOCALAPPDATA "Android\Sdk\platform-tools\adb.exe"
 $pkg = $Package
 $devArgs = if ($Device) { @("-s", $Device) } else { @() }
 
-function Invoke-Adb { & $adb @devArgs @args; if ($LASTEXITCODE) { throw "adb $args falhou" } }
+function Invoke-Adb { & $adb @devArgs @args; if ($LASTEXITCODE) { throw "adb $args failed" } }
 
 # Copies a file from the PC to the app's files/ (going through /data/local/tmp).
 function Send-ToApp([string]$local, [string]$remote) {
@@ -81,7 +81,7 @@ if ($Ref) {
 }
 
 $result = & $adb @devArgs shell am instrument -w -r @extra "$pkg/com.anyconsole.shell.debug.HeadlessRunner" 2>&1
-$result | Where-Object { $_ -match "INSTRUMENTATION_STATUS: stream=|^[a-z_]+=|INSTRUMENTATION_CODE|ERRO|TIMEOUT|core |tempo=|frames=|diferencas" } |
+$result | Where-Object { $_ -match "INSTRUMENTATION_STATUS: stream=|^[a-z_]+=|INSTRUMENTATION_CODE|ERROR|TIMEOUT|core |time=|frames=|ref_diff" } |
     ForEach-Object { $_ -replace "^INSTRUMENTATION_(STATUS|RESULT): stream=", "" }
 
 # Pulls the PNGs and the summary (cmd /c: PowerShell's redirection corrupts binary data).
@@ -97,5 +97,5 @@ foreach ($f in $outFiles) {
     $serial = if ($Device) { "-s $Device " } else { "" }
     cmd /c "`"$adb`" $serial exec-out run-as $pkg cat files/headless/$Out/$f > `"$target`""
 }
-"saída: $localDir"
+"output: $localDir"
 if (($result -join "`n") -match "INSTRUMENTATION_CODE: -1") { exit 0 } else { exit 1 }

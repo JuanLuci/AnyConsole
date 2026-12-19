@@ -66,7 +66,7 @@ jobs:
         env:
           DEBUG_KEYSTORE: ${{ secrets.DEBUG_KEYSTORE }}
         run: |
-          if (-not $env:DEBUG_KEYSTORE) { Write-Host "sem DEBUG_KEYSTORE: chave de debug nova"; exit 0 }
+          if (-not $env:DEBUG_KEYSTORE) { Write-Host "no DEBUG_KEYSTORE: a new debug key"; exit 0 }
           $dir = Join-Path $env:USERPROFILE ".android"
           New-Item -ItemType Directory -Force $dir | Out-Null
           [IO.File]::WriteAllBytes((Join-Path $dir "debug.keystore"), [Convert]::FromBase64String($env:DEBUG_KEYSTORE))

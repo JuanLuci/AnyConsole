@@ -502,16 +502,16 @@ mod tests {
     fn rumble_interface_keeps_both_motors_per_port() {
         let _g = serial();
         reset_session_interfaces();
-        assert_eq!(rumble(0), None, "o core ainda não pediu");
+        assert_eq!(rumble(0), None, "the core has not asked yet");
         let mut iface = RumbleInterface { set_rumble_state: None };
         assert!(env(ENV_GET_RUMBLE_INTERFACE, (&raw mut iface).cast()));
-        let set = iface.set_rumble_state.expect("interface preenchida");
+        let set = iface.set_rumble_state.expect("interface filled in");
         // SAFETY: the function the environment handed over.
         unsafe {
             assert!(set(0, 0, 0xFFFF));
             assert!(set(0, 1, 0x1234));
             assert!(set(1, 1, 7));
-            assert!(!set(9, 0, 1), "porta que não existe");
+            assert!(!set(9, 0, 1), "port that does not exist");
         }
         assert_eq!(rumble(0), Some(0xFFFF_1234));
         assert_eq!(rumble(1), Some(7));
@@ -533,7 +533,7 @@ mod tests {
         let mut basic = [0usize; DISK_CONTROL_BASIC_FIELDS];
         basic[4] = three as usize; // get_num_images
         assert!(env(ENV_SET_DISK_CONTROL_INTERFACE, basic.as_mut_ptr().cast()));
-        let d = disk_control().expect("interface guardada");
+        let d = disk_control().expect("interface kept");
         // SAFETY: the test's function.
         assert_eq!(unsafe { d.get_num_images.unwrap()() }, 3);
         assert!(d.get_image_label.is_none() && d.get_image_path.is_none());
@@ -566,7 +566,7 @@ mod tests {
         let mut dupe = false;
         assert!(env(ENV_GET_CAN_DUPE, (&raw mut dupe).cast()));
         assert!(dupe);
-        assert!(!env(13, core::ptr::null_mut()), "SET_DISK_CONTROL_INTERFACE não é suportado");
+        assert!(!env(13, core::ptr::null_mut()), "SET_DISK_CONTROL_INTERFACE is not supported");
     }
 
     fn hw_request(cb: &mut HwRenderCallback) -> bool {
@@ -599,7 +599,7 @@ mod tests {
         };
         let mut preferred: c_uint = 99;
         set_hw_hook(None);
-        assert!(!env(ENV_SET_HW_RENDER, (&raw mut cb).cast()), "sem hook: só software");
+        assert!(!env(ENV_SET_HW_RENDER, (&raw mut cb).cast()), "no hook: software only");
         assert!(!env(ENV_GET_PREFERRED_HW_RENDER, (&raw mut preferred).cast()));
 
         set_hw_hook(Some(HwHook { preferred: HW_CONTEXT_OPENGL_CORE, request: hw_request, vulkan: None }));
@@ -609,7 +609,7 @@ mod tests {
         // SAFETY: filled in by the hook above.
         assert_eq!(unsafe { cb.get_current_framebuffer.unwrap()() }, 7);
         cb.context_type = HW_CONTEXT_VULKAN;
-        assert!(!env(ENV_SET_HW_RENDER, (&raw mut cb).cast()), "o hook recusa o que não sabe criar");
+        assert!(!env(ENV_SET_HW_RENDER, (&raw mut cb).cast()), "the hook refuses what it cannot create");
         set_hw_hook(None);
     }
 
@@ -646,17 +646,17 @@ mod tests {
         unsafe {
             let log = (*cb.as_ptr()).log;
             log(0, c"debug %d\n".as_ptr(), 1 as c_int);
-            log(1, c"%s carregou %d bytes\n".as_ptr(), c"teste".as_ptr(), 42 as c_int);
-            log(2, c"aviso\n".as_ptr());
-            log(3, c"erro %.1f\n".as_ptr(), 2.5f64);
+            log(1, c"%s loaded %d bytes\n".as_ptr(), c"test".as_ptr(), 42 as c_int);
+            log(2, c"warning\n".as_ptr());
+            log(3, c"error %.1f\n".as_ptr(), 2.5f64);
         }
         let logged = LOGGED.lock().unwrap();
         assert_eq!(
             *logged,
             [
-                (Level::Info, "[core] teste carregou 42 bytes".to_owned()),
-                (Level::Warn, "[core] aviso".to_owned()),
-                (Level::Error, "[core] erro 2.5".to_owned()),
+                (Level::Info, "[core] test loaded 42 bytes".to_owned()),
+                (Level::Warn, "[core] warning".to_owned()),
+                (Level::Error, "[core] error 2.5".to_owned()),
             ]
         );
     }

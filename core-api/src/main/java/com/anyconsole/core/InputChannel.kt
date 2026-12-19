@@ -61,7 +61,7 @@ class InputChannel private constructor(private var handle: Long) : Closeable {
         if (h != 0L) InputNative.close(h)
     }
 
-    private fun checkOpen(): Long = handle.also { check(it != 0L) { "InputChannel fechado" } }
+    private fun checkOpen(): Long = handle.also { check(it != 0L) { "InputChannel closed" } }
 
     companion object {
         const val PORTS = 4

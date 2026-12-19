@@ -75,11 +75,11 @@ fn request(cb: &mut HwRenderCallback) -> bool {
     if !ok {
         log(
             LOG_WARN,
-            &format!("SET_HW_RENDER: contexto tipo {} {}.{} não suportado (só GLES e Vulkan)", cb.context_type, cb.version_major, cb.version_minor),
+            &format!("SET_HW_RENDER: context type {} {}.{} not supported (GLES and Vulkan only)", cb.context_type, cb.version_major, cb.version_minor),
         );
         return false;
     }
-    log(LOG_INFO, &format!("SET_HW_RENDER: GLES tipo {} {}.{}", cb.context_type, cb.version_major, cb.version_minor));
+    log(LOG_INFO, &format!("SET_HW_RENDER: GLES type {} {}.{}", cb.context_type, cb.version_major, cb.version_minor));
     cb.get_current_framebuffer = Some(current_framebuffer);
     cb.get_proc_address = Some(proc_address);
     *lock(&PENDING) = Some(*cb);
@@ -252,14 +252,14 @@ impl Gles {
         unsafe {
             let display = eglGetDisplay(core::ptr::null_mut());
             if display.is_null() || eglInitialize(display, core::ptr::null_mut(), core::ptr::null_mut()) == 0 {
-                return Err(format!("eglInitialize falhou (0x{:x})", eglGetError()));
+                return Err(format!("eglInitialize failed (0x{:x})", eglGetError()));
             }
             eglBindAPI(EGL_OPENGL_ES_API);
             let (config, visual) = choose_config(display)?;
             let attribs = [EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE];
             let context = eglCreateContext(display, config, core::ptr::null_mut(), attribs.as_ptr());
             if context.is_null() {
-                return Err(format!("eglCreateContext (GLES 3) falhou (0x{:x})", eglGetError()));
+                return Err(format!("eglCreateContext (GLES 3) failed (0x{:x})", eglGetError()));
             }
             let size = [EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE];
             let pbuffer = eglCreatePbufferSurface(display, config, size.as_ptr());
@@ -269,7 +269,7 @@ impl Gles {
                     eglDestroySurface(display, pbuffer);
                 }
                 eglDestroyContext(display, context);
-                return Err(format!("pbuffer do EGL falhou (0x{err:x})"));
+                return Err(format!("EGL pbuffer failed (0x{err:x})"));
             }
             let fail = |e: String| {
                 eglMakeCurrent(display, core::ptr::null_mut(), core::ptr::null_mut(), core::ptr::null_mut());
@@ -350,7 +350,7 @@ impl Gles {
                     eglDestroySurface(self.display, surface);
                 }
                 if !WARNED_SURFACE.swap(true, Relaxed) {
-                    log(LOG_ERROR, &format!("superfície EGL da janela falhou (0x{err:x})"));
+                    log(LOG_ERROR, &format!("EGL window surface failed (0x{err:x})"));
                 }
                 return false;
             }
@@ -577,7 +577,7 @@ unsafe fn choose_config(display: EGLDisplay) -> Result<(EGLConfig, EGLint), Stri
         if eglChooseConfig(display, attribs.as_ptr(), configs.as_mut_ptr(), configs.len() as EGLint, &mut count) == 0
             || count <= 0
         {
-            return Err(format!("nenhuma config EGL com GLES 3 (0x{:x})", eglGetError()));
+            return Err(format!("no EGL config with GLES 3 (0x{:x})", eglGetError()));
         }
         let attr = |c: EGLConfig, a: EGLint| {
             let mut v = 0;
@@ -613,7 +613,7 @@ unsafe fn link_program(draw: &GlDraw) -> Result<u32, String> {
                 let mut buf = [0 as c_char; 512];
                 (draw.get_shader_info_log)(shader, buf.len() as i32, core::ptr::null_mut(), buf.as_mut_ptr());
                 (draw.delete_shader)(shader);
-                return Err(format!("shader da tela: {}", CStr::from_ptr(buf.as_ptr()).to_string_lossy()));
+                return Err(format!("screen shader: {}", CStr::from_ptr(buf.as_ptr()).to_string_lossy()));
             }
             Ok(shader)
         };
@@ -635,7 +635,7 @@ unsafe fn link_program(draw: &GlDraw) -> Result<u32, String> {
         (draw.get_programiv)(program, gl::LINK_STATUS, &mut ok);
         if ok == 0 {
             (draw.delete_program)(program);
-            return Err("link do shader da tela falhou".into());
+            return Err("linking the screen shader failed".into());
         }
         Ok(program)
     }

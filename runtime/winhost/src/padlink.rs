@@ -299,7 +299,7 @@ mod tests {
             let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
             let mut got = String::new();
             while got != want {
-                assert!(std::time::Instant::now() < end, "veio só {got:?}");
+                assert!(std::time::Instant::now() < end, "only got {got:?}");
                 got.push_str(&p.poll().unwrap());
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }

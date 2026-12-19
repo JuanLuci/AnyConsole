@@ -148,7 +148,7 @@ impl VkHw {
             let mut supported = 0;
             (inst.get_surface_support)(self.ctx.gpu, self.ctx.family, surface, &mut supported);
             if supported == 0 {
-                log(LOG_WARN, "Vulkan: a fila do core não diz que apresenta nesta superfície; tentando assim mesmo");
+                log(LOG_WARN, "Vulkan: the core's queue does not say it presents to this surface; trying anyway");
             }
             let mut caps = VkSurfaceCapabilitiesKHR::default();
             (inst.get_surface_capabilities)(self.ctx.gpu, surface, &mut caps);
@@ -162,7 +162,7 @@ impl VkHw {
                 .find_map(|&f| formats.iter().find(|s| s.format == f))
                 .or(formats.first())
                 .copied()
-                .ok_or("superfície sem formatos")?;
+                .ok_or("surface without formats")?;
             let mut n = 0u32;
             (inst.get_surface_present_modes)(self.ctx.gpu, surface, &mut n, core::ptr::null_mut());
             let mut modes = vec![0u32; n as usize];
@@ -194,7 +194,7 @@ impl VkHw {
                 images = images.min(caps.max_image_count);
             }
             if caps.supported_usage_flags & IMAGE_USAGE_TRANSFER_DST == 0 {
-                return Err("a swapchain não aceita cópia (TRANSFER_DST)".into());
+                return Err("the swapchain does not accept copies (TRANSFER_DST)".into());
             }
             let composite = [COMPOSITE_ALPHA_OPAQUE, COMPOSITE_ALPHA_INHERIT]
                 .into_iter()
@@ -257,13 +257,13 @@ impl VkHw {
             log(
                 LOG_INFO,
                 &format!(
-                    "Vulkan: swapchain {}x{} formato {} modo {} com {} imagens{}",
+                    "Vulkan: swapchain {}x{} format {} mode {} with {} images{}",
                     extent.width,
                     extent.height,
                     format.format,
                     if present_mode == PRESENT_MODE_MAILBOX { "mailbox" } else { "fifo" },
                     list.len(),
-                    if capture { " (captura)" } else { "" }
+                    if capture { " (capture)" } else { "" }
                 ),
             );
             self.swap = Some(Swap { native, surface, swapchain, images: list, done, extent, wanted, capture, stale: false });

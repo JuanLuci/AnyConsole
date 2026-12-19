@@ -19,13 +19,13 @@ foreach ($pair in ($Expect -split ",")) {
     $frame, $hex = $pair.Trim() -split "="
     $n = [int]$frame
     $file = @(Get-ChildItem $Dir -Filter "*.png" | Where-Object { $_.BaseName -match "^(f|frame-)0*$n$" })[0]
-    if (-not $file) { "FALTA   frame $n em $Dir"; $failed++; continue }
+    if (-not $file) { "MISSING frame $n in $Dir"; $failed++; continue }
     $img = [System.Drawing.Bitmap]::FromFile($file.FullName)
     try { $c = $img.GetPixel([int]($img.Width / 2), [int]($img.Height / 2)) } finally { $img.Dispose() }
     $want = [Convert]::ToInt32($hex, 16)
     $wr = ($want -shr 16) -band 0xFF; $wg = ($want -shr 8) -band 0xFF; $wb = $want -band 0xFF
     $got = "{0:X2}{1:X2}{2:X2}" -f $c.R, $c.G, $c.B
     $ok = [math]::Abs($c.R - $wr) -le $Tolerance -and [math]::Abs($c.G - $wg) -le $Tolerance -and [math]::Abs($c.B - $wb) -le $Tolerance
-    if ($ok) { "ok      frame $n = $got" } else { "FALHOU  frame $n = $got, esperado $($hex.ToUpper())"; $failed++ }
+    if ($ok) { "ok      frame $n = $got" } else { "FAILED  frame $n = $got, expected $($hex.ToUpper())"; $failed++ }
 }
 exit [int]($failed -gt 0)

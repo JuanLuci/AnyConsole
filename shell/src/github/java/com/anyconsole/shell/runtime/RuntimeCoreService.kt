@@ -19,7 +19,7 @@ class RuntimeCoreService : LibretroCoreService() {
     @Volatile private var manifest: CoreManifest? = null
 
     private val current: CoreManifest
-        get() = checkNotNull(manifest) { "nenhum core escolhido (${ICore.OPTION_RUNTIME_CORE})" }
+        get() = checkNotNull(manifest) { "no core chosen (${ICore.OPTION_RUNTIME_CORE})" }
 
     private val packageDir: File get() = File(CorePackage.coresDir(filesDir), current.id)
 
@@ -35,7 +35,7 @@ class RuntimeCoreService : LibretroCoreService() {
 
     override fun onShellOption(key: String, value: String): Boolean {
         if (key != ICore.OPTION_RUNTIME_CORE) return false
-        manifest = CorePackage.read(File(CorePackage.coresDir(filesDir), value)) ?: error("core $value não instalado")
+        manifest = CorePackage.read(File(CorePackage.coresDir(filesDir), value)) ?: error("core $value not installed")
         return true
     }
 
