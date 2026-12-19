@@ -29,12 +29,12 @@ function Read-Buttons([string]$path) {
 }
 
 $files = @(Get-ChildItem $Png | Sort-Object Name)
-if (-not $files) { throw "nenhum PNG em $Png" }
+if (-not $files) { throw "no PNG in $Png" }
 $rows = @($files | ForEach-Object { Read-Buttons $_.FullName })
 $rows | Format-Table -AutoSize | Out-String -Width 200
 if ($Expect) {
     $want = @($Expect.ToUpper() -split "," | Where-Object { $_ } | Sort-Object) -join ","
     $got = @($rows[-1].Buttons -split "," | Where-Object { $_ } | Sort-Object) -join ","
-    if ($want -ne $got) { "esperado [$want], veio [$got] em $($rows[-1].Frame)"; exit 1 }
+    if ($want -ne $got) { "expected [$want], got [$got] in $($rows[-1].Frame)"; exit 1 }
     "ok: $($rows[-1].Frame) = [$got]"
 }

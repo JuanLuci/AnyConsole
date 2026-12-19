@@ -42,7 +42,7 @@ pub fn bit(name: &str) -> Option<u32> {
 pub fn mask(list: &str) -> Result<u32, String> {
     list.split(['+', ' '])
         .filter(|s| !s.is_empty())
-        .try_fold(0, |m, name| bit(name).map(|b| m | b).ok_or_else(|| format!("botão desconhecido: {name}")))
+        .try_fold(0, |m, name| bit(name).map(|b| m | b).ok_or_else(|| format!("unknown button: {name}")))
 }
 
 /// Names of the buttons pressed in a mask, for logging.

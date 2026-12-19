@@ -44,7 +44,7 @@
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("anyconsole-headless só roda no Windows");
+    eprintln!("anyconsole-headless only runs on Windows");
     std::process::exit(2);
 }
 
@@ -54,7 +54,7 @@ fn main() -> std::process::ExitCode {
         Ok(0) => std::process::ExitCode::SUCCESS,
         Ok(_) => std::process::ExitCode::from(1),
         Err(e) => {
-            eprintln!("[headless] erro: {e}");
+            eprintln!("[headless] error: {e}");
             std::process::ExitCode::from(2)
         }
     }
@@ -76,32 +76,32 @@ mod harness {
     use anyconsole_winhost::{buttons, pixels, png, protocol};
 
     const USAGE: &str = "\
-uso: anyconsole-headless --core <dll> --rom <arquivo> [opções]
-  --corehost <exe>      corehost a usar (padrão: ao lado deste .exe)
-  --frames <n>          total de frames (padrão: última ação, ou 60)
-  --press <lista>       ex.: 120:A,180:-A,200:A+RIGHT,300:-*  (-* solta tudo)
-  --dump <lista>        frames a salvar em PNG, ex.: 1,60,120
-  --dump-every <k>      salva um frame a cada k
-  --expect <f>:<png>    compara o frame f com a referência (repetível)
-  --save-state <f>:<arquivo>, --load-state <f>:<arquivo>  (repetíveis)
-  --option <chave>=<valor>  opção da sessão antes do load, ex.: mgba_skip_bios=ON (repetível)
-  --script <arquivo>    roteiro de ações (ver o cabeçalho de headless.rs)
-  --out <pasta>         onde gravar os PNGs (padrão: headless-out)
-  --save-dir <pasta>    saves de bateria (padrão: <out>/saves)
-  --system-dir <pasta>  BIOS (padrão: <out>/system)
-  --max-size <LxA>      tamanho máximo do frame na shared memory (padrão: 1024x1024)
-  --port <n>            porta do controle (padrão: 0)
-  --timeout <s>         tempo máximo por comando (padrão: 60)
-  -q                    menos log
-online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames e o roteiro):
-  --net-host <porta>    espera o outro aparelho nessa porta e começa a jogar (é o jogador 1)
-  --net-join <end:porta>  conecta no host (é o jogador 2; ele começa o jogo)
-  --net-game <id>       impressão digital do jogo (a mesma dos dois lados)
-  --net-core <id>       identidade do core (padrão: a do outro lado)
-  --net-seconds <n>     quanto tempo jogar (padrão: 30)
-  --net-delay <n>, --net-window <n>   atraso de entrada e janela do rollback (padrão: 2 e 8)
-  --net-tcp-only        pads só por TCP, como antes do protocolo 3 (pra comparar)
-  O botão apertado muda sozinho a cada 0,3 s; o PNG do último frame vai em <out>/net-final.png.";
+usage: anyconsole-headless --core <dll> --rom <file> [options]
+  --corehost <exe>      corehost to use (default: next to this .exe)
+  --frames <n>          total frames (default: last action, or 60)
+  --press <list>        e.g. 120:A,180:-A,200:A+RIGHT,300:-*  (-* releases everything)
+  --dump <list>         frames to save as PNG, e.g. 1,60,120
+  --dump-every <k>      saves one frame every k
+  --expect <f>:<png>    compares frame f with the reference (repeatable)
+  --save-state <f>:<file>, --load-state <f>:<file>  (repeatable)
+  --option <key>=<value>  session option before load, e.g. mgba_skip_bios=ON (repeatable)
+  --script <file>       action script (see the header of headless.rs)
+  --out <folder>        where to write the PNGs (default: headless-out)
+  --save-dir <folder>   battery saves (default: <out>/saves)
+  --system-dir <folder> BIOS (default: <out>/system)
+  --max-size <WxH>      largest frame in the shared memory (default: 1024x1024)
+  --port <n>            controller port (default: 0)
+  --timeout <s>         longest wait per command (default: 60)
+  -q                    less log
+online (rollback with another device; the game runs in real time, ignores --frames and the script):
+  --net-host <port>     waits for the other device on this port and starts playing (player 1)
+  --net-join <addr:port>  connects to the host (player 2; the host starts the game)
+  --net-game <id>       the game's fingerprint (the same on both sides)
+  --net-core <id>       the core's identity (default: the other side's)
+  --net-seconds <n>     how long to play (default: 30)
+  --net-delay <n>, --net-window <n>   input delay and rollback window (default: 2 and 8)
+  --net-tcp-only        pads over TCP only, as before protocol 3 (to compare)
+  The pressed button changes by itself every 0.3 s; the PNG of the last frame goes to <out>/net-final.png.";
 
     #[derive(Debug)]
     enum Action {
@@ -146,12 +146,12 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
     }
 
     fn parse_frame(s: &str) -> Result<u64, String> {
-        s.trim().parse().map_err(|_| format!("frame inválido: {s}"))
+        s.trim().parse().map_err(|_| format!("invalid frame: {s}"))
     }
 
     /// `f:value`
     fn split_frame(s: &str) -> Result<(u64, &str), String> {
-        let (f, v) = s.split_once(':').ok_or_else(|| format!("esperado <frame>:<valor>, veio {s}"))?;
+        let (f, v) = s.split_once(':').ok_or_else(|| format!("expected <frame>:<value>, got {s}"))?;
         Ok((parse_frame(f)?, v))
     }
 
@@ -176,7 +176,7 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
             Some((k, v)) if !k.trim().is_empty() && !v.trim().is_empty() && !k.trim().contains(' ') => {
                 Ok(Action::Option(k.trim().to_owned(), v.trim().to_owned()))
             }
-            _ => Err(format!("opção inválida (esperado chave=valor): {s}")),
+            _ => Err(format!("invalid option (expected key=value): {s}")),
         }
     }
 
@@ -200,23 +200,23 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
             let rest = rest.trim_start();
             let (verb, arg) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
             let arg = arg.trim();
-            let need = |what: &str| if arg.is_empty() { Err(err(format!("{verb}: falta {what}"))) } else { Ok(arg) };
+            let need = |what: &str| if arg.is_empty() { Err(err(format!("{verb}: missing {what}"))) } else { Ok(arg) };
             let action = match verb {
-                "press" => Action::Press(buttons::mask(need("botões")?).map_err(err)?),
-                "release" => Action::Release(buttons::mask(need("botões")?).map_err(err)?),
+                "press" => Action::Press(buttons::mask(need("buttons")?).map_err(err)?),
+                "release" => Action::Release(buttons::mask(need("buttons")?).map_err(err)?),
                 "release-all" => Action::ReleaseAll,
                 "dump" => Action::Dump((!arg.is_empty()).then(|| PathBuf::from(arg))),
                 // A relative path left over here is resolved against the output folder in run().
-                "expect" => Action::Expect(match need("a referência")?.strip_prefix("out:") {
+                "expect" => Action::Expect(match need("the reference")?.strip_prefix("out:") {
                     Some(p) => PathBuf::from(p),
                     None => resolve(base, arg),
                 }),
-                "save-state" => Action::SaveState(PathBuf::from(need("o arquivo")?)),
-                "load-state" => Action::LoadState(PathBuf::from(need("o arquivo")?)),
+                "save-state" => Action::SaveState(PathBuf::from(need("the file")?)),
+                "load-state" => Action::LoadState(PathBuf::from(need("the file")?)),
                 "save-sram" => Action::SaveSram,
-                "option" => parse_option(need("chave=valor")?).map_err(err)?,
+                "option" => parse_option(need("key=value")?).map_err(err)?,
                 "end" => Action::End,
-                v => return Err(err(format!("ação desconhecida: {v}"))),
+                v => return Err(err(format!("unknown action: {v}"))),
             };
             events.push(Event { frame, action });
         }
@@ -250,7 +250,7 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
         let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
-            let mut value = || args.next().ok_or_else(|| format!("{arg} sem valor\n{USAGE}"));
+            let mut value = || args.next().ok_or_else(|| format!("{arg} without a value\n{USAGE}"));
             match arg.as_str() {
                 "--core" => cfg.core = PathBuf::from(value()?),
                 "--rom" => cfg.rom = PathBuf::from(value()?),
@@ -286,40 +286,40 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
                 "--system-dir" => cfg.system_dir = Some(PathBuf::from(value()?)),
                 "--max-size" => {
                     let v = value()?;
-                    let (w, h) = v.split_once(['x', 'X']).ok_or_else(|| format!("--max-size inválido: {v}"))?;
+                    let (w, h) = v.split_once(['x', 'X']).ok_or_else(|| format!("invalid --max-size: {v}"))?;
                     cfg.max_size = (
-                        w.parse().map_err(|_| format!("--max-size inválido: {v}"))?,
-                        h.parse().map_err(|_| format!("--max-size inválido: {v}"))?,
+                        w.parse().map_err(|_| format!("invalid --max-size: {v}"))?,
+                        h.parse().map_err(|_| format!("invalid --max-size: {v}"))?,
                     );
                 }
-                "--port" => cfg.port = value()?.parse().map_err(|_| "--port inválido".to_string())?,
+                "--port" => cfg.port = value()?.parse().map_err(|_| "invalid --port".to_string())?,
                 "--timeout" => {
-                    cfg.timeout = Duration::from_secs(value()?.parse().map_err(|_| "--timeout inválido".to_string())?)
+                    cfg.timeout = Duration::from_secs(value()?.parse().map_err(|_| "invalid --timeout".to_string())?)
                 }
                 "-q" | "--quiet" => cfg.quiet = true,
-                "--net-host" => cfg.net_host = Some(value()?.parse().map_err(|_| "--net-host inválido".to_string())?),
+                "--net-host" => cfg.net_host = Some(value()?.parse().map_err(|_| "invalid --net-host".to_string())?),
                 "--net-join" => cfg.net_join = Some(value()?),
                 "--net-core" => cfg.net_core = Some(value()?),
                 "--net-game" => cfg.net_game = value()?,
-                "--net-seconds" => cfg.net_seconds = value()?.parse().map_err(|_| "--net-seconds inválido".to_string())?,
-                "--net-delay" => cfg.net_delay = value()?.parse().map_err(|_| "--net-delay inválido".to_string())?,
-                "--net-window" => cfg.net_window = value()?.parse().map_err(|_| "--net-window inválido".to_string())?,
+                "--net-seconds" => cfg.net_seconds = value()?.parse().map_err(|_| "invalid --net-seconds".to_string())?,
+                "--net-delay" => cfg.net_delay = value()?.parse().map_err(|_| "invalid --net-delay".to_string())?,
+                "--net-window" => cfg.net_window = value()?.parse().map_err(|_| "invalid --net-window".to_string())?,
                 "--net-tcp-only" => cfg.net_tcp_only = true,
                 "-h" | "--help" => return Err(USAGE.into()),
-                other => return Err(format!("argumento desconhecido: {other}\n{USAGE}")),
+                other => return Err(format!("unknown argument: {other}\n{USAGE}")),
             }
         }
         if cfg.core.as_os_str().is_empty() || cfg.rom.as_os_str().is_empty() {
-            return Err(format!("faltam --core e/ou --rom\n{USAGE}"));
+            return Err(format!("missing --core and/or --rom\n{USAGE}"));
         }
         if cfg.port >= anyconsole_ipc::PORTS {
-            return Err(format!("--port vai de 0 a {}", anyconsole_ipc::PORTS - 1));
+            return Err(format!("--port goes from 0 to {}", anyconsole_ipc::PORTS - 1));
         }
         if cfg.net_host.is_some() && cfg.net_join.is_some() {
-            return Err("--net-host e --net-join são alternativos".into());
+            return Err("--net-host and --net-join are mutually exclusive".into());
         }
         if (cfg.net_host.is_some() || cfg.net_join.is_some()) && cfg.net_game.is_empty() {
-            return Err(format!("online precisa de --net-game\n{USAGE}"));
+            return Err(format!("online needs --net-game\n{USAGE}"));
         }
         Ok(cfg)
     }
@@ -342,11 +342,11 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
             if !self.quiet {
                 eprintln!("[headless] > {line}");
             }
-            writeln!(self.stdin, "{line}").and_then(|_| self.stdin.flush()).map_err(|e| format!("corehost fechou o stdin: {e}"))?;
+            writeln!(self.stdin, "{line}").and_then(|_| self.stdin.flush()).map_err(|e| format!("corehost closed its stdin: {e}"))?;
             let reply = match self.lines.recv_timeout(self.timeout) {
                 Ok(r) => r,
-                Err(mpsc::RecvTimeoutError::Timeout) => return Err(format!("corehost não respondeu a '{line}' em {:?}", self.timeout)),
-                Err(mpsc::RecvTimeoutError::Disconnected) => return Err(format!("corehost morreu durante '{line}'")),
+                Err(mpsc::RecvTimeoutError::Timeout) => return Err(format!("corehost did not answer '{line}' in {:?}", self.timeout)),
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Err(format!("corehost died during '{line}'")),
             };
             if !self.quiet {
                 eprintln!("[headless] < {reply}");
@@ -361,16 +361,16 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
     fn spawn(cfg: &Config, channel: &Channel, frames: &SharedFrames, save_dir: &Path, system_dir: &Path) -> Result<Core, String> {
         // Handles are inheritable only during the spawn: the child inherits them,
         // and the shell closes its copies right after.
-        let input = channel.share_read_only(true).ok_or("não consegui duplicar o handle do input")?;
+        let input = channel.share_read_only(true).ok_or("could not duplicate the input handle")?;
         let Some(frame) = frames.share(true) else {
             close_handle(input);
-            return Err("não consegui duplicar o handle dos frames".into());
+            return Err("could not duplicate the frames handle".into());
         };
-        let frame_event = FrameEvent::create().ok_or("não consegui criar o evento de frame")?;
+        let frame_event = FrameEvent::create().ok_or("could not create the frame event")?;
         let Some(event) = frame_event.share(true) else {
             close_handle(input);
             close_handle(frame);
-            return Err("não consegui duplicar o evento de frame".into());
+            return Err("could not duplicate the frame event".into());
         };
         // The corehost inherits only these three handles (and the pipes): see `spawn.rs`.
         let (input_s, frame_s, event_s) = (input.to_string(), frame.to_string(), event.to_string());
@@ -394,10 +394,10 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
         close_handle(frame);
         close_handle(event);
         let mut process = spawned.map_err(|e| format!("{}: {e}", cfg.corehost.display()))?;
-        let stdin = process.stdin.take().ok_or("sem stdin do corehost")?;
-        let stdout = process.stdout.take().ok_or("sem stdout do corehost")?;
+        let stdin = process.stdin.take().ok_or("no stdin from the corehost")?;
+        let stdout = process.stdout.take().ok_or("no stdout from the corehost")?;
         // The core's log (stderr) has to be read, otherwise the pipe fills up and the core blocks.
-        let stderr = process.stderr.take().ok_or("sem stderr do corehost")?;
+        let stderr = process.stderr.take().ok_or("no stderr from the corehost")?;
         let quiet = cfg.quiet;
         std::thread::spawn(move || {
             for line in BufReader::new(stderr).lines() {
@@ -427,20 +427,20 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
         let reply = core.cmd(&format!("step {n}"))?;
         let signaled = core.frame_event.wait(0);
         if published(frames) > before && !signaled {
-            return Err(format!("o core publicou frames no 'step {n}' sem sinalizar o evento de frame"));
+            return Err(format!("the core published frames during 'step {n}' without signaling the frame event"));
         }
         Ok(reply)
     }
 
     /// The region's current frame, as RGB, checking that it is the expected frame.
     fn grab(frames: &mut SharedFrames, expected: u64) -> Result<png::Image, String> {
-        let mut reader = frames.reader().ok_or("região de frames inválida")?;
-        let f = reader.latest().ok_or("o core ainda não publicou nenhum frame")?;
+        let mut reader = frames.reader().ok_or("invalid frame region")?;
+        let f = reader.latest().ok_or("the core has not published any frame yet")?;
         if f.format != FORMAT_XRGB8888 {
-            return Err(format!("formato de pixel inesperado: {}", f.format));
+            return Err(format!("unexpected pixel format: {}", f.format));
         }
         if f.frame != expected {
-            eprintln!("[headless] aviso: pedi o frame {expected}, a região tem o {} (o core repetiu frame?)", f.frame);
+            eprintln!("[headless] warning: asked for frame {expected}, the region has {} (did the core repeat a frame?)", f.frame);
         }
         Ok(png::Image {
             width: f.width,
@@ -453,7 +453,7 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
     fn compare(actual: &png::Image, reference: &png::Image) -> Option<String> {
         if (actual.width, actual.height) != (reference.width, reference.height) {
             return Some(format!(
-                "tamanho {}x{}, referência {}x{}",
+                "size {}x{}, reference {}x{}",
                 actual.width, actual.height, reference.width, reference.height
             ));
         }
@@ -472,7 +472,7 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
         let (x, y) = (first % w, first / w);
         let a = &actual.rgb[first * 3..first * 3 + 3];
         let b = &reference.rgb[first * 3..first * 3 + 3];
-        Some(format!("{} pixels diferentes; primeiro em ({x},{y}): {a:?} vs {b:?} na referência", diffs.len()))
+        Some(format!("{} pixels differ; first at ({x},{y}): {a:?} vs {b:?} in the reference", diffs.len()))
     }
 
     fn write_png(path: &Path, img: &png::Image) -> Result<(), String> {
@@ -500,7 +500,7 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
         }
         events.sort_by_key(|e| e.frame); // stable: same order within the frame
         if let Some(e) = events.iter().find(|e| e.frame > total) {
-            return Err(format!("ação no frame {} passa do total ({total})", e.frame));
+            return Err(format!("action at frame {} goes past the total ({total})", e.frame));
         }
 
         std::fs::create_dir_all(&cfg.out).map_err(|e| format!("{}: {e}", cfg.out.display()))?;
@@ -508,9 +508,9 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
         let system_dir = cfg.system_dir.clone().unwrap_or_else(|| cfg.out.join("system"));
         let rom = std::path::absolute(&cfg.rom).map_err(|e| e.to_string())?;
 
-        let channel = Channel::create().ok_or("não consegui criar o canal de input")?;
+        let channel = Channel::create().ok_or("could not create the input channel")?;
         let mut frames =
-            SharedFrames::create(cfg.max_size.0, cfg.max_size.1).ok_or("não consegui criar a região de frames")?;
+            SharedFrames::create(cfg.max_size.0, cfg.max_size.1).ok_or("could not create the frame region")?;
         let mut core = spawn(&cfg, &channel, &frames, &save_dir, &system_dir)?;
 
         // Frame 0 options go before load: they already apply when the game loads.
@@ -528,7 +528,7 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
             protocol::field(&info, "max_height").and_then(|v| v.parse::<u32>().ok()).unwrap_or(0),
         );
         if max_w > cfg.max_size.0 || max_h > cfg.max_size.1 {
-            eprintln!("[headless] aviso: o core pode mandar frames de até {max_w}x{max_h}; aumente --max-size");
+            eprintln!("[headless] warning: the core may send frames up to {max_w}x{max_h}; raise --max-size");
         }
 
         let mut held = 0u32;
@@ -548,24 +548,24 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
                 let reply = step(&mut core, &mut frames, ev.frame - current)?;
                 current = ev.frame;
                 if protocol::field(&reply, "frame") != Some(&current.to_string()) {
-                    return Err(format!("o corehost respondeu '{reply}', esperado frame={current}"));
+                    return Err(format!("the corehost answered '{reply}', expected frame={current}"));
                 }
             }
             match &ev.action {
                 Action::Press(m) => {
                     held |= m;
                     write_pad(held);
-                    log(&cfg, &format!("frame {current}: botões {}", buttons::names(held)));
+                    log(&cfg, &format!("frame {current}: buttons {}", buttons::names(held)));
                 }
                 Action::Release(m) => {
                     held &= !m;
                     write_pad(held);
-                    log(&cfg, &format!("frame {current}: botões {}", buttons::names(held)));
+                    log(&cfg, &format!("frame {current}: buttons {}", buttons::names(held)));
                 }
                 Action::ReleaseAll => {
                     held = 0;
                     write_pad(held);
-                    log(&cfg, &format!("frame {current}: botões -"));
+                    log(&cfg, &format!("frame {current}: buttons -"));
                 }
                 Action::Dump(name) => {
                     let img = grab(&mut frames, current)?;
@@ -585,7 +585,7 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
                             let actual = cfg.out.join(format!("mismatch-{current:06}.png"));
                             write_png(&actual, &img)?;
                             println!(
-                                "expect frame {current}: FALHOU ({}): {diff}; frame salvo em {}",
+                                "expect frame {current}: FAILED ({}): {diff}; frame saved to {}",
                                 reference.display(),
                                 actual.display()
                             );
@@ -619,9 +619,9 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
         core.cmd("quit")?;
         let code = core.process.wait().map_err(|e| e.to_string())?;
         if code != 0 {
-            return Err(format!("corehost saiu com o código {code}"));
+            return Err(format!("corehost exited with code {code}"));
         }
-        println!("{total} frames rodados; {failures} comparação(ões) falharam");
+        println!("{total} frames run; {failures} comparison(s) failed");
         Ok(failures)
     }
 
@@ -638,13 +638,13 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
         core.quiet = true; // a command every few milliseconds from here on
 
         let (stream, mut pads) = if let Some(port) = cfg.net_host {
-            let listener = TcpListener::bind(("0.0.0.0", port)).map_err(|e| format!("porta {port}: {e}"))?;
+            let listener = TcpListener::bind(("0.0.0.0", port)).map_err(|e| format!("port {port}: {e}"))?;
             let pads = if cfg.net_tcp_only { Pads::tcp_only() } else { Pads::host(port) };
-            println!("esperando o outro aparelho na porta {port}...");
+            println!("waiting for the other device on port {port}...");
             (listener.accept().map_err(|e| e.to_string())?.0, pads)
         } else {
             let addr = cfg.net_join.as_deref().unwrap_or_default();
-            println!("conectando em {addr}...");
+            println!("connecting to {addr}...");
             let s = TcpStream::connect(addr).map_err(|e| format!("{addr}: {e}"))?;
             let pads = match s.peer_addr() {
                 Ok(peer) if !cfg.net_tcp_only => Pads::guest(peer),
@@ -652,7 +652,7 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
             };
             (s, pads)
         };
-        println!("pads por {}", if pads.has_udp() { "UDP e TCP" } else { "TCP só" });
+        println!("pads over {}", if pads.has_udp() { "UDP and TCP" } else { "TCP only" });
         stream.set_nodelay(true).map_err(|e| e.to_string())?;
         let mut writer = stream.try_clone().map_err(|e| e.to_string())?;
         let (tx, rx) = mpsc::channel::<Result<Message, String>>();
@@ -666,7 +666,7 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
                 }
             }
         });
-        let send = |writer: &mut TcpStream, m: &Message| netlink::write(writer, m).map_err(|e| format!("conexão: {e}"));
+        let send = |writer: &mut TcpStream, m: &Message| netlink::write(writer, m).map_err(|e| format!("connection: {e}"));
 
         // Who is on the other side. A phone sends first and then reads; with `--net-core` this
         // side can do the same (two harnesses on one PC: one of them has to speak first).
@@ -677,14 +677,14 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
         }
         let hello = match rx.recv_timeout(Duration::from_secs(10)) {
             Ok(Ok(m @ Message::Hello { .. })) => m,
-            Ok(Ok(other)) => return Err(format!("esperava o Hello, veio {other:?}")),
-            Ok(Err(e)) => return Err(format!("o outro lado fechou: {e}")),
-            Err(_) => return Err("o outro lado não se apresentou em 10 s".into()),
+            Ok(Ok(other)) => return Err(format!("expected the Hello, got {other:?}")),
+            Ok(Err(e)) => return Err(format!("the other side closed: {e}")),
+            Err(_) => return Err("the other side did not introduce itself in 10 s".into()),
         };
         let Message::Hello { protocol, core: peer_core, game: peer_game, name } = hello else { unreachable!() };
-        println!("outro aparelho: {name} (protocolo {protocol}, core {peer_core}, jogo {peer_game})");
+        println!("other device: {name} (protocol {protocol}, core {peer_core}, game {peer_game})");
         if peer_game != cfg.net_game {
-            println!("aviso: o jogo do outro lado é outro; ele deve recusar");
+            println!("warning: the other side has a different game; it should refuse");
         }
         if !sent_hello {
             send(&mut writer, &Message::Hello { protocol: netlink::PROTOCOL, core: peer_core, game: cfg.net_game.clone(), name: "PC".into() })?;
@@ -731,10 +731,10 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
                             Ok(_) => {
                                 pads.start(token);
                                 playing = true;
-                                println!("jogando como jogador 2 (estado de {} bytes, atraso {input_delay}, janela {window})", state.len());
+                                println!("playing as player 2 (state of {} bytes, delay {input_delay}, window {window})", state.len());
                             }
                             Err(e) => {
-                                println!("não consegui entrar: {e}");
+                                println!("could not join: {e}");
                                 send(&mut writer, &Message::End)?;
                             }
                         }
@@ -753,11 +753,11 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
                         if playing {
                             core.cmd("net-stop")?;
                             playing = false;
-                            println!("o outro lado parou de jogar");
+                            println!("the other side stopped playing");
                         }
                     }
                     Ok(Err(e)) => {
-                        println!("conexão encerrada: {e}");
+                        println!("connection closed: {e}");
                         closed = true;
                         break 'play;
                     }
@@ -774,7 +774,7 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
                 started = true;
                 core.cmd(&format!("net-start 2 0 {} {} host {}", cfg.net_delay, cfg.net_window, state_file.display()))?;
                 let state = std::fs::read(&state_file).map_err(|e| format!("{}: {e}", state_file.display()))?;
-                println!("começando como jogador 1 (estado de {} bytes)", state.len());
+                println!("starting as player 1 (state of {} bytes)", state.len());
                 let token = padlink::new_token();
                 pads.start(token);
                 playing = true;
@@ -798,7 +798,7 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
                     for line in text.split(';').filter(|l| !l.is_empty()) {
                         if line.starts_with("D ") {
                             if desync.is_none() {
-                                println!("DESSINCRONIA: {line}");
+                                println!("DESYNC: {line}");
                             }
                             desync.get_or_insert_with(|| line.to_owned());
                         } else {
@@ -827,7 +827,7 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
                 next_report += Duration::from_secs(5);
                 let status = core.cmd("status")?;
                 println!(
-                    "{:>3} s: {status}; pads enviados {lines_out}, recebidos {lines_in} (chegaram antes por UDP {by_udp}, por TCP {by_tcp}; datagramas {}), ping {} ms",
+                    "{:>3} s: {status}; pads sent {lines_out}, received {lines_in} (arrived first by UDP {by_udp}, by TCP {by_tcp}; datagrams {}), ping {} ms",
                     start.elapsed().as_secs(),
                     pads.received,
                     rtt_ms.map_or("?".to_string(), |v| v.to_string())
@@ -842,7 +842,7 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
         if let Ok(img) = grab(frames, frame) {
             let path = cfg.out.join("net-final.png");
             write_png(&path, &img)?;
-            println!("último frame ({frame}): {}", path.display());
+            println!("last frame ({frame}): {}", path.display());
         }
         if playing && !closed {
             let _ = send(&mut writer, &Message::End);
@@ -850,11 +850,11 @@ online (rollback com outro aparelho; o jogo roda em tempo real, ignora --frames 
         core.cmd("quit")?;
         let code = core.process.wait().map_err(|e| e.to_string())?;
         if code != 0 {
-            return Err(format!("corehost saiu com o código {code}"));
+            return Err(format!("corehost exited with code {code}"));
         }
         println!(
-            "{frame} frames; pads enviados {lines_out}, recebidos {lines_in} (antes por UDP {by_udp}, por TCP {by_tcp}); {}",
-            desync.as_deref().unwrap_or("sem dessincronia")
+            "{frame} frames; pads sent {lines_out}, received {lines_in} (first by UDP {by_udp}, by TCP {by_tcp}); {}",
+            desync.as_deref().unwrap_or("no desync")
         );
         Ok(u32::from(desync.is_some()))
     }

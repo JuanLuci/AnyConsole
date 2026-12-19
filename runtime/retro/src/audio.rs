@@ -135,7 +135,7 @@ impl Audio {
             let result = AAudioStreamBuilder_openStream(builder, &mut stream);
             AAudioStreamBuilder_delete(builder);
             if result != AAUDIO_OK || stream.is_null() {
-                log(LOG_WARN, &format!("AAudio não abriu (erro {result})"));
+                log(LOG_WARN, &format!("AAudio did not open (error {result})"));
                 return false;
             }
 
@@ -151,7 +151,7 @@ impl Audio {
             log(
                 LOG_INFO,
                 &format!(
-                    "AAudio: {rate} Hz (core {:.0} Hz), burst {burst}, buffer {buffer}, fila alvo {} frames",
+                    "AAudio: {rate} Hz (core {:.0} Hz), burst {burst}, buffer {buffer}, target queue {} frames",
                     self.core_rate,
                     self.target / 2
                 ),
@@ -196,7 +196,7 @@ impl Audio {
             self.started = false;
             let underruns = self.shared.underruns.swap(0, Relaxed);
             if underruns > 0 {
-                log(LOG_INFO, &format!("áudio: {underruns} callbacks sem amostra desde o último start"));
+                log(LOG_INFO, &format!("audio: {underruns} callbacks without samples since the last start"));
             }
         }
     }
@@ -217,7 +217,7 @@ impl Audio {
 
     fn queue(&mut self, samples: &[i16], wait: bool) {
         if self.shared.disconnected.load(Acquire) {
-            log(LOG_INFO, "saída de áudio mudou, reabrindo o stream");
+            log(LOG_INFO, "audio output changed, reopening the stream");
             self.close_stream();
             self.started = false;
             if !self.open_stream() {
@@ -233,7 +233,7 @@ impl Audio {
         } else if !self.startup_logged {
             // How long the system took to start the stream (seen at the next frame).
             self.startup_logged = true;
-            log(LOG_INFO, &format!("áudio: pediu amostras {} ms depois do start", self.started_at.elapsed().as_millis()));
+            log(LOG_INFO, &format!("audio: asked for samples {} ms after the start", self.started_at.elapsed().as_millis()));
         }
         let samples = match self.resampler.as_mut() {
             Some(r) => r.process(samples),
@@ -280,7 +280,7 @@ impl Audio {
 
     /// The queue stopped draining without an error from the system: opens the stream anew.
     fn restart_stream(&mut self) {
-        log(LOG_INFO, "áudio: a fila não esvazia, reabrindo o stream");
+        log(LOG_INFO, "audio: the queue does not drain, reopening the stream");
         self.starved = 0;
         self.close_stream();
         self.started = false;

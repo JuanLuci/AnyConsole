@@ -57,7 +57,7 @@ mod tests {
     fn stable_and_sized() {
         let a = render("Night Courier", 64, 36);
         assert_eq!(a.len(), 64 * 36 * 4);
-        assert_eq!(a, render("Night Courier", 64, 36), "a mesma capa sempre");
+        assert_eq!(a, render("Night Courier", 64, 36), "always the same cover");
         assert_ne!(a, render("Pixel Harbor", 64, 36));
         assert!(a.chunks(4).all(|p| p[3] == 255));
     }

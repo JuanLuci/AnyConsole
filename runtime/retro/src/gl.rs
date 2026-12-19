@@ -99,7 +99,7 @@ macro_rules! gl_table {
                     $($field: {
                         let p = f($name);
                         if p.is_null() {
-                            return Err(format!("função GL ausente: {}", $name.to_string_lossy()));
+                            return Err(format!("missing GL function: {}", $name.to_string_lossy()));
                         }
                         // SAFETY: the symbol has the signature from the GL specification.
                         unsafe { core::mem::transmute::<*const c_void, unsafe extern "system" fn($($arg),*) $(-> $ret)?>(p) }
@@ -238,7 +238,7 @@ impl Fbo {
             if status != FRAMEBUFFER_COMPLETE {
                 (gl.bind_framebuffer)(FRAMEBUFFER, 0);
                 fbo.delete(gl);
-                return Err(format!("FBO {w}x{h} incompleto (status 0x{status:x})"));
+                return Err(format!("FBO {w}x{h} incomplete (status 0x{status:x})"));
             }
             (gl.viewport)(0, 0, w, h);
             (gl.clear_color)(0.0, 0.0, 0.0, 1.0);
@@ -292,6 +292,6 @@ mod tests {
     #[test]
     fn load_reports_the_missing_function() {
         let err = Gl::load(|name| if name == c"glReadPixels" { core::ptr::null() } else { core::ptr::dangling() });
-        assert_eq!(err.err().as_deref(), Some("função GL ausente: glReadPixels"));
+        assert_eq!(err.err().as_deref(), Some("missing GL function: glReadPixels"));
     }
 }

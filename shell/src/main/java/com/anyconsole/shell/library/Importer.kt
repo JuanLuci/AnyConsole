@@ -412,7 +412,7 @@ class Importer private constructor(context: Context) {
         val (match, bytes) = readBios(name, size, open) ?: return false
         // Kept stored: a core for the console installed later gets it automatically.
         val vault = BiosVault.get(app)
-        runCatching { vault.keep(match, bytes) }.onFailure { Log.w(TAG, "Não guardou a BIOS ${match.path}", it) }
+        runCatching { vault.keep(match, bytes) }.onFailure { Log.w(TAG, "Did not keep the BIOS ${match.path}", it) }
         val targets = CoreRegistry.query(app).filter { it.console in match.consoles }
         if (targets.isEmpty()) {
             batch.notes += strings.getString(R.string.import_bios_no_core, match.console)
@@ -482,7 +482,7 @@ class Importer private constructor(context: Context) {
         try {
             block()
         } catch (e: Exception) {
-            Log.w(TAG, "Adicionar falhou", e)
+            Log.w(TAG, "Add failed", e)
             emit(Event.Message(Failure.of(e).text(strings, R.string.import_failed)))
         }
     }

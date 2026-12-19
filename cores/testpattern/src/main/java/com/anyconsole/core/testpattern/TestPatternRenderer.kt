@@ -165,9 +165,9 @@ class TestPatternRenderer {
     }
 
     private fun inputLine(): String = when {
-        input == null -> "input: sem canal"
-        lastLatencyUs < 0 -> "input: shared memory, aguardando evento"
-        else -> "input: shared memory, latência %.2f ms (pior %.2f ms)"
+        input == null -> "input: no channel"
+        lastLatencyUs < 0 -> "input: shared memory, waiting for an event"
+        else -> "input: shared memory, latency %.2f ms (worst %.2f ms)"
             .format(lastLatencyUs / 1000f, worstLatencyUs / 1000f)
     }
 

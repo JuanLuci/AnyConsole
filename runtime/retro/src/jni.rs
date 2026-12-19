@@ -56,7 +56,7 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_load(
             1
         }
         Err(e) => {
-            log(LOG_ERROR, &format!("falha ao carregar: {e}"));
+            log(LOG_ERROR, &format!("failed to load: {e}"));
             *LAST_ERROR.lock().unwrap_or_else(|e| e.into_inner()) = e;
             0
         }
@@ -91,7 +91,7 @@ pub unsafe extern "system" fn Java_com_anyconsole_retro_RetroNative_addFile(
     match host::add_file(&name.to_string_lossy(), fd) {
         Ok(()) => 1,
         Err(e) => {
-            log(LOG_ERROR, &format!("arquivo extra recusado: {e}"));
+            log(LOG_ERROR, &format!("extra file refused: {e}"));
             0
         }
     }

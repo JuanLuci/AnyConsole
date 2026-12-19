@@ -493,7 +493,7 @@ mod tests {
         let vp = viewport().unwrap();
         assert_eq!(to_frame(&vp, 0.5, 0.5), (0.5, 0.5, true));
         let (x, _, inside) = to_frame(&vp, 0.1, 0.5);
-        assert!(!inside && x < 0.0, "na tarja");
+        assert!(!inside && x < 0.0, "on the bar");
         // 200% zoom: the image shows the middle of the frame.
         note_viewport((480, 0, 1440, 1080), (2400, 1080), (320, 240), (80, 60, 160, 120));
         let vp = viewport().unwrap();

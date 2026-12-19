@@ -176,7 +176,7 @@ class CoreStoreTest {
         assertEquals(sha(src), sha(out))
         try {
             CoreStore.downloadTo(src.toURI().toString(), out, "0".repeat(64), -1) { _, _ -> }
-            fail("aceitou hash errado")
+            fail("accepted a wrong hash")
         } catch (e: CoreStore.ChecksumMismatch) {
             assertFalse(out.exists())
         }

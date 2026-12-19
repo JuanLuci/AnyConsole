@@ -114,7 +114,7 @@ abstract class LibretroCoreService : Service() {
 
         override fun loadGame(rom: ParcelFileDescriptor?) {
             caller.enforce()
-            requireNotNull(rom) { "ROM ausente" }
+            requireNotNull(rom) { "missing ROM" }
             val lib = debugCore ?: coreLibrary
             prepareSystem()
             systemDir.mkdirs()
@@ -128,7 +128,7 @@ abstract class LibretroCoreService : Service() {
             val ok = rom.use {
                 RetroNative.load(lib, systemDir.path, saveDir.path, File(cacheDir, "rom").path, it.fd)
             }
-            check(ok) { RetroNative.lastError() ?: "o core não conseguiu abrir o jogo" }
+            check(ok) { RetroNative.lastError() ?: "the core could not open the game" }
         }
 
         override fun setSurface(surface: Surface?) {
@@ -234,7 +234,7 @@ abstract class LibretroCoreService : Service() {
 
         override fun saveStateTo(file: ParcelFileDescriptor?): Boolean {
             caller.enforce()
-            requireNotNull(file) { "arquivo ausente" }
+            requireNotNull(file) { "missing file" }
             // Straight from native code to the file: a Wii state (~180 MB) does
             // not fit the Java heap twice.
             return file.use { RetroNative.saveStateTo(it.fd) }
@@ -242,7 +242,7 @@ abstract class LibretroCoreService : Service() {
 
         override fun loadStateFrom(file: ParcelFileDescriptor?): Boolean {
             caller.enforce()
-            requireNotNull(file) { "arquivo ausente" }
+            requireNotNull(file) { "missing file" }
             return file.use { RetroNative.loadStateFrom(it.fd) }
         }
 
@@ -251,7 +251,7 @@ abstract class LibretroCoreService : Service() {
             state: ParcelFileDescriptor?, sendState: Boolean,
         ): Boolean {
             caller.enforce()
-            requireNotNull(state) { "arquivo ausente" }
+            requireNotNull(state) { "missing file" }
             return state.use { RetroNative.netplayStart(players, localPlayer, inputDelay, window, it.fd, sendState) }
         }
 
@@ -287,9 +287,9 @@ abstract class LibretroCoreService : Service() {
 
         override fun addFile(name: String?, file: ParcelFileDescriptor?) {
             caller.enforce()
-            requireNotNull(file) { "arquivo ausente" }
+            requireNotNull(file) { "missing file" }
             file.use {
-                check(name != null && RetroNative.addFile(name, it.fd)) { "arquivo extra recusado: $name" }
+                check(name != null && RetroNative.addFile(name, it.fd)) { "extra file refused: $name" }
             }
         }
     }

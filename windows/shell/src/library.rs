@@ -408,7 +408,7 @@ mod tests {
         let back = Library::load(&file);
         assert_eq!(back.games, lib.games);
         std::fs::remove_file(&file).unwrap();
-        assert!(Library::load(&file).games.is_empty(), "sem arquivo: biblioteca vazia");
+        assert!(Library::load(&file).games.is_empty(), "no file: empty library");
     }
 
     #[test]

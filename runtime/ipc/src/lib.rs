@@ -303,8 +303,8 @@ mod tests {
         let mut consistent = 0u32;
         for _ in 0..200_000 {
             if let Some(s) = block.slots[0].read() {
-                assert_eq!(s.time_ns, s.buttons as u64, "leitura rasgada: {s:?}");
-                assert!(s.axes.iter().all(|&a| a == s.buttons as f32), "leitura rasgada: {s:?}");
+                assert_eq!(s.time_ns, s.buttons as u64, "torn read: {s:?}");
+                assert!(s.axes.iter().all(|&a| a == s.buttons as f32), "torn read: {s:?}");
                 consistent += 1;
             }
         }

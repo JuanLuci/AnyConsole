@@ -273,7 +273,7 @@ impl CoreLib {
                 // SAFETY: valid handle; the symbol has the libretro.h signature.
                 let p = unsafe { dlsym(handle, concat!($name, "\0").as_ptr().cast()) };
                 if p.is_null() {
-                    return Err(format!("símbolo ausente: {}", $name));
+                    return Err(format!("missing symbol: {}", $name));
                 }
                 unsafe { core::mem::transmute::<*mut c_void, _>(p) }
             }};
@@ -389,7 +389,7 @@ impl CoreLib {
         };
         if handle.is_null() {
             // SAFETY: no arguments.
-            return Err(format!("LoadLibraryExW({}): erro {}", abs.display(), unsafe { GetLastError() }));
+            return Err(format!("LoadLibraryExW({}): error {}", abs.display(), unsafe { GetLastError() }));
         }
 
         macro_rules! sym {
@@ -397,7 +397,7 @@ impl CoreLib {
                 // SAFETY: valid handle; the symbol has the libretro.h signature.
                 let p = unsafe { GetProcAddress(handle, concat!($name, "\0").as_ptr().cast()) };
                 if p.is_null() {
-                    return Err(format!("símbolo ausente: {}", $name));
+                    return Err(format!("missing symbol: {}", $name));
                 }
                 unsafe { core::mem::transmute::<*mut c_void, _>(p) }
             }};
@@ -437,7 +437,7 @@ impl CoreLib {
 #[cfg(target_os = "android")]
 fn last_dl_error(msg: *const c_char) -> String {
     if msg.is_null() {
-        "erro desconhecido".into()
+        "unknown error".into()
     } else {
         // SAFETY: dlerror returns a valid C string.
         unsafe { CStr::from_ptr(msg) }.to_string_lossy().into_owned()
@@ -576,7 +576,7 @@ mod tests {
         assert_eq!(pointer_value(0, on, DEVICE_POINTER, 0, DEVICE_ID_POINTER_X), 0);
         assert_eq!(pointer_value(0, on, DEVICE_POINTER, 0, DEVICE_ID_POINTER_Y), 32767);
         assert_eq!(pointer_value(0, on, DEVICE_POINTER, 0, DEVICE_ID_POINTER_PRESSED), 1);
-        assert_eq!(pointer_value(0, on, DEVICE_POINTER, 1, DEVICE_ID_POINTER_PRESSED), 0, "só um dedo");
+        assert_eq!(pointer_value(0, on, DEVICE_POINTER, 1, DEVICE_ID_POINTER_PRESSED), 0, "one finger only");
         assert_eq!(pointer_value(0, on, DEVICE_LIGHTGUN, 0, DEVICE_ID_LIGHTGUN_TRIGGER), 1);
         assert_eq!(pointer_value(0, on, DEVICE_LIGHTGUN, 0, DEVICE_ID_LIGHTGUN_RELOAD), 0);
         let out = Some(Aim { x: 1.2, y: 0.5, inside: false, down: true });
@@ -597,7 +597,7 @@ mod tests {
         for id in 0..16 {
             let bit = joypad_bit(id);
             assert_eq!(bit.count_ones(), 1, "id {id}");
-            assert_eq!(seen & bit, 0, "bit repetido no id {id}");
+            assert_eq!(seen & bit, 0, "repeated bit in id {id}");
             seen |= bit;
         }
         assert_eq!(seen, 0xFFFF);

@@ -194,7 +194,7 @@ impl NetSession {
         let s = self.engine.take_stats();
         let remote_gap = std::mem::take(&mut self.longest_remote_gap);
         Some(format!(
-            "net: {} quadros, {} esperas, {} rollbacks ({} quadros refeitos, no máx. {}), quadro mais lento {:.1} ms, maior intervalo {:.1} ms, {} travadas >50 ms, maior intervalo entre inputs do outro lado {:.1} ms",
+            "net: {} frames, {} waits, {} rollbacks ({} frames replayed, at most {}), slowest frame {:.1} ms, longest gap {:.1} ms, {} hitches >50 ms, longest gap between the other side's inputs {:.1} ms",
             s.frames,
             s.stalls,
             s.rollbacks,

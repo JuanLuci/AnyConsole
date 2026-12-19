@@ -282,7 +282,7 @@ unsafe extern "C" fn open(path: *const c_char, mode: u32, _hints: u32) -> *mut F
         if main {
             ROM_OPENS.fetch_add(1, Relaxed);
         }
-        crate::env::log(crate::env::Level::Info, &format!("VFS: arquivo do jogo aberto pelo fd ({})", cpath.to_string_lossy()));
+        crate::env::log(crate::env::Level::Info, &format!("VFS: game file opened through the fd ({})", cpath.to_string_lossy()));
         Kind::Rom { file, size, pos: 0 }
     } else {
         let Some(p) = to_path(cpath) else { return core::ptr::null_mut() };
@@ -631,7 +631,7 @@ mod tests {
         assert!(!requested());
         let mut info = InterfaceInfo { required_interface_version: VERSION + 1, iface: core::ptr::null() };
         // SAFETY: valid struct.
-        assert!(!unsafe { get_interface(&mut info) }, "versão mais nova que a nossa é recusada");
+        assert!(!unsafe { get_interface(&mut info) }, "a newer version than ours is refused");
         assert!(info.iface.is_null());
         assert!(!requested());
         for wanted in 1..=VERSION {
@@ -656,12 +656,12 @@ mod tests {
         let path = dir.c("Memória ção.srm");
         // SAFETY: interface calls with valid arguments, as a core would make.
         unsafe {
-            assert!((v.open)(path.as_ptr(), FILE_ACCESS_READ, 0).is_null(), "ler arquivo que não existe");
+            assert!((v.open)(path.as_ptr(), FILE_ACCESS_READ, 0).is_null(), "reading a file that does not exist");
             assert!(
                 (v.open)(path.as_ptr(), FILE_ACCESS_WRITE | FILE_ACCESS_UPDATE_EXISTING, 0).is_null(),
-                "UPDATE_EXISTING não cria"
+                "UPDATE_EXISTING does not create"
             );
-            assert!((v.open)(path.as_ptr(), 0, 0).is_null(), "sem leitura nem escrita");
+            assert!((v.open)(path.as_ptr(), 0, 0).is_null(), "neither read nor write");
 
             let h = (v.open)(path.as_ptr(), FILE_ACCESS_WRITE, 0);
             assert!(!h.is_null());
@@ -671,13 +671,13 @@ mod tests {
             assert_eq!((v.flush)(h), 0);
             assert_eq!((v.size)(h), 8);
             let mut b = [0u8; 4];
-            assert_eq!((v.read)(h, b.as_mut_ptr(), 4), -1, "aberto só pra escrita");
+            assert_eq!((v.read)(h, b.as_mut_ptr(), 4), -1, "open for writing only");
             assert_eq!((v.close)(h), 0);
             assert_eq!(std::fs::read(dir.0.join("Memória ção.srm")).unwrap(), b"abcdefgh");
 
             let h = (v.open)(path.as_ptr(), FILE_ACCESS_READ_WRITE_UPDATE, 0);
             assert!(!h.is_null());
-            assert_eq!((v.size)(h), 8, "UPDATE_EXISTING não trunca");
+            assert_eq!((v.size)(h), 8, "UPDATE_EXISTING does not truncate");
             assert_eq!((v.seek)(h, -3, SEEK_POSITION_END), 0);
             assert_eq!((v.read)(h, b.as_mut_ptr(), 4), 3);
             assert_eq!(&b[..3], b"fgh");
@@ -717,9 +717,9 @@ mod tests {
         // SAFETY: interface calls with valid arguments.
         unsafe {
             assert_eq!((v.mkdir)(sub.as_ptr()), 0);
-            assert_eq!((v.mkdir)(sub.as_ptr()), -2, "já existe");
+            assert_eq!((v.mkdir)(sub.as_ptr()), -2, "already exists");
             assert_eq!((v.mkdir)(dir.c("nao/existe").as_ptr()), -1);
-            assert!((v.open)(sub.as_ptr(), FILE_ACCESS_READ, 0).is_null(), "pasta não abre como arquivo");
+            assert!((v.open)(sub.as_ptr(), FILE_ACCESS_READ, 0).is_null(), "a folder does not open as a file");
 
             let mut size32 = -1i32;
             let mut size64 = -1i64;
@@ -739,7 +739,7 @@ mod tests {
                 let root = CString::new(dir.0.to_str().unwrap()).unwrap();
                 let d = (v.opendir)(root.as_ptr(), include_hidden);
                 assert!(!d.is_null());
-                assert!((v.dirent_get_name)(d).is_null(), "antes do primeiro readdir");
+                assert!((v.dirent_get_name)(d).is_null(), "before the first readdir");
                 let mut names = Vec::new();
                 while (v.readdir)(d) {
                     let name = CStr::from_ptr((v.dirent_get_name)(d)).to_str().unwrap().to_owned();
@@ -756,7 +756,7 @@ mod tests {
 
             assert_eq!((v.remove)(b.as_ptr()), 0);
             assert_eq!((v.remove)(b.as_ptr()), -1);
-            assert_eq!((v.remove)(sub.as_ptr()), 0, "pasta vazia sai, como no remove() do C");
+            assert_eq!((v.remove)(sub.as_ptr()), 0, "an empty folder goes, as with C's remove()");
             assert_eq!((v.remove)(hidden_file.as_ptr()), 0);
         }
     }
@@ -777,7 +777,7 @@ mod tests {
             let mut size = 0i64;
             assert_eq!((v.stat_64)(fake.as_ptr(), &mut size), STAT_IS_VALID);
             assert_eq!(size, content.len() as i64);
-            assert!((v.open)(fake.as_ptr(), FILE_ACCESS_WRITE, 0).is_null(), "ROM é só leitura");
+            assert!((v.open)(fake.as_ptr(), FILE_ACCESS_WRITE, 0).is_null(), "the ROM is read-only");
             assert!((v.open)(fake.as_ptr(), FILE_ACCESS_READ_WRITE_UPDATE, 0).is_null());
             assert_eq!((v.remove)(fake.as_ptr()), -1);
             assert_eq!((v.rename)(fake.as_ptr(), dir.c("x").as_ptr()), -1);
@@ -799,8 +799,8 @@ mod tests {
             assert_eq!((v.seek)(h2, -4, SEEK_POSITION_END), 0);
             assert_eq!((v.read)(h2, b.as_mut_ptr(), 16), 4);
             assert_eq!(b[..4], content[content.len() - 4..]);
-            assert_eq!((v.read)(h2, b.as_mut_ptr(), 16), 0, "fim do arquivo");
-            assert_eq!((v.seek)(h2, 100, SEEK_POSITION_END), 0, "passar do fim vale");
+            assert_eq!((v.read)(h2, b.as_mut_ptr(), 16), 0, "end of file");
+            assert_eq!((v.seek)(h2, 100, SEEK_POSITION_END), 0, "seeking past the end is allowed");
             assert_eq!((v.read)(h2, b.as_mut_ptr(), 16), 0);
             assert_eq!((v.seek)(h2, -1, SEEK_POSITION_START), -1);
             assert_eq!((v.write)(h2, b.as_ptr(), 1), -1);
@@ -843,8 +843,8 @@ mod tests {
             assert!(!h.is_null());
             assert_eq!(read_all(v, h), vec![7u8; 3000]);
             assert_eq!((v.close)(h), 0);
-            assert_eq!(rom_opens(), 0, "extra não conta como abrir o jogo");
-            assert!((v.open)(fake_bin.as_ptr(), FILE_ACCESS_WRITE, 0).is_null(), "extra é só leitura");
+            assert_eq!(rom_opens(), 0, "an extra does not count as opening the game");
+            assert!((v.open)(fake_bin.as_ptr(), FILE_ACCESS_WRITE, 0).is_null(), "an extra is read-only");
             assert_eq!((v.remove)(fake_bin.as_ptr()), -1);
 
             let h = (v.open)(fake_cue.as_ptr(), FILE_ACCESS_READ, 0);

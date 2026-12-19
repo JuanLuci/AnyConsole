@@ -256,11 +256,11 @@ mod tests {
         let h = shell.share(false).unwrap();
         let core = Event::open(h).unwrap();
         close_handle(h);
-        assert!(!shell.wait(0), "começa sem sinal");
+        assert!(!shell.wait(0), "starts unsignaled");
         core.signal();
         core.signal();
         assert!(shell.wait(0));
-        assert!(!shell.wait(0), "reset automático: dois sinais, um aviso");
+        assert!(!shell.wait(0), "auto-reset: two signals, one wake-up");
         assert!(Event::open(0).is_none());
     }
 }

@@ -181,7 +181,7 @@ mod tests {
         b[11] = 98;
         b[4999] = 7;
         let d = encode(&a, &b);
-        assert!(d.len() < 40, "pouca mudança, diferença pequena: {}", d.len());
+        assert!(d.len() < 40, "little change, small difference: {}", d.len());
         let mut x = b.clone();
         apply(&mut x, &d);
         assert_eq!(x, a);
@@ -207,7 +207,7 @@ mod tests {
         }
         assert_eq!(r.len(), 9);
         for k in (0..9).rev() {
-            assert_eq!(r.step_back().unwrap(), &states[k][..], "passo {k}");
+            assert_eq!(r.step_back().unwrap(), &states[k][..], "step {k}");
         }
         assert!(r.step_back().is_none());
         assert_eq!(r.bytes(), 0);

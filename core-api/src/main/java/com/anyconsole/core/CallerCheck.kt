@@ -30,7 +30,7 @@ class CallerCheck(context: Context) {
         if (uid == allowedUid || uid == Process.myUid()) return
         val packages = pm.getPackagesForUid(uid).orEmpty()
         if (packages.none { it in SHELL_PACKAGES }) {
-            throw SecurityException("o core só atende o AnyConsole (uid $uid: ${packages.joinToString()})")
+            throw SecurityException("the core only serves AnyConsole (uid $uid: ${packages.joinToString()})")
         }
         allowedUid = uid
     }

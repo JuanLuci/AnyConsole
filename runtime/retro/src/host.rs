@@ -87,12 +87,12 @@ impl Rom {
         let (own, size) = unsafe {
             let own = fcntl(fd, F_DUPFD_CLOEXEC, 0);
             if own < 0 {
-                return Err("não foi possível duplicar o fd da ROM".into());
+                return Err("could not duplicate the ROM fd".into());
             }
             let size = lseek(own, 0, SEEK_END);
             if size < 0 {
                 close(own);
-                return Err("não foi possível medir a ROM".into());
+                return Err("could not measure the ROM".into());
             }
             (own, size as usize)
         };
@@ -110,9 +110,9 @@ impl Rom {
         let dir = PathBuf::from(cache_dir.to_string_lossy().as_ref());
         // One game per process: whatever is left from a previous session is junk.
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).map_err(|e| format!("cache da ROM: {e}"))?;
+        std::fs::create_dir_all(&dir).map_err(|e| format!("ROM cache: {e}"))?;
         let target = dir.join(&file_name);
-        let target_c = CString::new(target.to_string_lossy().as_bytes()).map_err(|_| "caminho inválido".to_string())?;
+        let target_c = CString::new(target.to_string_lossy().as_bytes()).map_err(|_| "invalid path".to_string())?;
 
         if !need_fullpath {
             // SAFETY: our own fd, opened above.
@@ -124,7 +124,7 @@ impl Rom {
             // the ROM's fd, so whoever opens it reads the same file, no copy.
             match std::os::unix::fs::symlink(format!("/proc/self/fd/{own}"), &target) {
                 Ok(()) => rom.path = target_c,
-                Err(e) => log(LOG_WARN, &format!("link com o nome da ROM: {e}")),
+                Err(e) => log(LOG_WARN, &format!("link with the ROM name: {e}")),
             }
             return Ok(rom);
         }
@@ -141,20 +141,20 @@ impl Rom {
             let file = unsafe {
                 let vfs_fd = fcntl(own, F_DUPFD_CLOEXEC, 0);
                 if vfs_fd < 0 {
-                    return Err("não foi possível duplicar o fd da ROM".into());
+                    return Err("could not duplicate the ROM fd".into());
                 }
                 std::fs::File::from_raw_fd(vfs_fd)
             };
             vfs::set_rom(target_c.clone(), file, size as u64);
             rom.virtual_path = true;
             rom.path = target_c;
-            log(LOG_INFO, &format!("ROM pela VFS, sem cópia: {} ({size} bytes)", target.display()));
+            log(LOG_INFO, &format!("ROM through the VFS, no copy: {} ({size} bytes)", target.display()));
             for (name, file) in extras {
                 let path = dir.join(&name);
                 let len = file.metadata().map(|m| m.len()).map_err(|e| format!("{name}: {e}"))?;
-                let c = CString::new(path.to_string_lossy().as_bytes()).map_err(|_| format!("{name}: nome inválido"))?;
+                let c = CString::new(path.to_string_lossy().as_bytes()).map_err(|_| format!("{name}: invalid name"))?;
                 vfs::add_file(c, file, len);
-                log(LOG_INFO, &format!("arquivo extra pela VFS: {name} ({len} bytes)"));
+                log(LOG_INFO, &format!("extra file through the VFS: {name} ({len} bytes)"));
             }
             return Ok(rom);
         }
@@ -166,7 +166,7 @@ impl Rom {
             && needed > free
         {
             return Err(format!(
-                "sem espaço pra copiar o jogo: este core precisa de uma cópia de {} e só há {} livres no aparelho",
+                "no space to copy the game: this core needs a copy of {} and only {} is free on the device",
                 gigabytes(needed),
                 gigabytes(free)
             ));
@@ -175,12 +175,12 @@ impl Rom {
         for (name, mut file) in extras {
             let path = dir.join(&name);
             rom.copies.push(path.clone());
-            let mut out = std::fs::File::create(&path).map_err(|e| format!("cache de {name}: {e}"))?;
-            let len = std::io::copy(&mut file, &mut out).map_err(|e| format!("cache de {name}: {e}"))?;
-            log(LOG_INFO, &format!("arquivo extra copiado pro cache: {name} ({len} bytes)"));
+            let mut out = std::fs::File::create(&path).map_err(|e| format!("cache of {name}: {e}"))?;
+            let len = std::io::copy(&mut file, &mut out).map_err(|e| format!("cache of {name}: {e}"))?;
+            log(LOG_INFO, &format!("extra file copied to the cache: {name} ({len} bytes)"));
         }
         rom.copies.push(target.clone());
-        let mut out = std::fs::File::create(&target).map_err(|e| format!("cache da ROM: {e}"))?;
+        let mut out = std::fs::File::create(&target).map_err(|e| format!("ROM cache: {e}"))?;
         let mut hash_head = Vec::new();
         let mut done = 0;
         while done < size {
@@ -191,12 +191,12 @@ impl Rom {
                 let take = (1 << 20) - hash_head.len();
                 hash_head.extend_from_slice(&chunk[..chunk.len().min(take)]);
             }
-            std::io::Write::write_all(&mut out, &chunk).map_err(|e| format!("cache da ROM: {e}"))?;
+            std::io::Write::write_all(&mut out, &chunk).map_err(|e| format!("ROM cache: {e}"))?;
             done += len;
         }
         rom.id = rom_id(&hash_head, size);
         rom.path = target_c;
-        log(LOG_INFO, &format!("ROM copiada pro cache (core sem VFS): {} ({size} bytes)", target.display()));
+        log(LOG_INFO, &format!("ROM copied to the cache (core without VFS): {} ({size} bytes)", target.display()));
         Ok(rom)
     }
 }
@@ -227,7 +227,7 @@ unsafe fn read_at(fd: c_int, len: usize, offset: usize) -> Result<Vec<u8>, Strin
         // SAFETY: buf holds `len` bytes.
         let n = unsafe { pread(fd, buf.as_mut_ptr().add(done).cast(), len - done, (offset + done) as i64) };
         if n <= 0 {
-            return Err(format!("leitura da ROM parou em {done} de {len} bytes"));
+            return Err(format!("reading the ROM stopped at {done} of {len} bytes"));
         }
         done += n as usize;
     }
@@ -302,12 +302,12 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// Keeps an extra file for the next [`load`]. The fd is duplicated.
 pub fn add_file(name: &str, fd: c_int) -> Result<(), String> {
-    let name = extra_name(name).ok_or_else(|| format!("nome de arquivo inválido: {name:?}"))?;
+    let name = extra_name(name).ok_or_else(|| format!("invalid file name: {name:?}"))?;
     // SAFETY: fd from the binder, valid during the call; the duplicate becomes the File's.
     let file = unsafe {
         let own = fcntl(fd, F_DUPFD_CLOEXEC, 0);
         if own < 0 {
-            return Err(format!("não foi possível duplicar o fd de {name}"));
+            return Err(format!("could not duplicate the fd of {name}"));
         }
         std::fs::File::from_raw_fd(own)
     };
@@ -347,7 +347,7 @@ pub fn load(
     unsafe {
         let api = (lib.api_version)();
         if api != API_VERSION {
-            return Err(format!("core usa a API libretro {api}, esperado {API_VERSION}"));
+            return Err(format!("the core uses libretro API {api}, expected {API_VERSION}"));
         }
         IO.pixel_format.store(PIXEL_FORMAT_0RGB1555, Relaxed);
         with_options(Options::reset_core);
@@ -390,9 +390,9 @@ pub fn load(
             (lib.deinit)();
             if rom.virtual_path && vfs::rom_opens() == 0 {
                 // Asked for the VFS but opened the ROM outside it (plain fopen).
-                return Err(format!("{name} recusou a ROM (não abriu o caminho virtual pela VFS)"));
+                return Err(format!("{name} refused the ROM (did not open the virtual path through the VFS)"));
             }
-            return Err(format!("{name} recusou a ROM"));
+            return Err(format!("{name} refused the ROM"));
         }
 
         let mut av: SystemAvInfo = core::mem::zeroed();
@@ -422,7 +422,7 @@ pub fn load(
         log(
             LOG_INFO,
             &format!(
-                "{name} {version}: {}x{} a {:.2} fps, áudio {:.0} Hz, {}, save {}",
+                "{name} {version}: {}x{} at {:.2} fps, audio {:.0} Hz, {}, save {}",
                 av.geometry.base_width,
                 av.geometry.base_height,
                 av.timing.fps,
@@ -443,7 +443,7 @@ pub fn load(
         std::thread::Builder::new()
             .name("retro-emu".into())
             .spawn(emu_loop)
-            .map_err(|e| format!("thread de emulação: {e}"))?,
+            .map_err(|e| format!("emulation thread: {e}"))?,
     );
     Ok(())
 }
@@ -660,7 +660,7 @@ pub fn load_state_from(fd: c_int) -> bool {
     let Some(mut file) = dup_file(fd) else { return false };
     let mut state = Vec::new();
     if let Err(e) = file.read_to_end(&mut state) {
-        log(LOG_ERROR, &format!("estado ilegível: {e}"));
+        log(LOG_ERROR, &format!("unreadable state: {e}"));
         return false;
     }
     load_state(&state)
@@ -848,7 +848,7 @@ fn emu_loop() {
     let mut hw = match start_hw() {
         Ok(hw) => hw,
         Err(e) => {
-            log(LOG_ERROR, &format!("renderização por hardware: {e}"));
+            log(LOG_ERROR, &format!("hardware rendering: {e}"));
             return;
         }
     };
@@ -967,7 +967,7 @@ fn emu_loop() {
             log(
                 LOG_INFO,
                 &format!(
-                    "quadro lento: {:.1} ms (trabalho {:.1}, espera do áudio {:.1}, da tela {:.1}){}",
+                    "slow frame: {:.1} ms (work {:.1}, waiting for audio {:.1}, for the screen {:.1}){}",
                     total.as_secs_f64() * 1000.0,
                     ms(spent),
                     ms(waited.saturating_sub(screen)),
@@ -1188,7 +1188,7 @@ fn flush_sram(s: &Session) {
     // Write to a temp file and rename: never leaves a half-written save.
     let tmp = s.sram_path.with_extension("srm.tmp");
     if std::fs::write(&tmp, &bytes).and_then(|_| std::fs::rename(&tmp, &s.sram_path)).is_err() {
-        log(LOG_WARN, &format!("não consegui gravar {}", s.sram_path.display()));
+        log(LOG_WARN, &format!("could not write {}", s.sram_path.display()));
     }
 }
 

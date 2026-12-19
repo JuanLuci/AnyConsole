@@ -38,7 +38,7 @@ object SaveBackup {
                 val dir = File(context.filesDir, top)
                 dir.walkTopDown().filter { it.isFile }.forEach { f ->
                     runCatching { put("$top/" + f.relativeTo(dir).invariantSeparatorsPath, f.readBytes()) }
-                        .onFailure { Log.w(TAG, "Fora do backup: $f", it) }
+                        .onFailure { Log.w(TAG, "Left out of the backup: $f", it) }
                 }
             }
             for (pkg in plugins(context)) {
@@ -80,7 +80,7 @@ object SaveBackup {
                         }
                         else -> false
                     }
-                }.onFailure { Log.w(TAG, "Não voltou: $name", it) }.getOrDefault(false)
+                }.onFailure { Log.w(TAG, "Not restored: $name", it) }.getOrDefault(false)
                 if (ok) count++
             }
         }
@@ -110,7 +110,7 @@ object SaveBackup {
             )
             ?: return@runCatching false
         resolver.openOutputStream(doc, "wt")?.use { write(context, it) } != null
-    }.onFailure { Log.w(TAG, "Backup automático falhou", it) }.getOrDefault(false)
+    }.onFailure { Log.w(TAG, "Automatic backup failed", it) }.getOrDefault(false)
 
     /**
      * The installed core plugins (downloaded cores live in the app's

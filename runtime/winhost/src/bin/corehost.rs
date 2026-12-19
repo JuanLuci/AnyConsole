@@ -4,7 +4,7 @@
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("anyconsole-corehost só roda no Windows");
+    eprintln!("anyconsole-corehost only runs on Windows");
     std::process::exit(2);
 }
 
@@ -13,7 +13,7 @@ fn main() -> std::process::ExitCode {
     match windows_main::run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("[corehost] erro: {e}");
+            eprintln!("[corehost] error: {e}");
             std::process::ExitCode::from(2)
         }
     }
@@ -27,8 +27,8 @@ mod windows_main {
     use anyconsole_winhost::protocol::{self, Command};
     use anyconsole_winhost::session::{self, Options};
 
-    const USAGE: &str = "uso: anyconsole-corehost --core <dll> [--input-handle <n>] [--frame-handle <n>] \
-                         [--frame-event <n>] [--save-dir <pasta>] [--system-dir <pasta>] [--no-audio]\n       \
+    const USAGE: &str = "usage: anyconsole-corehost --core <dll> [--input-handle <n>] [--frame-handle <n>] \
+                         [--frame-event <n>] [--save-dir <folder>] [--system-dir <folder>] [--no-audio]\n       \
                          anyconsole-corehost --audio-probe";
 
     pub fn run() -> Result<(), String> {
@@ -43,7 +43,7 @@ mod windows_main {
             audio: true,
         };
         while let Some(arg) = args.next() {
-            let mut value = || args.next().ok_or_else(|| format!("{arg} sem valor\n{USAGE}"));
+            let mut value = || args.next().ok_or_else(|| format!("{arg} without a value\n{USAGE}"));
             match arg.as_str() {
                 "--core" => opts.core = PathBuf::from(value()?),
                 "--input-handle" => opts.input_handle = Some(protocol::parse_handle(&value()?)?),
@@ -60,11 +60,11 @@ mod windows_main {
                     println!("{USAGE}");
                     return Ok(());
                 }
-                other => return Err(format!("argumento desconhecido: {other}\n{USAGE}")),
+                other => return Err(format!("unknown argument: {other}\n{USAGE}")),
             }
         }
         if opts.core.as_os_str().is_empty() {
-            return Err(format!("falta --core\n{USAGE}"));
+            return Err(format!("missing --core\n{USAGE}"));
         }
 
         // Process timer at 1 ms: pacing without audio and the audio queue wait

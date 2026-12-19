@@ -79,7 +79,7 @@ pub(crate) fn log_error(msg: &str) {
 
 /// Logs a bad Vulkan result (capped as [`log_error`]).
 pub(crate) fn vk_error(what: &str, r: VkResult) {
-    log_error(&format!("Vulkan: {what} devolveu {r}"));
+    log_error(&format!("Vulkan: {what} returned {r}"));
 }
 
 pub(crate) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -129,7 +129,7 @@ fn loader() -> Result<PFN_vkGetInstanceProcAddr, String> {
     static GIPA: OnceLock<usize> = OnceLock::new();
     let p = *GIPA.get_or_init(open_loader);
     if p == 0 {
-        return Err(format!("{LOADER} sem vkGetInstanceProcAddr (sem driver Vulkan?)"));
+        return Err(format!("{LOADER} without vkGetInstanceProcAddr (no Vulkan driver?)"));
     }
     // SAFETY: symbol from the Vulkan loader, with this signature.
     Ok(unsafe { core::mem::transmute::<usize, PFN_vkGetInstanceProcAddr>(p) })
@@ -296,7 +296,7 @@ impl Shared {
         // SAFETY: fence of this device.
         let r = unsafe { (self.dev.wait_for_fences)(self.device, 1, &self.fences[i], 1, TIMEOUT_NS) };
         if r != VK_SUCCESS {
-            vk_error(&format!("espera da fence {i}"), r);
+            vk_error(&format!("wait for fence {i}"), r);
         }
     }
 
@@ -467,7 +467,7 @@ impl VkCtx {
                 }
             };
             if instance.is_null() {
-                return Err("vkCreateInstance falhou".into());
+                return Err("vkCreateInstance failed".into());
             }
             let inst = match InstanceFns::load(|name| gipa(instance, name.as_ptr())) {
                 Ok(f) => Box::new(f),
@@ -485,12 +485,12 @@ impl VkCtx {
             let mut gpu: VkPhysicalDevice = core::ptr::null_mut();
             let r = (inst.enumerate_physical_devices)(instance, &mut count, &mut gpu);
             if (r != VK_SUCCESS && r != VK_INCOMPLETE) || gpu.is_null() {
-                return Err(fail(format!("nenhuma GPU Vulkan ({r})")));
+                return Err(fail(format!("no Vulkan GPU ({r})")));
             }
 
             // Before the core's create_device: if it crashes in there, the log says how far it got.
             log_info(&format!(
-                "Vulkan: negociação v{version} (create_instance {}, create_device2 {}, create_device {})",
+                "Vulkan: negotiation v{version} (create_instance {}, create_device2 {}, create_device {})",
                 neg.is_some_and(|n| version >= 2 && n.create_instance.is_some()),
                 neg.is_some_and(|n| version >= 2 && n.create_device2.is_some()),
                 neg.is_some_and(|n| n.create_device.is_some())
@@ -501,7 +501,7 @@ impl VkCtx {
                 Some(n) if version >= 2 && n.create_device2.is_some() => {
                     let create = n.create_device2.unwrap_unchecked();
                     if !create(&mut ctx, instance, gpu, NULL_HANDLE, gipa, create_device_wrapper, opaque) {
-                        return Err(fail("o core recusou criar o device Vulkan (create_device2)".into()));
+                        return Err(fail("the core refused to create the Vulkan device (create_device2)".into()));
                     }
                     true
                 }
@@ -524,7 +524,7 @@ impl VkCtx {
                         0,
                         features.as_ptr().cast(),
                     ) {
-                        return Err(fail("o core recusou criar o device Vulkan (create_device)".into()));
+                        return Err(fail("the core refused to create the Vulkan device (create_device)".into()));
                     }
                     true
                 }
@@ -567,9 +567,9 @@ impl VkCtx {
             (dev.allocate_command_buffers)(device, &alloc, cmds.as_mut_ptr());
 
             log_info(&format!(
-                "Vulkan: {} | negociação v{version}{} | fila {}",
+                "Vulkan: {} | negotiation v{version}{} | queue {}",
                 device_name(&inst, ctx.gpu),
-                if negotiated { "" } else { " (device nosso)" },
+                if negotiated { "" } else { " (our device)" },
                 ctx.queue_family_index
             ));
 
@@ -658,7 +658,7 @@ impl VkCtx {
         // SAFETY: arrays alive during the call; objects of our device.
         let r = unsafe { s.submit(i, &submit, || {}) };
         if r != VK_SUCCESS {
-            vk_error("vkQueueSubmit (só do core)", r);
+            vk_error("vkQueueSubmit (core only)", r);
         }
         s.advance(i);
     }
@@ -707,7 +707,7 @@ unsafe fn create_plain_device(inst: &InstanceFns, gpu: VkPhysicalDevice) -> Resu
         let family = families
             .iter()
             .position(|f| f.queue_flags & QUEUE_GRAPHICS != 0)
-            .ok_or("GPU sem fila de gráficos")? as u32;
+            .ok_or("GPU without a graphics queue")? as u32;
         let priority = 1.0f32;
         let queue = VkDeviceQueueCreateInfo {
             s_type: STYPE_DEVICE_QUEUE_CREATE_INFO,

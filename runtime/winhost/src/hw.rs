@@ -90,7 +90,7 @@ fn request(cb: &mut HwRenderCallback) -> bool {
         HW_CONTEXT_OPENGL => "OpenGL",
         HW_CONTEXT_OPENGL_CORE => "OpenGL core",
         other => {
-            log(&format!("SET_HW_RENDER: contexto tipo {other} não suportado no Windows (só OpenGL e Vulkan)"));
+            log(&format!("SET_HW_RENDER: context type {other} not supported on Windows (OpenGL and Vulkan only)"));
             return false;
         }
     };
@@ -151,14 +151,14 @@ pub fn start(cb: HwRenderCallback, max_w: u32, max_h: u32) -> Result<String, Str
     // SAFETY: live window (CS_OWNDC: the DC belongs to it until it's destroyed).
     let dc = unsafe { GetDC(window.hwnd) };
     if dc == 0 {
-        return Err("GetDC da janela escondida falhou".into());
+        return Err("GetDC of the hidden window failed".into());
     }
     // SAFETY: valid DC; the created context stays current on this thread until the end.
     unsafe {
         let ctx = create_context(dc, &cb)?;
         if wglMakeCurrent(dc, ctx) == 0 {
             wglDeleteContext(ctx);
-            return Err("wglMakeCurrent falhou".into());
+            return Err("wglMakeCurrent failed".into());
         }
         let setup = (|| {
             let gl = Gl::load(gl_proc)?;
@@ -208,13 +208,13 @@ unsafe fn create_context(dc: HDC, cb: &HwRenderCallback) -> Result<HGLRC, String
         };
         let format = ChoosePixelFormat(dc, &pfd);
         if format == 0 || SetPixelFormat(dc, format, &pfd) == 0 {
-            return Err("nenhum pixel format com OpenGL na janela escondida".into());
+            return Err("no pixel format with OpenGL in the hidden window".into());
         }
         // The legacy context comes first: without a current context there's no
         // way to get wglCreateContextAttribsARB.
         let legacy = wglCreateContext(dc);
         if legacy == 0 {
-            return Err("wglCreateContext falhou (driver sem OpenGL?)".into());
+            return Err("wglCreateContext failed (driver without OpenGL?)".into());
         }
         let wants_attribs = core_profile || cb.version_major >= 3 || cb.debug_context;
         if !wants_attribs {
@@ -253,13 +253,13 @@ unsafe fn create_context(dc: HDC, cb: &HwRenderCallback) -> Result<HGLRC, String
         if core_profile {
             wglDeleteContext(legacy);
             return Err(format!(
-                "o driver não criou um contexto OpenGL {}.{} core profile",
+                "the driver did not create an OpenGL {}.{} core profile context",
                 cb.version_major.max(3),
                 cb.version_minor
             ));
         }
         // Compatibility: the legacy one is usually the highest version the driver has.
-        log("wglCreateContextAttribsARB falhou; usando o contexto legado");
+        log("wglCreateContextAttribsARB failed; using the legacy context");
         Ok(legacy)
     }
 }
@@ -282,7 +282,7 @@ pub fn bind() -> Bound {
     // SAFETY: DC and context alive as long as HW is Some.
     let ok = unsafe { wglMakeCurrent(h.dc, h.ctx) } != 0;
     if !ok && !WARNED_BIND.swap(true, Relaxed) {
-        log("wglMakeCurrent falhou; o frame pode sair errado");
+        log("wglMakeCurrent failed; the frame may come out wrong");
     }
     Bound(ok)
 }
@@ -307,7 +307,7 @@ pub fn clamp(width: u32, height: u32) -> (u32, u32) {
     let Some(h) = hw.as_ref() else { return (0, 0) };
     let size = (width.min(h.fbo.width), height.min(h.fbo.height));
     if size != (width, height) && !WARNED_SIZE.swap(true, Relaxed) {
-        log(&format!("frame {width}x{height} maior que o FBO ({}x{}); cortando", h.fbo.width, h.fbo.height));
+        log(&format!("frame {width}x{height} larger than the FBO ({}x{}); cropping", h.fbo.width, h.fbo.height));
     }
     size
 }
@@ -387,7 +387,7 @@ impl HiddenWindow {
     fn create() -> Result<HiddenWindow, String> {
         let (tx, rx) = mpsc::channel();
         let thread = std::thread::Builder::new()
-            .name("gl-janela".into())
+            .name("gl-window".into())
             .spawn(move || {
                 // SAFETY: the window belongs to this thread; the loop pumps its
                 // messages until WM_DESTROY.
@@ -403,11 +403,11 @@ impl HiddenWindow {
                     }
                 }
             })
-            .map_err(|e| format!("thread da janela GL: {e}"))?;
+            .map_err(|e| format!("GL window thread: {e}"))?;
         let hwnd = rx.recv().unwrap_or(0);
         if hwnd == 0 {
             let _ = thread.join();
-            return Err("não consegui criar a janela escondida do OpenGL".into());
+            return Err("could not create the hidden OpenGL window".into());
         }
         Ok(HiddenWindow { hwnd, thread: Some(thread) })
     }

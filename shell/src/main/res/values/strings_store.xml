@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Loja de cores (versão GitHub). Separado do strings_ui.xml da interface. -->
+<!-- Core store (GitHub build). Kept apart from the interface's strings_ui.xml. -->
 <resources>
     <string name="store_title">Download cores</string>
     <string name="store_subtitle">Cores from AnyConsole\'s releases. They run inside the app, no extra install.</string>

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Strings das telas do shell (biblioteca, cores, estados vazios). -->
+<!-- Strings for the shell's screens (library, cores, empty states). -->
 <resources>
     <string name="nav_library">Games</string>
     <string name="nav_cores">Cores</string>
@@ -75,7 +75,7 @@
         <item quantity="other">%d cores installed</item>
     </plurals>
 
-    <!-- Tema e editor de paleta -->
+    <!-- Theme and palette editor -->
     <string name="nav_theme">Theme</string>
     <string name="action_save">Save</string>
     <string name="action_cancel">Cancel</string>

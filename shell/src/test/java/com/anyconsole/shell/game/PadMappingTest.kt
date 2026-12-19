@@ -21,7 +21,7 @@ class PadMappingTest {
         val m = PadMapping.assigned(PadMapping.DEFAULT, ICore.BUTTON_A, KeyEvent.KEYCODE_BUTTON_X)
         assertEquals(ICore.BUTTON_A, m[KeyEvent.KEYCODE_BUTTON_X])
         assertNull(m[KeyEvent.KEYCODE_BUTTON_A])
-        assertTrue("X do RetroPad ficou sem tecla", ICore.BUTTON_X !in m.values)
+        assertTrue("RetroPad X was left without a key", ICore.BUTTON_X !in m.values)
         assertEquals(1, m.values.count { it == ICore.BUTTON_A })
     }
 

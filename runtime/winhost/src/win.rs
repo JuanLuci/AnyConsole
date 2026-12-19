@@ -345,7 +345,7 @@ mod tests {
     #[test]
     fn ascii_path_keeps_ascii_and_shortens_accents() {
         let plain = std::path::Path::new(r"C:\jogos\mario.gba");
-        assert_eq!(ascii_path(plain), plain, "ASCII passa direto, exista ou não");
+        assert_eq!(ascii_path(plain), plain, "ASCII goes through as is, whether it exists or not");
 
         let dir = std::env::temp_dir().join(format!("anyconsole-ação-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

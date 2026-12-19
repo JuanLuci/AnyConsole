@@ -440,7 +440,7 @@ mod tests {
         // `more` keeps waiting on stdin, which never closes.
         let mut p = CoreProcess::spawn(&cmd(), &[OsStr::new("/c"), OsStr::new("more")], &[]).unwrap();
         p.stdin.as_mut().unwrap().write_all(b"x\r\n").unwrap();
-        assert_eq!(p.try_wait().unwrap(), None, "ainda vivo");
+        assert_eq!(p.try_wait().unwrap(), None, "still alive");
         // Copy of the process handle to watch it die after the Drop.
         let me = unsafe { anyconsole_ipc_current_process() };
         let mut dup: HANDLE = 0;
@@ -448,7 +448,7 @@ mod tests {
         assert_ne!(unsafe { DuplicateHandle(me, p.process_handle(), me, &mut dup, 0, 0, 2) }, 0);
         drop(p);
         // SAFETY: `dup` is ours.
-        assert_eq!(unsafe { WaitForSingleObject(dup, 5000) }, 0, "o job fechado matou o core");
+        assert_eq!(unsafe { WaitForSingleObject(dup, 5000) }, 0, "closing the job killed the core");
         unsafe { CloseHandle(dup) };
     }
 

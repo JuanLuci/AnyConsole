@@ -27,7 +27,7 @@ class ThemeStore private constructor(context: Context) {
 
     /** Creates (empty id) or updates a user palette and switches to it. */
     fun save(palette: Palette): Palette {
-        require(!palette.isPreset) { "paleta pronta não se edita: ${palette.id}" }
+        require(!palette.isPreset) { "a preset palette is not editable: ${palette.id}" }
         val s = _state.value
         val saved = if (palette.id.isEmpty()) palette.copy(id = newId(s.custom)) else palette
         val custom = if (s.custom.any { it.id == saved.id }) {
@@ -46,7 +46,7 @@ class ThemeStore private constructor(context: Context) {
         commit(State(active = active, custom = s.custom.filterNot { it.id == id }))
     }
 
-    /** Smallest free number for "Minha paleta N". */
+    /** Smallest free number for "My palette N". */
     fun nextNumber(nameFor: (Int) -> String): Int {
         val names = _state.value.custom.map { it.name }.toSet()
         return generateSequence(1) { it + 1 }.first { nameFor(it) !in names }

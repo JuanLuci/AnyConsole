@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* Pedaço mínimo do libretro.h, só o que o rc_libretro.c do rcheevos usa (o
- * mapa de memória do core). O resto da API libretro mora no retro.rs. */
+/* Minimal piece of libretro.h, only what rcheevos' rc_libretro.c uses (the
+ * core's memory map). The rest of the libretro API lives in retro.rs. */
 #ifndef ANYCONSOLE_LIBRETRO_MIN_H
 #define ANYCONSOLE_LIBRETRO_MIN_H
 

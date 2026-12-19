@@ -574,10 +574,10 @@ mod tests {
     #[test]
     fn delay_follows_the_ping() {
         assert_eq!(delay_for(0), 0);
-        assert_eq!(delay_for(18), 0, "rede local: nenhum");
+        assert_eq!(delay_for(18), 0, "local network: none");
         assert_eq!(delay_for(40), 1);
         assert_eq!(delay_for(80), 2);
-        assert_eq!(delay_for(400), MAX_AUTO_DELAY, "enlace ruim: o rollback cobre o resto");
+        assert_eq!(delay_for(400), MAX_AUTO_DELAY, "bad link: the rollback covers the rest");
         assert_eq!(delay_for(-5), 0);
     }
 
@@ -652,7 +652,7 @@ mod tests {
                     return s;
                 }
                 Err(e) => {
-                    assert!(Instant::now() < end, "não conectou na porta {port}: {e}");
+                    assert!(Instant::now() < end, "did not connect on port {port}: {e}");
                     std::thread::sleep(Duration::from_millis(20));
                 }
             }
@@ -662,7 +662,7 @@ mod tests {
     fn wait(what: &str, mut ok: impl FnMut() -> bool) {
         let end = Instant::now() + Duration::from_secs(10);
         while !ok() {
-            assert!(Instant::now() < end, "tempo esgotado: {what}");
+            assert!(Instant::now() < end, "timed out: {what}");
             std::thread::sleep(Duration::from_millis(10));
         }
     }
@@ -685,7 +685,7 @@ mod tests {
         let mut reader = BufReader::new(phone.try_clone().unwrap());
         match netlink::read(&mut reader).unwrap() {
             Message::Hello { core, game, name, .. } => assert_eq!((core.as_str(), game.as_str(), name.as_str()), ("core@1", "G", "PC")),
-            other => panic!("esperava o Hello, veio {other:?}"),
+            other => panic!("expected the Hello, got {other:?}"),
         }
         loop {
             match netlink::read(&mut reader).unwrap() {
@@ -694,7 +694,7 @@ mod tests {
                     break;
                 }
                 Message::Ping { .. } => {}
-                other => panic!("esperava o Begin, veio {other:?}"),
+                other => panic!("expected the Begin, got {other:?}"),
             }
         }
         netlink::write(&mut phone, &Message::Lines { first: 0, text: "I 1 5 0 0 0 0 0 0\nC 60 abc\n".into() }).unwrap();
@@ -705,11 +705,11 @@ mod tests {
         wait("net-push 2", || lock(&fake.log).iter().any(|l| l == "net-push I 1 6 0 0 0 0 0 0"));
         assert_eq!(lock(&fake.log).iter().filter(|l| l.starts_with("net-push")).count(), 2);
         assert!(lock(&fake.log).iter().any(|l| l.starts_with("net-start 2 0 2 8 host ")));
-        wait("jogando", || matches!(online.status().state, State::Playing { ref peer, .. } if peer == "Phone"));
+        wait("playing", || matches!(online.status().state, State::Playing { ref peer, .. } if peer == "Phone"));
         assert!(online.status().playing);
 
         netlink::write(&mut phone, &Message::End).unwrap();
-        wait("fim", || online.status().ended);
+        wait("end", || online.status().ended);
         assert_eq!(online.status().state, State::PeerLeft { peer: "Phone".into() });
         assert!(lock(&fake.log).iter().any(|l| l == "net-stop"));
         online.stop();
@@ -725,9 +725,9 @@ mod tests {
         let online = Online::start(link, fake.clone());
         let mut phone = connect_to(port);
         netlink::write(&mut phone, &Message::Hello { protocol: netlink::PROTOCOL, core: "c".into(), game: "OTHER".into(), name: "Phone".into() }).unwrap();
-        wait("recusa", || online.status().ended);
+        wait("refusal", || online.status().ended);
         assert_eq!(online.status().state, State::OtherGame { peer: "Phone".into() });
-        assert!(lock(&fake.log).is_empty(), "nada de começar o jogo: {:?}", lock(&fake.log));
+        assert!(lock(&fake.log).is_empty(), "the game must not start: {:?}", lock(&fake.log));
         online.stop();
     }
 
@@ -745,7 +745,7 @@ mod tests {
     fn refuses_another_protocol() {
         let _serial = lock(&SERIAL);
         let (online, _phone) = host_with(netlink::PROTOCOL + 1, Arc::new(Fake::default()));
-        wait("recusa", || online.status().ended);
+        wait("refusal", || online.status().ended);
         assert_eq!(online.status().state, State::OtherProtocol { protocol: netlink::PROTOCOL + 1 });
         online.stop();
     }
@@ -756,7 +756,7 @@ mod tests {
         let _serial = lock(&SERIAL);
         let refuse = CoreError::new(crate::protocol::ErrorCode::NoStates, "retro_serialize failed");
         let (online, _phone) = host_with(netlink::PROTOCOL, Arc::new(Fake { refuse: Some(refuse.clone()), ..Fake::default() }));
-        wait("falha", || online.status().ended);
+        wait("failure", || online.status().ended);
         assert_eq!(online.status().state, State::StartFailed(refuse));
         assert!(!online.status().playing);
         online.stop();
@@ -768,9 +768,9 @@ mod tests {
         let port = free_port();
         let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: Some(2), window: 8 };
         let online = Online::start(link, Arc::new(Fake::default()));
-        wait("esperando", || online.status().state == State::Waiting { port });
+        wait("waiting", || online.status().state == State::Waiting { port });
         drop(connect_to(port));
-        wait("queda", || online.status().ended);
+        wait("drop", || online.status().ended);
         assert!(matches!(online.status().state, State::Lost { .. }), "{:?}", online.status());
         online.stop();
     }
@@ -781,7 +781,7 @@ mod tests {
         let port = free_port();
         let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: Some(2), window: 8 };
         let online = Online::start(link, Arc::new(Fake::default()));
-        wait("esperando", || online.status().state == State::Waiting { port });
+        wait("waiting", || online.status().state == State::Waiting { port });
         let status = Arc::clone(&online.status);
         online.stop();
         let s = lock(&status).clone();
@@ -793,7 +793,7 @@ mod tests {
     fn a_bad_address_says_so() {
         let link = Link { mode: Mode::Join { addr: " 192.168.1.13:port ".into() }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: None, window: 8 };
         let online = Online::start(link, Arc::new(Fake::default()));
-        wait("endereço", || online.status().ended);
+        wait("address", || online.status().ended);
         assert!(matches!(online.status().state, State::BadAddress { ref addr, .. } if addr == "192.168.1.13:port"), "{:?}", online.status());
         online.stop();
     }
@@ -805,7 +805,7 @@ mod tests {
         let addr = format!("127.0.0.1:{port}");
         let link = Link { mode: Mode::Join { addr: addr.clone() }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: None, window: 8 };
         let online = Online::start(link, Arc::new(Fake::default()));
-        wait("conexão recusada", || online.status().ended);
+        wait("connection refused", || online.status().ended);
         assert!(matches!(online.status().state, State::CantConnect { addr: ref a, .. } if *a == addr), "{:?}", online.status());
         online.stop();
     }

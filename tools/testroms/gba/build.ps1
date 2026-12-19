@@ -16,9 +16,9 @@ $rom = Join-Path $out "anyconsole-test.gba"
 & "$bin\clang.exe" --target=armv4t-none-eabi -marm -mcpu=arm7tdmi -O2 -ffreestanding -nostdlib `
     -fno-builtin -fuse-ld=lld "-Wl,-T,$PSScriptRoot\gba.ld" `
     -o $elf "$PSScriptRoot\crt0.s" "$PSScriptRoot\main.c"
-if ($LASTEXITCODE) { throw "clang falhou" }
+if ($LASTEXITCODE) { throw "clang failed" }
 & "$bin\llvm-objcopy.exe" -O binary $elf $rom
-if ($LASTEXITCODE) { throw "objcopy falhou" }
+if ($LASTEXITCODE) { throw "objcopy failed" }
 
 # Header checksum (0xBD): complement of the sum of 0xA0..0xBC, minus 0x19.
 $bytes = [IO.File]::ReadAllBytes($rom)

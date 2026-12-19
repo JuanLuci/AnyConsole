@@ -37,7 +37,7 @@ function Invoke-Cargo([string]$dir, [string[]]$cargoArgs) {
     Push-Location $dir
     try {
         & cargo @cargoArgs
-        if ($LASTEXITCODE -ne 0) { throw "cargo $($cargoArgs -join ' ') falhou em $dir" }
+        if ($LASTEXITCODE -ne 0) { throw "cargo $($cargoArgs -join ' ') failed in $dir" }
     } finally {
         Pop-Location
     }
@@ -53,7 +53,7 @@ if (-not $NoBuild) {
 $exe = Join-Path $shell 'target\release\anyconsole.exe'
 $corehost = Join-Path $runtime 'target\release\anyconsole-corehost.exe'
 foreach ($f in @($exe, $corehost)) {
-    if (-not (Test-Path $f)) { throw "Falta $f (rode sem -NoBuild)" }
+    if (-not (Test-Path $f)) { throw "Missing $f (run without -NoBuild)" }
 }
 
 $distRoot = Join-Path $shell 'target\dist'
@@ -77,7 +77,7 @@ if (-not $NoCores) {
         if (-not (Test-Path $src)) { continue }
         foreach ($dll in Get-ChildItem -Path $src -Filter '*_libretro.dll' -File) {
             $name = $dll.BaseName -replace '_libretro$', ''
-            if ($blocked -contains $name) { Write-Host "   pulando $($dll.Name) (licença não comercial)"; continue }
+            if ($blocked -contains $name) { Write-Host "   skipping $($dll.Name) (non-commercial license)"; continue }
             if ($seen.ContainsKey($dll.Name)) { continue }
             $seen[$dll.Name] = $true
             Copy-Item $dll.FullName (Join-Path $dist 'cores')
@@ -128,7 +128,7 @@ Set-Content -Path (Join-Path $dist 'LEIAME.txt') -Value $readme -Encoding utf8
 # Without a file, the empty folder doesn't go into the zip.
 Set-Content -Path (Join-Path $dist 'emulators\LEIAME.txt') -Encoding utf8 -Value 'Ponha aqui a pasta de cada emulador externo (Cemu, RPCS3, shadPS4, Vita3K, xemu, Xenia Canary). Veja o LEIAME.txt do AnyConsole.'
 
-Write-Host "== pasta: $dist"
+Write-Host "== folder: $dist"
 Write-Host "   cores: $($cores.Count)"
 
 if (-not $NoZip) {

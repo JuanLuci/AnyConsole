@@ -65,7 +65,7 @@ impl Audio {
     /// [`Audio::set_playing`]`(true)`.
     pub fn open(core_rate: f64, fps: f64) -> Result<Audio, String> {
         if core_rate <= 0.0 {
-            return Err("core sem taxa de áudio".into());
+            return Err("core without an audio rate".into());
         }
         let fps = if fps > 1.0 { fps } else { 60.0 };
         // Queue for ~4 video frames at 192 kHz: plenty for any device.
@@ -84,7 +84,7 @@ impl Audio {
             std::thread::Builder::new()
                 .name("wasapi".into())
                 .spawn(move || audio_thread(shared, tx))
-                .map_err(|e| format!("thread de áudio: {e}"))?
+                .map_err(|e| format!("audio thread: {e}"))?
         };
         let (rate, buffer) = match rx.recv_timeout(Duration::from_secs(5)) {
             Ok(Ok(v)) => v,
@@ -94,14 +94,14 @@ impl Audio {
             }
             Err(_) => {
                 shared.stop.store(true, Release);
-                return Err("WASAPI não respondeu em 5 s".into());
+                return Err("WASAPI did not answer in 5 s".into());
             }
         };
         let mut audio =
             Audio { shared, thread: Some(thread), core_rate, fps, device_rate: 0, resampler: None, target: 0 };
         audio.configure(rate);
         eprintln!(
-            "[corehost] WASAPI: {rate} Hz (core {core_rate:.0} Hz), buffer {buffer} frames, fila alvo {} frames",
+            "[corehost] WASAPI: {rate} Hz (core {core_rate:.0} Hz), buffer {buffer} frames, target queue {} frames",
             audio.target / 2
         );
         Ok(audio)
@@ -120,7 +120,7 @@ impl Audio {
         if !playing {
             let underruns = self.shared.underruns.swap(0, Relaxed);
             if underruns > 0 {
-                eprintln!("[corehost] áudio: {underruns} buffers sem amostra desde o último resume");
+                eprintln!("[corehost] audio: {underruns} buffers without samples since the last resume");
             }
         }
     }
@@ -206,7 +206,7 @@ struct Device {
 }
 
 fn check(hr: HRESULT, what: &str) -> Result<(), String> {
-    if failed(hr) { Err(format!("{what} falhou (HRESULT 0x{:08X})", hr as u32)) } else { Ok(()) }
+    if failed(hr) { Err(format!("{what} failed (HRESULT 0x{:08X})", hr as u32)) } else { Ok(()) }
 }
 
 impl Device {
@@ -220,16 +220,16 @@ impl Device {
                 CoCreateInstance(&CLSID_MMDeviceEnumerator, null_mut(), CLSCTX_ALL, &IID_IMMDeviceEnumerator, &mut p),
                 "CoCreateInstance(MMDeviceEnumerator)",
             )?;
-            let enumerator = Com::<IMMDeviceEnumeratorVtbl>::from_raw(p).ok_or("enumerador nulo")?;
+            let enumerator = Com::<IMMDeviceEnumeratorVtbl>::from_raw(p).ok_or("null enumerator")?;
             p = null_mut();
             check(
                 (enumerator.vtbl().GetDefaultAudioEndpoint)(enumerator.raw(), E_RENDER, E_CONSOLE, &mut p),
-                "GetDefaultAudioEndpoint (sem saída de áudio?)",
+                "GetDefaultAudioEndpoint (no audio output?)",
             )?;
-            let device = Com::<IMMDeviceVtbl>::from_raw(p).ok_or("dispositivo nulo")?;
+            let device = Com::<IMMDeviceVtbl>::from_raw(p).ok_or("null device")?;
             p = null_mut();
             check((device.vtbl().Activate)(device.raw(), &IID_IAudioClient, CLSCTX_ALL, null_mut(), &mut p), "Activate")?;
-            let client = Com::<IAudioClientVtbl>::from_raw(p).ok_or("IAudioClient nulo")?;
+            let client = Com::<IAudioClientVtbl>::from_raw(p).ok_or("null IAudioClient")?;
 
             let mut mix: *mut WAVEFORMATEX = null_mut();
             check((client.vtbl().GetMixFormat)(client.raw(), &mut mix), "GetMixFormat")?;
@@ -262,7 +262,7 @@ impl Device {
             )?;
             let event = CreateEventW(null_mut(), 0, 0, core::ptr::null());
             if event == 0 {
-                return Err("CreateEventW falhou".into());
+                return Err("CreateEventW failed".into());
             }
             let close_event = |e: String| {
                 CloseHandle(event);
@@ -274,7 +274,7 @@ impl Device {
             p = null_mut();
             check((client.vtbl().GetService)(client.raw(), &IID_IAudioRenderClient, &mut p), "GetService(RenderClient)")
                 .map_err(close_event)?;
-            let render = Com::<IAudioRenderClientVtbl>::from_raw(p).ok_or_else(|| close_event("RenderClient nulo".into()))?;
+            let render = Com::<IAudioRenderClientVtbl>::from_raw(p).ok_or_else(|| close_event("null RenderClient".into()))?;
             Ok(Device { client, render, event, buffer_frames, rate, started: false })
         }
     }
@@ -383,7 +383,7 @@ fn audio_thread(shared: Arc<Shared>, ready: mpsc::Sender<Result<(u32, u32), Stri
             // Device disappeared (headphones unplugged, output switched): try again.
             std::thread::sleep(Duration::from_millis(250));
             if let Ok(mut d) = Device::open() {
-                eprintln!("[corehost] áudio reaberto: {} Hz", d.rate);
+                eprintln!("[corehost] audio reopened: {} Hz", d.rate);
                 shared.buffer_frames.store(d.buffer_frames, Release);
                 shared.rate.store(d.rate, Release);
                 let _ = d.fill(None);
@@ -406,9 +406,9 @@ fn audio_thread(shared: Arc<Shared>, ready: mpsc::Sender<Result<(u32, u32), Stri
             Ok(false) => {}
             Err(hr) => {
                 if hr == AUDCLNT_E_DEVICE_INVALIDATED {
-                    eprintln!("[corehost] saída de áudio mudou, reabrindo");
+                    eprintln!("[corehost] audio output changed, reopening");
                 } else {
-                    eprintln!("[corehost] erro no WASAPI (HRESULT 0x{:08X}), reabrindo", hr as u32);
+                    eprintln!("[corehost] WASAPI error (HRESULT 0x{:08X}), reopening", hr as u32);
                 }
                 shared.rate.store(0, Release);
                 current = None;
@@ -432,7 +432,7 @@ pub fn probe() -> Result<String, String> {
     device.fill(None).map_err(|hr| format!("GetBuffer/ReleaseBuffer: 0x{:08X}", hr as u32))?;
     let after = device.free().map_err(|hr| format!("GetCurrentPadding: 0x{:08X}", hr as u32))?;
     Ok(format!(
-        "WASAPI ok: {} Hz, 16 bits estéreo (AUTOCONVERTPCM), buffer {} frames, {} frames de silêncio no buffer; stream não iniciado",
+        "WASAPI ok: {} Hz, 16-bit stereo (AUTOCONVERTPCM), buffer {} frames, {} frames of silence in the buffer; stream not started",
         device.rate,
         device.buffer_frames,
         filled - after

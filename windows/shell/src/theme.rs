@@ -442,7 +442,7 @@ mod tests {
         let file = std::env::temp_dir().join(format!("anyconsole-theme-{}.json", std::process::id()));
         std::fs::write(&file, "preset:ember").unwrap();
         let mut st = Store::load(&file);
-        assert_eq!(st.active.id, "preset:ember", "formato antigo");
+        assert_eq!(st.active.id, "preset:ember", "old format");
         assert_eq!(st.default_name(&PT), "Minha paleta 1");
         assert_eq!(st.default_name(&EN), "My palette 1");
         let mine = st.put(Palette { id: String::new(), name: st.default_name(&PT), ..presets()[1].clone() });
@@ -473,7 +473,7 @@ mod tests {
         assert_eq!(to_hex(rgb(c.text_muted)), "#6D6F73");
         assert_eq!(to_hex(rgb(c.on_accent)), "#101216");
         assert!(c.is_dark);
-        assert!(!derive(&presets()[5]).is_dark, "Papel é a clara");
+        assert!(!derive(&presets()[5]).is_dark, "Paper is the light one");
     }
 
     #[test]

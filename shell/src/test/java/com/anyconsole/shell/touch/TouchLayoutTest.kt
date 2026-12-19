@@ -79,7 +79,7 @@ class TouchLayoutTest {
                 val cs = TouchLayout.layout(console, cw, ch, dp)
                 for (c in cs) {
                     val halfH = if (c.kind == TouchLayout.Kind.PILL) c.halfH else c.r
-                    assertTrue("$console ${c.label} fora da tela em ${cw}x$ch", c.cx - c.r >= 0 && c.cx + c.r <= cw && c.cy - halfH >= 0 && c.cy + halfH <= ch)
+                    assertTrue("$console ${c.label} off the screen at ${cw}x$ch", c.cx - c.r >= 0 && c.cx + c.r <= cw && c.cy - halfH >= 0 && c.cy + halfH <= ch)
                 }
                 for (i in cs.indices) for (j in i + 1 until cs.size) {
                     val a = cs[i]
@@ -92,7 +92,7 @@ class TouchLayoutTest {
                     } else {
                         kotlin.math.abs(a.cx - b.cx) >= a.r + b.r || kotlin.math.abs(a.cy - b.cy) >= ah + bh
                     }
-                    assertTrue("$console: ${a.kind} ${a.label} e ${b.kind} ${b.label} se sobrepõem em ${cw}x$ch", apart)
+                    assertTrue("$console: ${a.kind} ${a.label} and ${b.kind} ${b.label} overlap at ${cw}x$ch", apart)
                 }
             }
         }

@@ -65,7 +65,7 @@ fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
 
 /// Encodes 8-bit RGB (`rgb.len() == width * height * 3`).
 pub fn encode_rgb(width: u32, height: u32, rgb: &[u8]) -> Vec<u8> {
-    assert_eq!(rgb.len(), width as usize * height as usize * 3, "tamanho do RGB não bate");
+    assert_eq!(rgb.len(), width as usize * height as usize * 3, "the RGB size does not match");
     let row = width as usize * 3;
     let mut raw = Vec::with_capacity((row + 1) * height as usize);
     for line in rgb.chunks_exact(row.max(1)).take(height as usize) {
@@ -99,7 +99,7 @@ pub fn encode_rgb(width: u32, height: u32, rgb: &[u8]) -> Vec<u8> {
 /// Decodes a PNG to 8-bit RGB (alpha is discarded).
 pub fn decode(png: &[u8]) -> Result<Image, String> {
     if png.len() < 8 || png[..8] != SIGNATURE {
-        return Err("não é PNG".into());
+        return Err("not a PNG".into());
     }
     let mut pos = 8;
     let (mut width, mut height, mut color) = (0u32, 0u32, 0u8);
@@ -107,32 +107,32 @@ pub fn decode(png: &[u8]) -> Result<Image, String> {
     let mut idat = Vec::new();
     let mut seen_ihdr = false;
     loop {
-        let header = png.get(pos..pos + 8).ok_or("PNG truncado")?;
+        let header = png.get(pos..pos + 8).ok_or("truncated PNG")?;
         let len = u32::from_be_bytes(header[..4].try_into().unwrap()) as usize;
         let kind: [u8; 4] = header[4..8].try_into().unwrap();
-        let data = png.get(pos + 8..pos + 8 + len).ok_or("chunk truncado")?;
-        let crc = png.get(pos + 8 + len..pos + 12 + len).ok_or("CRC truncado")?;
+        let data = png.get(pos + 8..pos + 8 + len).ok_or("truncated chunk")?;
+        let crc = png.get(pos + 8 + len..pos + 12 + len).ok_or("truncated CRC")?;
         if crc32(&[&kind, data]) != u32::from_be_bytes(crc.try_into().unwrap()) {
-            return Err(format!("CRC errado no chunk {}", String::from_utf8_lossy(&kind)));
+            return Err(format!("wrong CRC in chunk {}", String::from_utf8_lossy(&kind)));
         }
         pos += 12 + len;
         match &kind {
             b"IHDR" => {
                 if data.len() != 13 {
-                    return Err("IHDR inválido".into());
+                    return Err("invalid IHDR".into());
                 }
                 width = u32::from_be_bytes(data[0..4].try_into().unwrap());
                 height = u32::from_be_bytes(data[4..8].try_into().unwrap());
                 let depth = data[8];
                 color = data[9];
                 if depth != 8 || data[10] != 0 || data[11] != 0 {
-                    return Err(format!("só PNG de 8 bits, sem entrelaçar (profundidade {depth})"));
+                    return Err(format!("only 8-bit, non-interlaced PNG (depth {depth})"));
                 }
                 if data[12] != 0 {
-                    return Err("PNG entrelaçado não é suportado".into());
+                    return Err("interlaced PNG is not supported".into());
                 }
                 if width == 0 || height == 0 || width as u64 * height as u64 > 1 << 28 {
-                    return Err("dimensões inválidas".into());
+                    return Err("invalid dimensions".into());
                 }
                 seen_ihdr = true;
             }
@@ -143,7 +143,7 @@ pub fn decode(png: &[u8]) -> Result<Image, String> {
         }
     }
     if !seen_ihdr {
-        return Err("sem IHDR".into());
+        return Err("no IHDR".into());
     }
     let channels = match color {
         0 => 1,
@@ -151,16 +151,16 @@ pub fn decode(png: &[u8]) -> Result<Image, String> {
         3 => 1,
         4 => 2,
         6 => 4,
-        c => return Err(format!("tipo de cor {c} não suportado")),
+        c => return Err(format!("color type {c} not supported")),
     };
     if idat.len() < 6 || idat[0] & 0x0F != 8 || (u16::from_be_bytes([idat[0], idat[1]]) % 31) != 0 || idat[1] & 0x20 != 0 {
-        return Err("stream zlib inválido".into());
+        return Err("invalid zlib stream".into());
     }
     let raw = inflate(&idat[2..])?;
     let stride = width as usize * channels;
     let rows = height as usize;
     if raw.len() < (stride + 1) * rows {
-        return Err(format!("dados de imagem curtos: {} de {}", raw.len(), (stride + 1) * rows));
+        return Err(format!("image data too short: {} of {}", raw.len(), (stride + 1) * rows));
     }
 
     // Undoes the filters row by row.
@@ -191,7 +191,7 @@ pub fn decode(png: &[u8]) -> Result<Image, String> {
                         c
                     }
                 }
-                f => return Err(format!("filtro {f} inválido")),
+                f => return Err(format!("invalid filter {f}")),
             };
             cur[x] = src[x].wrapping_add(predictor as u8);
         }
@@ -202,7 +202,7 @@ pub fn decode(png: &[u8]) -> Result<Image, String> {
         match color {
             0 | 4 => rgb.extend_from_slice(&[px[0]; 3]),
             2 | 6 => rgb.extend_from_slice(&px[..3]),
-            3 => rgb.extend_from_slice(palette.get(px[0] as usize).ok_or("índice fora da paleta")?),
+            3 => rgb.extend_from_slice(palette.get(px[0] as usize).ok_or("index outside the palette")?),
             _ => unreachable!(),
         }
     }
@@ -221,7 +221,7 @@ struct Bits<'a> {
 impl Bits<'_> {
     fn bits(&mut self, need: u32) -> Result<u32, String> {
         while self.count < need {
-            let byte = *self.data.get(self.pos).ok_or("deflate truncado")?;
+            let byte = *self.data.get(self.pos).ok_or("truncated deflate")?;
             self.pos += 1;
             self.buf |= (byte as u32) << self.count;
             self.count += 8;
@@ -254,7 +254,7 @@ impl Huffman {
         for &c in &count[1..] {
             left = (left << 1) - c as i32;
             if left < 0 {
-                return Err("tabela Huffman inválida".into());
+                return Err("invalid Huffman table".into());
             }
         }
         let mut offs = [0u16; 16];
@@ -284,7 +284,7 @@ impl Huffman {
             first <<= 1;
             code <<= 1;
         }
-        Err("código Huffman inválido".into())
+        Err("invalid Huffman code".into())
     }
 }
 
@@ -308,12 +308,12 @@ pub fn inflate(data: &[u8]) -> Result<Vec<u8>, String> {
             0 => {
                 bits.align();
                 let p = bits.pos;
-                let header = data.get(p..p + 4).ok_or("bloco stored truncado")?;
+                let header = data.get(p..p + 4).ok_or("truncated stored block")?;
                 let len = u16::from_le_bytes([header[0], header[1]]);
                 if len != !u16::from_le_bytes([header[2], header[3]]) {
-                    return Err("bloco stored com tamanho inválido".into());
+                    return Err("stored block with an invalid length".into());
                 }
-                out.extend_from_slice(data.get(p + 4..p + 4 + len as usize).ok_or("bloco stored truncado")?);
+                out.extend_from_slice(data.get(p + 4..p + 4 + len as usize).ok_or("truncated stored block")?);
                 bits.pos = p + 4 + len as usize;
             }
             1 => {
@@ -342,25 +342,25 @@ pub fn inflate(data: &[u8]) -> Result<Vec<u8>, String> {
                     let sym = clh.decode(&mut bits)?;
                     let (value, repeat) = match sym {
                         0..=15 => (sym as u8, 1),
-                        16 => (*lengths.get(i.wrapping_sub(1)).ok_or("repetição sem comprimento anterior")?, 3 + bits.bits(2)?),
+                        16 => (*lengths.get(i.wrapping_sub(1)).ok_or("repeat without a previous length")?, 3 + bits.bits(2)?),
                         17 => (0, 3 + bits.bits(3)?),
                         18 => (0, 11 + bits.bits(7)?),
-                        _ => return Err("símbolo de comprimento inválido".into()),
+                        _ => return Err("invalid length symbol".into()),
                     };
                     if i + repeat as usize > nlen + ndist {
-                        return Err("comprimentos demais".into());
+                        return Err("too many lengths".into());
                     }
                     lengths[i..i + repeat as usize].fill(value);
                     i += repeat as usize;
                 }
                 if lengths[256] == 0 {
-                    return Err("sem código de fim de bloco".into());
+                    return Err("no end-of-block code".into());
                 }
                 let lit = Huffman::new(&lengths[..nlen])?;
                 let dist = Huffman::new(&lengths[nlen..])?;
                 codes(&mut bits, &mut out, &lit, &dist)?;
             }
-            _ => return Err("tipo de bloco inválido".into()),
+            _ => return Err("invalid block type".into()),
         }
         if last == 1 {
             return Ok(out);
@@ -379,18 +379,18 @@ fn codes(bits: &mut Bits, out: &mut Vec<u8>, lit: &Huffman, dist: &Huffman) -> R
                 let len = LEN_BASE[i] as usize + bits.bits(LEN_EXTRA[i] as u32)? as usize;
                 let d = dist.decode(bits)? as usize;
                 if d >= 30 {
-                    return Err("distância inválida".into());
+                    return Err("invalid distance".into());
                 }
                 let back = DIST_BASE[d] as usize + bits.bits(DIST_EXTRA[d] as u32)? as usize;
                 if back > out.len() {
-                    return Err("distância antes do começo".into());
+                    return Err("distance before the start".into());
                 }
                 let start = out.len() - back;
                 for k in 0..len {
                     out.push(out[start + k]);
                 }
             }
-            _ => return Err("símbolo literal inválido".into()),
+            _ => return Err("invalid literal symbol".into()),
         }
     }
 }
@@ -432,7 +432,7 @@ mod tests {
             0x63, 0x30, 0x29, 0xc3, 0x08, 0x13, 0xe5, 0xc6, 0x08, 0x2b, 0xfc, 0x22, 0x84, 0xb1, 0xa5, 0x0e, 0xe3, 0x89,
             0x35, 0xce, 0xc9, 0x32, 0x26, 0x0f,
         ];
-        assert_eq!((z[0] >> 1) & 3, 2, "o vetor precisa ser um bloco dinâmico");
+        assert_eq!((z[0] >> 1) & 3, 2, "the vector must be a dynamic block");
         let expected: String = (0..17).map(|i| format!("{}:abcabcxyz;", i * i % 97)).collect();
         assert_eq!(inflate(&z).unwrap(), expected.as_bytes());
     }

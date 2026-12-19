@@ -90,6 +90,11 @@
 //!
 //! A code the shell doesn't know counts as `other`, with the whole text as the message.
 
+/// Words that mark the core's warnings and errors in the corehost's log (stderr). When a game
+/// doesn't open, the shell shows the last log line with one of them.
+pub const LOG_WARNING: &str = "warning";
+pub const LOG_ERROR: &str = "error";
+
 /// What went wrong, the `<code>` of an `err` reply. Each one the user can run into has its own;
 /// the rest share [`ErrorCode::Other`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -271,7 +276,7 @@ pub fn parse_handle(s: &str) -> Result<isize, String> {
         Some(hex) => isize::from_str_radix(hex, 16),
         None => s.parse(),
     };
-    v.map_err(|_| format!("handle inválido: {s}"))
+    v.map_err(|_| format!("invalid handle: {s}"))
 }
 
 #[cfg(test)]

@@ -46,7 +46,7 @@ class ShellFilesProvider : AppFilesProvider() {
         if (!id.startsWith("$PLUGINS/")) return null
         val rest = id.removePrefix("$PLUGINS/")
         val pkg = rest.substringBefore('/')
-        if (pkg.isEmpty() || pkg !in plugins()) throw FileNotFoundException("core não encontrado: $pkg")
+        if (pkg.isEmpty() || pkg !in plugins()) throw FileNotFoundException("core not found: $pkg")
         val path = rest.substringAfter('/', "")
         return PluginRef(pkg, if (path.isEmpty()) ROOT_ID else "$ROOT_ID/$path")
     }
@@ -117,14 +117,14 @@ class ShellFilesProvider : AppFilesProvider() {
         resolver().query(bridgeUri(ref.pkg, ref.bridgeId, children), null, null, null, null)
     } catch (e: SecurityException) {
         null
-    } ?: throw FileNotFoundException("o core ${ref.pkg} não respondeu")
+    } ?: throw FileNotFoundException("the core ${ref.pkg} did not answer")
 
     private fun bridgeCall(ref: PluginRef, method: String, extras: Bundle): String = try {
         resolver().call(Uri.parse("content://" + CoreFilesBridge.authority(ref.pkg)), method, ref.bridgeId, extras)
             ?.getString(CoreFilesBridge.EXTRA_ID)
     } catch (e: Exception) {
         throw FileNotFoundException(e.message)
-    } ?: throw FileNotFoundException("o core ${ref.pkg} não respondeu")
+    } ?: throw FileNotFoundException("the core ${ref.pkg} did not answer")
 
     // ---- DocumentsProvider ----
 
@@ -175,11 +175,11 @@ class ShellFilesProvider : AppFilesProvider() {
             resolver().openFileDescriptor(bridgeUri(ref.pkg, ref.bridgeId), mode, signal)
         } catch (e: SecurityException) {
             null
-        } ?: throw FileNotFoundException("o core ${ref.pkg} não abriu $documentId")
+        } ?: throw FileNotFoundException("the core ${ref.pkg} did not open $documentId")
     }
 
     override fun createDocument(parentDocumentId: String, mimeType: String, displayName: String): String {
-        if (parentDocumentId == PLUGINS) throw FileNotFoundException("crie dentro da pasta de um core")
+        if (parentDocumentId == PLUGINS) throw FileNotFoundException("create inside a core's folder")
         val ref = pluginRef(parentDocumentId) ?: return super.createDocument(parentDocumentId, mimeType, displayName)
         val extras = Bundle().apply {
             putString(CoreFilesBridge.EXTRA_NAME, displayName)

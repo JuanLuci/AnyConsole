@@ -124,8 +124,8 @@ mod tests {
         let src = [255u8, 0, 0, 0, 0, 0, 255, 0];
         let mut dst = vec![0u8; 2 * 8];
         copy_bgra(&src, 1, 2, true, &mut dst, 8);
-        assert_eq!(&dst[0..4], &[0, 0, 255, 255], "em cima: vermelho");
-        assert_eq!(&dst[8..12], &[255, 0, 0, 255], "embaixo: azul");
+        assert_eq!(&dst[0..4], &[0, 0, 255, 255], "top: red");
+        assert_eq!(&dst[8..12], &[255, 0, 0, 255], "bottom: blue");
         copy_bgra(&src, 1, 2, false, &mut dst, 8);
         assert_eq!(&dst[0..4], &[255, 0, 0, 255]);
     }

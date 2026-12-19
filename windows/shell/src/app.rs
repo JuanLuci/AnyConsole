@@ -439,7 +439,7 @@ impl App {
     pub fn new() -> (App, Task<Message>) {
         let input = Arc::new(input::Shared::default());
         let shared = input.clone();
-        let _ = std::thread::Builder::new().name("controles".into()).spawn(move || input::run(shared));
+        let _ = std::thread::Builder::new().name("controllers".into()).spawn(move || input::run(shared));
         let settings_file = paths::settings_file();
         let settings = Settings::load(&settings_file);
         let mut app = App::with(
@@ -2219,12 +2219,12 @@ pub mod testing {
     }
 
     pub fn path_of(app: &App, title: &str) -> PathBuf {
-        app.library.games.iter().find(|g| g.title == title).expect("jogo").path.clone()
+        app.library.games.iter().find(|g| g.title == title).expect("game").path.clone()
     }
 
     /// The palette editor, for tests that poke at it directly.
     pub fn editor(app: &mut App) -> &mut Editor {
-        app.editor.as_mut().expect("editor aberto")
+        app.editor.as_mut().expect("editor open")
     }
 }
 
@@ -2247,18 +2247,18 @@ mod tests {
         let mut app = app("graphite", true);
         assert_eq!(app.cursor, None);
         press(&mut app, Code::ArrowDown);
-        assert_eq!(app.cursor, Some(Target::Play), "primeira direção: botão principal");
+        assert_eq!(app.cursor, Some(Target::Play), "first direction: main button");
         press(&mut app, Code::ArrowRight);
         assert_eq!(app.cursor, Some(Target::Details));
         press(&mut app, Code::ArrowDown);
         // First row: recently played (Night Courier first).
         let first = app.rows()[0].games[0].path.clone();
-        assert_eq!(app.cursor, Some(Target::Tile(Shelf::Recent, app.rows()[0].games[1].path.clone())), "mantém a coluna");
+        assert_eq!(app.cursor, Some(Target::Tile(Shelf::Recent, app.rows()[0].games[1].path.clone())), "keeps the column");
         press(&mut app, Code::ArrowLeft);
         assert_eq!(app.cursor, Some(Target::Tile(Shelf::Recent, first.clone())));
-        assert_eq!(app.selected, Some(first), "o destaque acompanha o foco");
+        assert_eq!(app.selected, Some(first), "the featured game follows the focus");
         press(&mut app, Code::ArrowLeft);
-        assert_eq!(app.cursor, Some(Target::Rail(Screen::Library)), "da primeira coluna pro trilho");
+        assert_eq!(app.cursor, Some(Target::Rail(Screen::Library)), "from the first column to the rail");
         press(&mut app, Code::ArrowDown);
         press(&mut app, Code::Enter);
         assert_eq!(app.screen, Screen::Cores);
@@ -2309,7 +2309,7 @@ mod tests {
         let _ = app.set_cursor(Target::Brightness);
         let before = editor(&mut app).hsv[2];
         press(&mut app, Code::ArrowRight);
-        assert!((editor(&mut app).hsv[2] - before - SV_STEP).abs() < 1e-4, "direita aumenta o brilho");
+        assert!((editor(&mut app).hsv[2] - before - SV_STEP).abs() < 1e-4, "right raises the brightness");
         press(&mut app, Code::ArrowDown);
         assert_eq!(app.cursor, Some(Target::Hex));
         // Unreadable text prevents saving.
@@ -2317,7 +2317,7 @@ mod tests {
         editor(&mut app).set_hex("15171B");
         assert!(!editor(&mut app).can_save());
         press(&mut app, Code::Escape);
-        assert!(app.editor.is_none(), "voltar cancela");
+        assert!(app.editor.is_none(), "back cancels");
         assert_eq!(app.cursor, Some(Target::ThemeMain));
     }
 
@@ -2333,7 +2333,7 @@ mod tests {
         press(&mut app, Code::ArrowRight);
         assert_eq!(app.cursor, Some(Target::StateSlot(1)));
         press(&mut app, Code::Escape);
-        assert_eq!(app.cursor, Some(Target::Menu(MenuItem::SaveState)), "B sai da fileira");
+        assert_eq!(app.cursor, Some(Target::Menu(MenuItem::SaveState)), "B leaves the row");
         press(&mut app, Code::ArrowDown);
         press(&mut app, Code::ArrowDown);
         assert_eq!(app.cursor, Some(Target::Menu(MenuItem::SwitchCore)));
@@ -2356,7 +2356,7 @@ mod tests {
 
         let _ = app.update(Message::Query("PÍTFALL".into()));
         let rows = app.rows();
-        assert_eq!(rows.len(), 1, "só os resultados");
+        assert_eq!(rows.len(), 1, "only the results");
         assert_eq!(rows[0].shelf, Shelf::Results);
         assert_eq!(rows[0].name, "Resultados pra “PÍTFALL”");
         assert_eq!(rows[0].games.iter().map(|g| g.title.as_str()).collect::<Vec<_>>(), ["Pitfall!"]);
@@ -2394,11 +2394,11 @@ mod tests {
         let mut app = app("graphite", true);
         let _ = app.update(Message::Query("zzz".into()));
         assert!(app.rows().is_empty());
-        assert!(app.featured().is_none(), "sem resultados, sem destaque");
+        assert!(app.featured().is_none(), "no results, no featured game");
         assert_eq!(app.grid(), vec![vec![Target::Search]]);
         press(&mut app, Code::ArrowDown);
         press(&mut app, Code::ArrowDown);
-        assert_eq!(app.cursor, Some(Target::Search), "só o campo");
+        assert_eq!(app.cursor, Some(Target::Search), "only the field");
         // Typed after a mouse click (no keyboard focus): Enter goes to the results.
         let _ = app.update(Message::Query("night".into()));
         app.cursor = None;
@@ -2433,7 +2433,7 @@ mod tests {
     #[test]
     fn favorites_row_above_the_consoles() {
         let mut app = app("graphite", true);
-        assert!(app.rows().iter().all(|r| r.shelf != Shelf::Favorites), "sem favoritos, sem fileira");
+        assert!(app.rows().iter().all(|r| r.shelf != Shelf::Favorites), "no favorites, no row");
         let night = path_of(&app, "Night Courier");
         let star = path_of(&app, "Star Garden");
         app.library.set_favorite(&night, true);

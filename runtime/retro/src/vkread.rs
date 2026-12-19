@@ -119,7 +119,7 @@ impl VkRead {
                 .or_else(|| (0..types.len()).find(|&i| fits(i, want)))
             else {
                 (self.rb.destroy_buffer)(device, buffer, core::ptr::null());
-                return Err("nenhuma memória visível pela CPU pra ler o frame".into());
+                return Err("no CPU-visible memory to read the frame".into());
             };
             let alloc = VkMemoryAllocateInfo {
                 s_type: STYPE_MEMORY_ALLOCATE_INFO,
@@ -139,7 +139,7 @@ impl VkRead {
             if r != VK_SUCCESS || ptr.is_null() {
                 (self.rb.destroy_buffer)(device, buffer, core::ptr::null());
                 (self.rb.free_memory)(device, memory, core::ptr::null());
-                return Err(format!("buffer de leitura do frame: {r}"));
+                return Err(format!("frame readback buffer: {r}"));
             }
             self.buf = Some(Buf { buffer, memory, size, ptr: ptr as *const u8 });
         }
@@ -165,7 +165,7 @@ impl VkRead {
             other => {
                 if !self.warned_format {
                     self.warned_format = true;
-                    log_warn(&format!("Vulkan: imagem do core no formato {other}; lendo como RGBA8"));
+                    log_warn(&format!("Vulkan: core image in format {other}; reading as RGBA8"));
                 }
                 true
             }
@@ -280,7 +280,7 @@ impl VkRead {
             s.advance(i);
             self.read = true;
             if r != VK_SUCCESS {
-                vk_error("vkQueueSubmit (leitura do frame)", r);
+                vk_error("vkQueueSubmit (frame readback)", r);
                 return None;
             }
             // The frame leaves now, as glReadPixels: wait for the copy.

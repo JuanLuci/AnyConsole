@@ -87,7 +87,7 @@ impl Default for View {
 
 /// Variable declared by the core: "Description; value1|value2|...".
 struct Variable {
-    /// The text before the "; " (e.g. "Pular a BIOS").
+    /// The text before the "; " (e.g. "Skip the BIOS").
     desc: String,
     default: String,
     values: Vec<String>,
@@ -370,7 +370,7 @@ mod tests {
         o.set("anyconsole.capture", "on");
         assert!(!o.audio && !o.throttle && o.capture);
         o.set("anyconsole.futuro", "x");
-        assert!(!o.take_updated(), "chave do contrato não é variável do core");
+        assert!(!o.take_updated(), "a contract key is not a core variable");
         assert!(!o.copy_rom);
         o.set("anyconsole.copy_rom", "on");
         assert!(o.copy_rom && !o.take_updated());

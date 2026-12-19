@@ -668,7 +668,7 @@ mod tests {
         let (core, console) = match_core(&cores, Path::new(r"C:\jogos\Pokémon.GBC")).unwrap();
         assert_eq!((core.name, console), ("mGBA", "gbc"));
         assert_eq!(match_core(&cores, Path::new("pitfall.a26")).unwrap().1, "a2600");
-        assert!(match_core(&cores, Path::new("sonic.md")).is_none(), "BlastEm não está instalado");
+        assert!(match_core(&cores, Path::new("sonic.md")).is_none(), "BlastEm is not installed");
         assert_eq!(extensions(&cores), ["a26", "gb", "gba", "gbc"]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -701,7 +701,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
 
         for spec in CORES.iter().filter(|s| launch_args(s.file).is_some()) {
-            assert!(launch_args(spec.file).unwrap().contains(&"{game}"), "{} sem {{game}}", spec.name);
+            assert!(launch_args(spec.file).unwrap().contains(&"{game}"), "{} without {{game}}", spec.name);
         }
     }
 
