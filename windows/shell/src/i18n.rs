@@ -416,6 +416,8 @@ pub struct Strings {
     pub online_other_game: fn(&str) -> String,
     /// The other device's protocol, then this one's.
     pub online_other_protocol: fn(i32, i32) -> String,
+    /// The other PC's name, its core, then this one's (each `<name>@<version>`).
+    pub online_other_core: fn(&str, &str, &str) -> String,
     pub online_no_hello: &'static str,
     /// Technical detail.
     pub online_unexpected: fn(&str) -> String,
@@ -557,6 +559,7 @@ impl Strings {
             State::PeerLeft { peer } => (self.online_peer_left)(peer),
             State::OtherGame { peer } => (self.online_other_game)(peer),
             State::OtherProtocol { protocol } => (self.online_other_protocol)(*protocol, netlink::PROTOCOL),
+            State::OtherCore { peer, theirs, ours } => (self.online_other_core)(peer, theirs, ours),
             State::NoHello => self.online_no_hello.into(),
             State::Unexpected { detail } => (self.online_unexpected)(detail),
             State::Lost { detail } => (self.online_lost)(detail),
@@ -818,7 +821,8 @@ pub static EN: Strings = Strings {
     online_peer_left: |peer| format!("{peer} stopped playing"),
     online_other_game: |peer| format!("{peer} opened another game (or another version of the ROM)"),
     online_other_protocol: |theirs, ours| format!("The other device runs another version of AnyConsole (protocol {theirs}, this one {ours})"),
-    online_no_hello: "The other device didn't introduce itself within 10 s",
+    online_other_core: |peer, theirs, ours| format!("{peer} runs another core or core version ({theirs}, this one {ours})"),
+    online_no_hello: "The other device didn't introduce itself in time",
     online_unexpected: |detail| format!("The other device sent something unexpected ({detail})"),
     online_lost: |detail| if detail.is_empty() { "The connection dropped".into() } else { format!("The connection dropped: {detail}") },
     online_cant_listen: |port, detail| format!("Couldn't listen on port {port}: {detail}"),
@@ -1074,7 +1078,8 @@ pub static PT: Strings = Strings {
     online_peer_left: |peer| format!("{peer} parou de jogar"),
     online_other_game: |peer| format!("{peer} abriu outro jogo (ou outra versão da ROM)"),
     online_other_protocol: |theirs, ours| format!("O outro aparelho roda outra versão do AnyConsole (protocolo {theirs}, este {ours})"),
-    online_no_hello: "O outro aparelho não se apresentou em 10 s",
+    online_other_core: |peer, theirs, ours| format!("{peer} roda outro core ou outra versão do core ({theirs}, este {ours})"),
+    online_no_hello: "O outro aparelho não se apresentou a tempo",
     online_unexpected: |detail| format!("O outro aparelho mandou algo inesperado ({detail})"),
     online_lost: |detail| if detail.is_empty() { "A conexão caiu".into() } else { format!("A conexão caiu: {detail}") },
     online_cant_listen: |port, detail| format!("Não consegui escutar na porta {port}: {detail}"),
@@ -1188,6 +1193,7 @@ mod tests {
             State::PeerLeft { peer: "Phone".into() },
             State::OtherGame { peer: "Phone".into() },
             State::OtherProtocol { protocol: 9 },
+            State::OtherCore { peer: "PC".into(), theirs: "mgba@0.9.0".into(), ours: "mgba@0.10.3".into() },
             State::NoHello,
             State::Unexpected { detail: "Ping".into() },
             State::Lost { detail: String::new() },
@@ -1212,6 +1218,7 @@ mod tests {
                 | State::PeerLeft { .. }
                 | State::OtherGame { .. }
                 | State::OtherProtocol { .. }
+                | State::OtherCore { .. }
                 | State::NoHello
                 | State::Unexpected { .. }
                 | State::Lost { .. }
@@ -1249,6 +1256,10 @@ mod tests {
         assert_eq!(EN.online_status(&status(State::Waiting { port: 55435 })), "Waiting for the other device on port 55435…");
         assert_eq!(PT.online_status(&status(State::PeerLeft { peer: "Phone".into() })), "Phone parou de jogar");
         assert_eq!(EN.online_status(&status(State::Lost { detail: String::new() })), "The connection dropped");
+        assert_eq!(
+            PT.online_status(&status(State::OtherCore { peer: "PC".into(), theirs: "mgba@0.9.0".into(), ours: "mgba@0.10.3".into() })),
+            "PC roda outro core ou outra versão do core (mgba@0.9.0, este mgba@0.10.3)"
+        );
         assert_eq!(PT.online_status(&status(State::CantConnect { addr: "pc".into(), detail: "refused".into() })), "Não consegui conectar em pc: refused");
         assert_eq!(
             PT.online_status(&status(State::JoinFailed(protocol::Error::new(ErrorCode::State, "retro_unserialize failed")))),

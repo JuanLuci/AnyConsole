@@ -1373,10 +1373,13 @@ impl App {
             }
         };
         let mode = if host { Mode::Host { port: online::DEFAULT_PORT } } else { Mode::Join { addr } };
+        // Compared only with another PC's, which runs the same builds.
+        let core = format!("{}@{}", session.info.core, session.info.version);
         let link = Link {
             mode,
             game,
             name: "PC".into(),
+            core,
             state_file: std::env::temp_dir().join("anyconsole-net-state.bin"),
             delay: None,
             window: online::DEFAULT_WINDOW,
@@ -2700,6 +2703,7 @@ mod tests {
             mode: Mode::Join { addr: format!("127.0.0.1:{port}") },
             game: "G".into(),
             name: "PC".into(),
+            core: "c@1".into(),
             state_file: PathBuf::new(),
             delay: None,
             window: online::DEFAULT_WINDOW,

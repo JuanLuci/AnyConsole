@@ -8,6 +8,9 @@
 //!
 //! Who does what (same as the phone): whoever listens is player 1 and starts the game
 //! for both (its state goes to the other side); whoever connects is player 2.
+//!
+//! Who speaks first: a phone, as soon as it is connected. A PC answers it. With a PC on each
+//! end the one that connects speaks first, once [`PHONE_HELLO_WAIT`] passes with nothing heard.
 
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
@@ -40,6 +43,16 @@ pub fn delay_for(rtt_ms: i64) -> i32 {
 /// Most frames the game may run on guesses before waiting for the other side.
 pub const DEFAULT_WINDOW: i32 = 8;
 
+/// How long a PC that connects waits for the other side's Hello before it speaks first. A phone
+/// speaks as soon as it is connected (`NetLink.talk`), and a PC that listens never speaks first.
+const PHONE_HELLO_WAIT: Duration = Duration::from_secs(3);
+
+/// The start of the core in a PC's Hello to another PC. It marks the Hello as a PC's, so the
+/// core after it is compared as it is: two PCs run the same builds. A phone's core never starts
+/// with it (`<runtime id>@<version>` or `<package>/<service>@<version>`), and a phone is answered
+/// with its own core instead, since it runs another build with another name.
+pub const PC_CORE: &str = "pc:";
+
 /// A way to send a command to the corehost and get its reply (`ok ...`; `err ...` is an Err).
 pub trait Commands: Send + Sync + 'static {
     fn cmd(&self, line: &str) -> Result<String, CoreError>;
@@ -58,6 +71,9 @@ pub struct Link {
     pub game: String,
     /// What the other side calls this one.
     pub name: String,
+    /// This side's core and its version (`<name>@<version>`), compared with another PC's.
+    /// Never sent to a phone (see [`PC_CORE`]).
+    pub core: String,
     /// Where the starting state is exchanged with the corehost (an absolute path).
     pub state_file: PathBuf,
     /// Input delay in frames; `None`: from the ping, measured before the game starts (see [`delay_for`]).
@@ -121,6 +137,8 @@ pub enum State {
     OtherGame { peer: String },
     /// The other side speaks another version of the protocol (`netlink::PROTOCOL` is this one's).
     OtherProtocol { protocol: i32 },
+    /// The other side is a PC with another core, or another version of it (`<name>@<version>`).
+    OtherCore { peer: String, theirs: String, ours: String },
     /// The other side didn't introduce itself in time.
     NoHello,
     /// The other side sent something else before introducing itself.
@@ -365,6 +383,8 @@ fn next_hello(
 
 /// Trades the introductions. A phone speaks first, so this side answers with the same core
 /// (the two run different builds of one core; the phone's name for it is the one that counts).
+/// Another PC never speaks first when it listens, so this side speaks first when it connects
+/// and hears nothing for [`PHONE_HELLO_WAIT`]; between PCs the cores must be the same.
 /// Each side's core options follow its Hello. Returns the other side's name (`""` if stopped
 /// meanwhile) and both sides' options.
 fn handshake(
@@ -378,24 +398,46 @@ fn handshake(
     say(status, State::Introducing);
     let deadline = Instant::now() + Duration::from_secs(10);
     let nothing = || (String::new(), Options { mine: Vec::new(), theirs: Vec::new() });
-    let (protocol, core, game, name) = match next_hello(rx, stop, deadline)? {
+    let my_core = format!("{PC_CORE}{}", link.core);
+    let hello = |core: &str| Message::Hello { protocol: netlink::PROTOCOL, core: core.to_string(), game: link.game.clone(), name: link.name.clone() };
+    let joining = matches!(link.mode, Mode::Join { .. });
+    let wait = if joining { (Instant::now() + PHONE_HELLO_WAIT).min(deadline) } else { deadline };
+    let (heard, spoke) = match next_hello(rx, stop, wait) {
+        // Nobody spoke: the other side is a PC that listens.
+        Err(State::NoHello) if joining => {
+            netlink::write(writer, &hello(&my_core)).map_err(lost)?;
+            (next_hello(rx, stop, deadline)?, true)
+        }
+        heard => (heard?, false),
+    };
+    let (protocol, core, game, name) = match heard {
         None => return Ok(nothing()),
         Some(Message::Hello { protocol, core, game, name }) => (protocol, core, game, name),
         Some(other) => return Err(State::Unexpected { detail: format!("{other:?}") }),
     };
-    // Our Hello goes first, whatever the other side's says: with another version, it then
-    // sees the versions differ too, instead of a connection that just ends.
-    netlink::write(writer, &Message::Hello { protocol: netlink::PROTOCOL, core, game: link.game.clone(), name: link.name.clone() })
-        .map_err(lost)?;
+    let from_pc = core.starts_with(PC_CORE);
+    if !spoke {
+        // Our Hello goes first, whatever the other side's says: with another version, it then
+        // sees the versions differ too, instead of a connection that just ends.
+        netlink::write(writer, &hello(if from_pc { &my_core } else { &core })).map_err(lost)?;
+    }
     // Before anything else is sent or read: an older version expects no options.
     if protocol != netlink::PROTOCOL {
         return Err(State::OtherProtocol { protocol });
+    }
+    // A phone that spoke after this side stopped waiting: it got a PC's core, which it can't
+    // tell from another core, and refuses it.
+    if spoke && !from_pc {
+        return Err(State::NoHello);
     }
     // Changed while waiting for the other side: the newest go.
     let mine = lock(new_options).take().unwrap_or_else(|| link.options.clone());
     netlink::write(writer, &Message::Options { options: mine.clone() }).map_err(lost)?;
     if game != link.game {
         return Err(State::OtherGame { peer: name });
+    }
+    if from_pc && core != my_core {
+        return Err(State::OtherCore { peer: name, theirs: core[PC_CORE.len()..].to_string(), ours: link.core.clone() });
     }
     let theirs = match next_hello(rx, stop, deadline)? {
         None => return Ok(nothing()),
@@ -855,6 +897,7 @@ mod tests {
             mode: Mode::Host { port },
             game: "G".into(),
             name: "PC".into(),
+            core: "c@1".into(),
             state_file,
             delay: Some(2),
             window: 8,
@@ -909,7 +952,7 @@ mod tests {
         let _serial = lock(&SERIAL);
         let port = free_port();
         let fake = Arc::new(Fake::default());
-        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: Some(2), window: 8, options: Vec::new() };
+        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), core: "c@1".into(), state_file: PathBuf::new(), delay: Some(2), window: 8, options: Vec::new() };
         let online = Online::start(link, fake.clone());
         let mut phone = connect_to(port);
         netlink::write(&mut phone, &Message::Hello { protocol: netlink::PROTOCOL, core: "c".into(), game: "OTHER".into(), name: "Phone".into() }).unwrap();
@@ -922,7 +965,7 @@ mod tests {
     /// A phone that introduces itself with `protocol` and then waits.
     fn host_with(protocol: i32, fake: Arc<Fake>) -> (Online, TcpStream) {
         let port = free_port();
-        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: Some(2), window: 8, options: Vec::new() };
+        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), core: "c@1".into(), state_file: PathBuf::new(), delay: Some(2), window: 8, options: Vec::new() };
         let online = Online::start(link, fake);
         let mut phone = connect_to(port);
         netlink::write(&mut phone, &Message::Hello { protocol, core: "c".into(), game: "G".into(), name: "Phone".into() }).unwrap();
@@ -970,6 +1013,7 @@ mod tests {
             mode: Mode::Host { port },
             game: "G".into(),
             name: "PC".into(),
+            core: "c@1".into(),
             state_file,
             delay: Some(2),
             window: 8,
@@ -1026,7 +1070,7 @@ mod tests {
     fn the_other_side_leaving_is_a_lost_connection() {
         let _serial = lock(&SERIAL);
         let port = free_port();
-        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: Some(2), window: 8, options: Vec::new() };
+        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), core: "c@1".into(), state_file: PathBuf::new(), delay: Some(2), window: 8, options: Vec::new() };
         let online = Online::start(link, Arc::new(Fake::default()));
         wait("esperando", || online.status().state == State::Waiting { port });
         drop(connect_to(port));
@@ -1039,7 +1083,7 @@ mod tests {
     fn stopping_says_stopped() {
         let _serial = lock(&SERIAL);
         let port = free_port();
-        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: Some(2), window: 8, options: Vec::new() };
+        let link = Link { mode: Mode::Host { port }, game: "G".into(), name: "PC".into(), core: "c@1".into(), state_file: PathBuf::new(), delay: Some(2), window: 8, options: Vec::new() };
         let online = Online::start(link, Arc::new(Fake::default()));
         wait("esperando", || online.status().state == State::Waiting { port });
         let status = Arc::clone(&online.status);
@@ -1049,9 +1093,134 @@ mod tests {
         assert_eq!(s.state, State::Stopped);
     }
 
+    /// One PC hosting and one joining, each with its own fake corehost and state file.
+    fn two_pcs(name: &str, host_core: &str, join_core: &str) -> (Online, Arc<Fake>, Online, Arc<Fake>, PathBuf) {
+        let port = free_port();
+        let dir = std::env::temp_dir().join(format!("anyconsole-online-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pc = |mode: Mode, who: &str, core: &str, fake: &Arc<Fake>| Link {
+            mode,
+            game: "G".into(),
+            name: who.into(),
+            core: core.into(),
+            state_file: fake.state_file.clone(),
+            delay: None,
+            window: 8,
+            options: opts(&[("region", "NTSC")]),
+        };
+        let host_fake = Arc::new(Fake { state_file: dir.join("host.bin"), ..Fake::default() });
+        let join_fake = Arc::new(Fake { state_file: dir.join("join.bin"), ..Fake::default() });
+        let host = Online::start(pc(Mode::Host { port }, "PC A", host_core, &host_fake), host_fake.clone());
+        wait("esperando", || host.status().state == State::Waiting { port });
+        let join = Online::start(pc(Mode::Join { addr: format!("127.0.0.1:{port}") }, "PC B", join_core, &join_fake), join_fake.clone());
+        (host, host_fake, join, join_fake, dir)
+    }
+
+    /// Neither PC speaks first by itself when it listens: the one that joins does, and both play.
+    #[test]
+    fn two_pcs_play_together() {
+        let _serial = lock(&SERIAL);
+        let (host, host_fake, join, join_fake, dir) = two_pcs("pcs", "mgba@0.10.3", "mgba@0.10.3");
+        let end = Instant::now() + Duration::from_secs(20);
+        while !(host.status().playing && join.status().playing) {
+            assert!(Instant::now() < end, "{:?} / {:?}", host.status(), join.status());
+            assert!(!host.status().ended && !join.status().ended, "{:?} / {:?}", host.status(), join.status());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        wait("jogando", || matches!(host.status().state, State::Playing { ref peer, .. } if peer == "PC B"));
+        wait("jogando", || matches!(join.status().state, State::Playing { ref peer, .. } if peer == "PC A"));
+        assert!(lock(&host_fake.log).iter().any(|l| l.starts_with("net-start 2 0 ") && l.contains(" host ")));
+        assert!(lock(&join_fake.log).iter().any(|l| l.starts_with("net-start 2 1 ") && l.contains(" guest ")));
+        assert_eq!(std::fs::read(&join_fake.state_file).unwrap(), [1, 2, 3], "the host's state reached the guest");
+        assert_eq!(host.status().options, vec![]);
+        join.stop();
+        wait("fim", || host.status().ended);
+        assert_eq!(host.status().state, State::PeerLeft { peer: "PC B".into() });
+        host.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Two PCs run the same builds, so the core and its version must match; each side says why.
+    #[test]
+    fn two_pcs_with_other_cores_are_refused() {
+        let _serial = lock(&SERIAL);
+        let (host, host_fake, join, join_fake, dir) = two_pcs("cores", "mgba@0.10.3", "mgba@0.9.0");
+        wait("recusa", || host.status().ended && join.status().ended);
+        assert_eq!(host.status().state, State::OtherCore { peer: "PC B".into(), theirs: "mgba@0.9.0".into(), ours: "mgba@0.10.3".into() });
+        assert_eq!(join.status().state, State::OtherCore { peer: "PC A".into(), theirs: "mgba@0.10.3".into(), ours: "mgba@0.9.0".into() });
+        assert!(lock(&host_fake.log).is_empty(), "nada de começar o jogo: {:?}", lock(&host_fake.log));
+        assert!(lock(&join_fake.log).is_empty(), "nada de começar o jogo: {:?}", lock(&join_fake.log));
+        host.stop();
+        join.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A hand-made phone that listens and speaks at once, as `NetLink.talk` does.
+    fn phone_host() -> (TcpListener, Online, Arc<Fake>, PathBuf) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let dir = std::env::temp_dir().join(format!("anyconsole-online-phone-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake = Arc::new(Fake { state_file: dir.join("state.bin"), ..Fake::default() });
+        let link = Link {
+            mode: Mode::Join { addr: format!("127.0.0.1:{port}") },
+            game: "G".into(),
+            name: "PC".into(),
+            core: "mgba@0.10.3".into(),
+            state_file: fake.state_file.clone(),
+            delay: None,
+            window: 8,
+            options: Vec::new(),
+        };
+        let online = Online::start(link, fake.clone());
+        (listener, online, fake, dir)
+    }
+
+    /// Joining a phone: it speaks first and gets its own core back, as before.
+    #[test]
+    fn joins_a_phone() {
+        let _serial = lock(&SERIAL);
+        let (listener, online, fake, dir) = phone_host();
+        let (mut phone, _) = listener.accept().unwrap();
+        phone.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        netlink::write(&mut phone, &Message::Hello { protocol: netlink::PROTOCOL, core: "mgba@1".into(), game: "G".into(), name: "Phone".into() }).unwrap();
+        netlink::write(&mut phone, &Message::Options { options: Vec::new() }).unwrap();
+        let mut reader = BufReader::new(phone.try_clone().unwrap());
+        match netlink::read(&mut reader).unwrap() {
+            Message::Hello { core, name, .. } => assert_eq!((core.as_str(), name.as_str()), ("mgba@1", "PC"), "the phone's own core"),
+            other => panic!("esperava o Hello, veio {other:?}"),
+        }
+        assert_eq!(netlink::read(&mut reader).unwrap(), Message::Options { options: Vec::new() });
+        netlink::write(&mut phone, &Message::Begin { players: 2, input_delay: 1, window: 8, token: 5, state: vec![9] }).unwrap();
+        wait("jogando", || matches!(online.status().state, State::Playing { ref peer, .. } if peer == "Phone"));
+        assert!(lock(&fake.log).iter().any(|l| l.starts_with("net-start 2 1 1 8 guest ")));
+        online.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A phone that speaks only after the PC stopped waiting has already refused the PC's core.
+    #[test]
+    fn a_phone_heard_after_speaking_first_is_too_late() {
+        let _serial = lock(&SERIAL);
+        let (listener, online, fake, dir) = phone_host();
+        let (mut phone, _) = listener.accept().unwrap();
+        phone.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let mut reader = BufReader::new(phone.try_clone().unwrap());
+        match netlink::read(&mut reader).unwrap() {
+            Message::Hello { core, .. } => assert_eq!(core, "pc:mgba@0.10.3", "nothing heard: this side speaks first"),
+            other => panic!("esperava o Hello, veio {other:?}"),
+        }
+        netlink::write(&mut phone, &Message::Hello { protocol: netlink::PROTOCOL, core: "mgba@1".into(), game: "G".into(), name: "Phone".into() }).unwrap();
+        wait("recusa", || online.status().ended);
+        assert_eq!(online.status().state, State::NoHello);
+        assert!(lock(&fake.log).is_empty(), "nada de começar o jogo: {:?}", lock(&fake.log));
+        online.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_bad_address_says_so() {
-        let link = Link { mode: Mode::Join { addr: " 192.168.1.13:port ".into() }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: None, window: 8, options: Vec::new() };
+        let link = Link { mode: Mode::Join { addr: " 192.168.1.13:port ".into() }, game: "G".into(), name: "PC".into(), core: "c@1".into(), state_file: PathBuf::new(), delay: None, window: 8, options: Vec::new() };
         let online = Online::start(link, Arc::new(Fake::default()));
         wait("endereço", || online.status().ended);
         assert!(matches!(online.status().state, State::BadAddress { ref addr, .. } if addr == "192.168.1.13:port"), "{:?}", online.status());
@@ -1063,7 +1232,7 @@ mod tests {
         let _serial = lock(&SERIAL);
         let port = free_port();
         let addr = format!("127.0.0.1:{port}");
-        let link = Link { mode: Mode::Join { addr: addr.clone() }, game: "G".into(), name: "PC".into(), state_file: PathBuf::new(), delay: None, window: 8, options: Vec::new() };
+        let link = Link { mode: Mode::Join { addr: addr.clone() }, game: "G".into(), name: "PC".into(), core: "c@1".into(), state_file: PathBuf::new(), delay: None, window: 8, options: Vec::new() };
         let online = Online::start(link, Arc::new(Fake::default()));
         wait("conexão recusada", || online.status().ended);
         assert!(matches!(online.status().state, State::CantConnect { addr: ref a, .. } if *a == addr), "{:?}", online.status());

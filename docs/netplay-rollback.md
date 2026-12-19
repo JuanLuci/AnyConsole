@@ -111,8 +111,24 @@ The corehost (`winhost`) runs the same engine: `net-start`, `net-stop`, `net-pus
 protocol (`protocol.rs`) do what `netplayStart`, `netplayPush` and `netplayPull` do on Android, and the frame
 loop goes through `NetSession` while a session is on. `online.rs` (in `winhost`) is the Windows end of
 `NetLink.kt`: it speaks the same messages as `NetMessage.kt` (`netlink.rs`), keeps the connection on a thread of
-its own and carries the pad lines between the socket and the corehost. It answers a phone's Hello with the
-phone's own core name, so a PC and a phone with different builds of mGBA still agree they run "the same core".
+its own and carries the pad lines between the socket and the corehost.
+
+**Who speaks first.** Each side starts with a `Hello` (then its `Options`):
+
+- A phone speaks as soon as it is connected, whether it hosts or joins (`NetLink.talk`), and checks that the
+  other side's core is the same string as its own.
+- A PC never speaks first when it hosts. It answers a phone's Hello with the phone's own core name, so a PC
+  and a phone with different builds of mGBA still agree they run "the same core".
+- A PC that joins waits 3 s (`PHONE_HELLO_WAIT`) for a Hello. If one comes, it answers as above. If none
+  comes, the host is a PC, and this side speaks first.
+- Between two PCs the core goes as `pc:<name>@<version>` (the name and version the core reports when the
+  game loads). The `pc:` start tells a PC's Hello from a phone's, which never starts that way. Two PCs run
+  the same builds, so a different core or version is refused on both sides ("runs another core"), right
+  after a different game would be.
+- A phone that hosts and takes more than those 3 s to speak gets the PC's `pc:` Hello and refuses it as
+  another core; the PC then says the other device didn't introduce itself in time.
+
+Nothing changed on the wire or on the phone for this: the messages, their bytes and `PROTOCOL` are the same.
 
 In the Windows shell: open the game menu (Esc, or Select + Start), "Jogar online". "Hospedar" listens on
 port 55435 and starts the game for both as soon as the other device connects; "Entrar" connects to the address
