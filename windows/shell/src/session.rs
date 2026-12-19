@@ -39,6 +39,7 @@ pub struct Frame {
 #[allow(dead_code)] // what the corehost replied; goes to the log and to the details screen
 pub struct LoadInfo {
     pub core: String,
+    pub version: String,
     pub width: u32,
     pub height: u32,
     pub fps: f64,
@@ -212,6 +213,7 @@ impl Session {
         let num = |k: &str| protocol::field(&reply, k).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
         s.info = LoadInfo {
             core: protocol::field(&reply, "core").unwrap_or("core").to_string(),
+            version: protocol::field(&reply, "version").unwrap_or("?").to_string(),
             width: num("width") as u32,
             height: num("height") as u32,
             fps: num("fps"),
